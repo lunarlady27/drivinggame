@@ -55,6 +55,7 @@ const OSM_T = [
   { n: 2, median: 0.6, limit: 50, kind: 'city', shoulder: 0.6, type: '보조간선도로 (왕복 4차선급)', dn: '로' },
   { n: 1, median: 0.4, limit: 50, kind: 'city', shoulder: 0.8, type: '집산도로 (왕복 2차선)', dn: '길' },
   { n: 1, median: 0.25, limit: 30, kind: 'alley', shoulder: 0.25, type: '이면도로 · 골목', dn: '골목길' },
+  { n: 1, median: 0, limit: 20, kind: 'alley', shoulder: 0.1, type: '좁은 골목 · 단지 안 길', dn: '골목' },
 ];
 function ingestOSM(map, reg) {
   const e0 = W.edges.length, n0 = W.nodes.length;
@@ -231,8 +232,8 @@ export function buildNetworkOSM(map) {
   const pool = W.nodes.filter((nd) => nd.edges.length >= 3 && nd.edges.some((e) => e.osm <= 4 && e.kind === 'city' && !e.bridge && !e.tunnel) && !nd.edges.some((e) => e.kind === 'ic' || e.kind === 'highway'));
   const hwyPool = W.nodes.filter((nd) => nd.edges.some((e) => e.osm === 0));
   // 큰길 교차로를 우선 (작은 길일수록 거리 벌점)
-  const PEN = [0, 0, 0, 25, 60, 140];
-  const rank = (nd) => { let m = 9; for (const e of nd.edges) if (e.osm < m) m = e.osm; return PEN[Math.min(5, m)] || 0; };
+  const PEN = [0, 0, 0, 25, 60, 140, 200];
+  const rank = (nd) => { let m = 9; for (const e of nd.edges) if (e.osm < m) m = e.osm; return PEN[Math.min(6, m)] || 0; };
   const near = (list, x, z, pen) => { let b = null, bd = 1e18; for (const nd of list) { const d = Math.hypot(nd.x - x, nd.z - z) + (pen ? rank(nd) : 0); if (d < bd) { bd = d; b = nd; } } return b; };
   W.anchorNode = {};
   for (const k in A) {
