@@ -54,6 +54,7 @@ export function initRegion(id, map, sceneRef, mats, opts = {}) {
   const tower = opts.tower ? toXZ(opts.tower.lat, opts.tower.lon) : null;
   R.towerAt = tower; R.towerOpt = opts.tower || null;
   const blds = map.blds;
+  try { R.fill = fillRegion(R, map, edges, opts.lite); } catch (err) { console.warn('fillRegion', err); }
   for (let k = 0; k < blds.length; k++) {
     const bb = blds[k], n = (bb.length - 1) >> 1; if (n < 3) continue;
     let ar = 0, cx = 0, cz = 0;
@@ -80,6 +81,80 @@ export function initRegion(id, map, sceneRef, mats, opts = {}) {
   REGS.push(R);
   R.edges = edges.length; R.blds = blds.length;
   return R;
+}
+// ---------- 지도 자료에 건물이 빠진 블록 채우기 ----------
+// 한국 지도 자료는 건물이 빈 동네가 많아요. 실제 길을 따라, 길 · 물 · 실제 건물과 겹치지 않는 빈 땅에만 길가 건물을 세워요.
+const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xbfc3c4, 0x9e7d68, 0xe9e4da];
+function fillRegion(R, map, edges, lite) {
+  const blds = map.blds;
+  if (map.nOsm === undefined) map.nOsm = blds.length; else blds.length = map.nOsm;
+  const B = R.B;
+  let C = 6, nx = Math.ceil((B.x1 - B.x0) / C), nz = Math.ceil((B.z1 - B.z0) / C);
+  if (nx * nz > 30e6) { C = 10; nx = Math.ceil((B.x1 - B.x0) / C); nz = Math.ceil((B.z1 - B.z0) / C); }
+  const g = new Uint8Array(nx * nz);
+  const cells = (cx, cz, hx, hz, ang, fn) => { // hz: ang 방향 반길이, hx: 옆 반길이
+    const cs = Math.cos(ang), sn = Math.sin(ang);
+    const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
+    const i0 = Math.max(0, Math.floor((cx - ex - B.x0) / C)), i1 = Math.min(nx - 1, Math.floor((cx + ex - B.x0) / C));
+    const j0 = Math.max(0, Math.floor((cz - ez - B.z0) / C)), j1 = Math.min(nz - 1, Math.floor((cz + ez - B.z0) / C));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = B.x0 + (i + 0.5) * C - cx, z = B.z0 + (j + 0.5) * C - cz;
+      const u = x * sn + z * cs, v = x * cs - z * sn;
+      if (Math.abs(u) <= hz && Math.abs(v) <= hx) if (fn(j * nx + i) === false) return false;
+    }
+    return true;
+  };
+  for (const e of edges) {
+    if (e.elevated && !e.ramp) continue;
+    cells((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2, e.hw + 1.5, e.len / 2 + 2, Math.atan2(e.b.x - e.a.x, e.b.z - e.a.z), (k) => { g[k] = 1; });
+  }
+  for (const n of new Set(edges.flatMap((e) => [e.a, e.b]))) cells(n.x, n.z, (n.r || 6) + 2, (n.r || 6) + 2, 0, (k) => { g[k] = 1; });
+  for (let k = 0; k < blds.length; k++) {
+    const bb = blds[k], n = (bb.length - 1) >> 1; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let q = 0; q < n; q++) { const x = bb[1 + q * 2], z = bb[2 + q * 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    cells((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2 + 1, (z1 - z0) / 2 + 1, Math.PI / 2, (q) => { if (!g[q]) g[q] = 4; });
+  }
+  // 길 밀도 (100m 칸): 촘촘하면 시내
+  const DG = new Map(), dk = (i, j) => i * 100003 + j;
+  for (const e of edges) if (e.kind !== 'highway') { const i = Math.floor((e.a.x + e.b.x) / 200), j = Math.floor((e.a.z + e.b.z) / 200); DG.set(dk(i, j), (DG.get(dk(i, j)) || 0) + e.len); }
+  const dense = (x, z) => { let t = 0; const i0 = Math.floor(x / 100), j0 = Math.floor(z / 100); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) t += DG.get(dk(i0 + i, j0 + j)) || 0; return t; };
+  const mx0 = (B.x0 + B.x1) / 2, mz0 = (B.z0 + B.z1) / 2;
+  const list = edges.filter((e) => !e.corr && !e.elevated && !e.ramp && !e.bridge && !e.tunnel && !e.mtn && e.len >= 16 && (e.kind === 'city' || e.kind === 'alley'))
+    .sort((p, q) => Math.hypot(p.a.x - mx0, p.a.z - mz0) - Math.hypot(q.a.x - mx0, q.a.z - mz0));
+  const MAXF = lite ? 4000 : 45000; // 태블릿은 메모리가 빠듯해서 조금만
+  let fill = 0;
+  for (const e of list) {
+    if (fill >= MAXF) break;
+    const dn = dense((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2);
+    if (dn < 500) continue; // 시골 · 산길
+    const sparse = dn > 1400 ? 0 : dn > 900 ? 0.3 : 0.6, cbd = dn > 2600;
+    const big = e.osm <= 3, small = e.osm >= 5;
+    const dx = (e.b.x - e.a.x) / e.len, dz = (e.b.z - e.a.z) / e.len, ang = Math.atan2(dx, dz);
+    const s0 = (e.a.r || 6) + 3, s1 = e.len - (e.b.r || 6) - 3;
+    const seed = Math.round(e.a.x * 7.13 + e.a.z * 3.71 + e.b.x * 1.9);
+    for (const side of [1, -1]) {
+      let s = s0, q = 0;
+      while (s < s1 - 6 && fill < MAXF) {
+        const R1 = hrand(seed + side * 31, q * 3 + 1), R2 = hrand(seed + side * 31, q * 3 + 2), R3 = hrand(seed - side * 17, q * 3 + 3); q++;
+        if (R3 < sparse) { s += 20 + R1 * 30; continue; }
+        const w = small ? 7 + R1 * 6 : big ? 14 + R1 * 16 : 9 + R1 * 8;
+        const d = small ? 8 + R2 * 6 : big ? 14 + R2 * 12 : 10 + R2 * 7;
+        if (s + w > s1) break;
+        const off = e.hw + (small ? 1.4 : big ? 4.5 : 3) + d / 2;
+        const cx = e.a.x + dx * (s + w / 2) + dz * side * off, cz = e.a.z + dz * (s + w / 2) - dx * side * off;
+        const free = cells(cx, cz, Math.max(0.5, d / 2 - 2), Math.max(0.5, w / 2 - 2), ang, (k) => g[k] === 0) && !waterIn(R, cx, cz);
+        if (free) {
+          const h = cbd ? (big ? 24 + R3 * 50 : 12 + R3 * 22) : big ? 15 + R3 * 30 : small ? 9 + R3 * 6 : 10 + R3 * 12;
+          const P = (a, l) => [Math.round((cx + dx * a + dz * l) * 10) / 10, Math.round((cz + dz * a - dx * l) * 10) / 10];
+          blds.push([Math.round(h), ...P(-w / 2, -d / 2), ...P(w / 2, -d / 2), ...P(w / 2, d / 2), ...P(-w / 2, d / 2)]);
+          cells(cx, cz, d / 2, w / 2, ang, (k) => { g[k] = 4; });
+          fill++;
+        }
+        s += w + (small ? 0.8 + R2 * 1.5 : 1.5 + R2 * 4);
+      }
+    }
+  }
+  return fill;
 }
 const inBox = (B, x, z, pad = 0) => x > B.x0 - pad && x < B.x1 + pad && z > B.z0 - pad && z < B.z1 + pad;
 // 어느 지역 안인지 (pad 만큼 넓혀서)
@@ -258,7 +333,8 @@ function addBld(D, acc, k, h, mi, ox, oz) {
   const A = acc[mi] || (acc[mi] = { pos: [], nrm: [], uv: [], col: [] });
   const R = acc[4] || (acc[4] = { pos: [], nrm: [], uv: [], col: [] });
   const cols = mi === 1 ? [0xf2efe6, 0xe9e4d8, 0xdfe6ea, 0xf5f2ec] : mi === 2 ? [0xd9e4ee, 0xc8d6e2, 0xe6edf2, 0xb7c7d6] : [0xe8e1d4, 0xd8cfc0, 0xece7de, 0xc9c2b6];
-  const col = cols[Math.floor(hrand(k, 3) * cols.length) % cols.length];
+  let col = cols[Math.floor(hrand(k, 3) * cols.length) % cols.length];
+  if (D.nOsm !== undefined && k >= D.nOsm && mi === 0 && h < 16) col = VILLA_C[Math.floor(hrand(k, 5) * VILLA_C.length) % VILLA_C.length]; // 골목 빌라
   const cr = ((col >> 16) & 255) / 255, cg = ((col >> 8) & 255) / 255, cbl = (col & 255) / 255;
   const tw = mi === 2 ? 4 : 8, th = mi === 1 ? 2.9 : mi === 2 ? 4 : 3.2;
   let ar = 0; for (let q = 0; q < n; q++) { const q2 = (q + 1) % n; ar += bb[1 + q * 2] * bb[2 + q2 * 2] - bb[1 + q2 * 2] * bb[2 + q * 2]; }

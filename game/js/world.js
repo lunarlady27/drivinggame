@@ -3030,7 +3030,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       appendNetworkOSM(data, id);
       if (extra && extra.pois) markSchoolZones(extra.pois, (e) => e.reg === id);
       for (const C of W.corridors || []) if (C.endRegion === id) joinCorridorEnd(C);
-      initRegion(id, data, scene, mats, { name: def.name, tower: def.tower });
+      initRegion(id, data, scene, mats, { name: def.name, tower: def.tower, lite: LITE_W });
       try {
         const T = freeTesterForRegion(data, (x, z) => !!rInfo(x, z, 'surface'), (x, z) => regionWater(x, z));
         const deps = REGION_COMPANIES.filter((c) => c.region === id).map((c) => ({ name: `${c.name.replace(/\s*\(.*\)/, '')} ${c.depot}`, color: c.color }));
