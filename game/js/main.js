@@ -314,7 +314,7 @@ async function boot() {
     const pill = $('#worldPill');
     const T0 = performance.now(); G.loadProf = [];
     const prog = (p, t) => { G.loadProf.push([Math.round(performance.now() - T0), t, performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0]); G.worldP = p; if (pill && app.waiters.length) { pill.classList.remove('hidden'); pill.querySelector('i').style.width = Math.round(p * 100) + '%'; pill.querySelector('span').textContent = '지도 준비 중 ' + Math.round(p * 100) + '%'; } };
-    await buildWorld(scene, prog, { extraRoutes: customRoutesForWorld(), quality: Q, lite: LITE });
+    await buildWorld(scene, prog, { extraRoutes: customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
     prog(0.95, '차들을 도로에 놓는 중...');
@@ -1264,6 +1264,8 @@ function updatePlay(dt) {
     if (env.nightF > 0.5) S.stats.nightKm = (S.stats.nightKm || 0) + dk;
     if (env.w.rain) S.stats.rainKm = (S.stats.rainKm || 0) + dk;
   }
+  // 태블릿: 마지막으로 운전한 광주 동네를 기억 → 다음 실행 때 그 동네를 중심으로 지도를 잘라요
+  if (G.frame % 300 === 0 && Math.hypot(sim.x, sim.z) < 15000) { const lp = S.world.lastPos; if (!lp || Math.hypot(lp.x - sim.x, lp.z - sim.z) > 300) { S.world.lastPos = { x: Math.round(sim.x), z: Math.round(sim.z) }; } }
   if (G.frame % 120 === 0) G.otherCity = G.otherCity || (W.regionDefs || []).some((d) => d.loaded && d.B && sim.x > d.B.x0 && sim.x < d.B.x1 && sim.z > d.B.z0 && sim.z < d.B.z1);
   if (!G.demo) ach.update(dt, G);
   globalThis.__RK_ADS = (S.admin && S.admin.up && S.admin.up.ads) || 0;
@@ -1550,7 +1552,8 @@ function updatePlay(dt) {
   skyEnv(dt);
   setEnvIntensity(0.4 + 0.6 * env.dayF);
   if (!P.cabin) MAT_CABIN.emissiveIntensity = 0.03;
-  audio.engine({ premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev || (/hev/.test(trimKind(P.spec, P.own.trim)) && Math.abs(sim.vl) < 8 && G.thrIn < 0.6), slip: sim.slip, rain: env.w.rain || 0 });
+  if (G.sndFor !== P.own) { G.sndFor = P.own; G.sndProf = GameAudio.profile(P.spec, trimKind(P.spec, P.own.trim)); }
+  audio.engine({ profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
   smoke.update(dt, P); police.update(dt);
   updateHud(dt);
   if (G.frame % 600 === 0) save();

@@ -1,4 +1,5 @@
 // WebAudio로 엔진음·경적·문소리 등을 합성 (외부 파일 없음)
+function softClip(k) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; }
 export class GameAudio {
   constructor() { this.ctx = null; this.vol = 0.7; this.voice = true; }
   init() {
@@ -9,24 +10,37 @@ export class GameAudio {
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noiseBuf = buf;
-    // 엔진
+    // ===== 엔진 (내연기관): 폭발음 펄스 + 배기 공명 + 흡기/터보 =====
     this.eGain = c.createGain(); this.eGain.gain.value = 0;
-    this.eFilt = c.createBiquadFilter(); this.eFilt.type = 'lowpass'; this.eFilt.frequency.value = 600;
-    this.eFilt.connect(this.eGain); this.eGain.connect(this.master);
-    this.o1 = c.createOscillator(); this.o1.type = 'sawtooth';
-    this.o2 = c.createOscillator(); this.o2.type = 'sawtooth';
-    this.o3 = c.createOscillator(); this.o3.type = 'square';
-    const g3 = c.createGain(); g3.gain.value = 0.5;
-    this.o1.connect(this.eFilt); this.o2.connect(this.eFilt); this.o3.connect(g3); g3.connect(this.eFilt);
-    [this.o1, this.o2, this.o3].forEach((o) => o.start());
+    this.eShape = c.createWaveShaper(); this.eShape.curve = softClip(2.2); this.eShape.oversample = '2x';
+    this.eFilt = c.createBiquadFilter(); this.eFilt.type = 'lowpass'; this.eFilt.frequency.value = 600; this.eFilt.Q.value = 0.9;
+    this.eRes = c.createBiquadFilter(); this.eRes.type = 'peaking'; this.eRes.frequency.value = 160; this.eRes.Q.value = 1.4; this.eRes.gain.value = 7; // 배기 공명
+    this.eShape.connect(this.eFilt); this.eFilt.connect(this.eRes); this.eRes.connect(this.eGain); this.eGain.connect(this.master);
+    const mk = (type, g) => { const o = c.createOscillator(); o.type = type; const gg = c.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(this.eShape); o.start(); return { o, g: gg }; };
+    this.o1 = mk('sawtooth', 0.55); this.o2 = mk('sawtooth', 0.28); this.o3 = mk('square', 0.22); this.o4 = mk('sine', 0.6);
+    // 폭발 펄스: 잡음을 점화 주파수로 두드려요 (부르릉 질감)
+    this.pulseSrc = c.createBufferSource(); this.pulseSrc.buffer = this.noiseBuf; this.pulseSrc.loop = true;
+    this.pulseF = c.createBiquadFilter(); this.pulseF.type = 'bandpass'; this.pulseF.frequency.value = 300; this.pulseF.Q.value = 0.8;
+    this.pulseAM = c.createGain(); this.pulseAM.gain.value = 0;
+    this.pulseLfo = c.createOscillator(); this.pulseLfo.type = 'square'; this.pulseLfoG = c.createGain(); this.pulseLfoG.gain.value = 0.5;
+    this.pulseLfo.connect(this.pulseLfoG); this.pulseLfoG.connect(this.pulseAM.gain);
+    this.pulseG = c.createGain(); this.pulseG.gain.value = 0;
+    this.pulseSrc.connect(this.pulseF); this.pulseF.connect(this.pulseAM); this.pulseAM.connect(this.pulseG); this.pulseG.connect(this.eFilt);
+    this.pulseSrc.start(); this.pulseLfo.start();
+    // 공회전 흔들림 (rpm 이 살짝 출렁)
+    this.wob = c.createOscillator(); this.wob.frequency.value = 4.3; this.wobG = c.createGain(); this.wobG.gain.value = 0;
+    this.wob.connect(this.wobG); this.wobG.connect(this.o1.o.frequency); this.wobG.connect(this.o3.o.frequency); this.wob.start();
     this.rumble = this.loopNoise(140, 'bandpass', 1.2);
-    // 전기 모터
+    // 터보 · 흡기 (디젤 · 버스 · 터보차)
+    this.turbo = c.createOscillator(); this.turbo.type = 'sine'; this.turboG = c.createGain(); this.turboG.gain.value = 0;
+    this.turbo.connect(this.turboG); this.turboG.connect(this.master); this.turbo.start();
+    this.intake = this.loopNoise(900, 'bandpass', 1.6);
+    // ===== 전기 모터: 인버터 윙~ + 보행자 알림음(AVAS) + 회생제동 =====
     this.evGain = c.createGain(); this.evGain.gain.value = 0; this.evGain.connect(this.master);
-    this.ev1 = c.createOscillator(); this.ev1.type = 'sine';
-    this.ev2 = c.createOscillator(); this.ev2.type = 'triangle';
-    const e2g = c.createGain(); e2g.gain.value = 0.25;
-    this.ev1.connect(this.evGain); this.ev2.connect(e2g); e2g.connect(this.evGain);
-    this.ev1.start(); this.ev2.start();
+    const ev = (type, g) => { const o = c.createOscillator(); o.type = type; const gg = c.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(this.evGain); o.start(); return { o, g: gg }; };
+    this.ev1 = ev('sine', 0.7); this.ev2 = ev('sine', 0.35); this.ev3 = ev('triangle', 0.12); this.ev4 = ev('sine', 0.25);
+    this.evWhine = this.loopNoise(5200, 'bandpass', 14);
+    this.hyb = { on: false, mix: 0, t: 0 };
     // 타이어 / 비 / 바람
     this.squeal = this.loopNoise(2300, 'bandpass', 9);
     this.rainN = this.loopNoise(1400, 'bandpass', 0.6);
@@ -51,23 +65,72 @@ export class GameAudio {
   setMuted(m) { this.muted = !!m; if (this.master) this.master.gain.value = this.muted ? 0 : this.vol; if (m) { try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ } } }
   set(param, v, tc = 0.05) { if (this.ctx) param.setTargetAtTime(v, this.ctx.currentTime, tc); }
 
+  // 차 종류별 소리 성격
+  static profile(spec, kind) {
+    if (spec.type === 'bus') return spec.ev ? 'ev_bus' : spec.cng ? 'cng' : 'diesel_bus';
+    if (kind === 'ev' || spec.ev) return 'ev';
+    if (kind === 'hev' || kind === 'phev') return 'hybrid';
+    if (kind === 'diesel') return 'diesel';
+    if (spec.hp >= 330) return 'v8';
+    if (spec.hp >= 250 || spec.body === 'coupe') return 'sport';
+    return 'i4';
+  }
   engine(st) {
     if (!this.ctx) return;
-    const { rpm, throttle, speed, isBus, ev, on, slip, rain } = st;
-    const prem = st.premium ? 1.35 : 1;
-    if (!on) { this.set(this.eGain.gain, 0); this.set(this.evGain.gain, 0); this.set(this.rumble.g.gain, 0); this.set(this.squeal.g.gain, 0); this.set(this.wind.g.gain, 0); return; }
-    if (ev) {
-      this.set(this.eGain.gain, 0); this.set(this.rumble.g.gain, 0);
-      const f = (isBus ? 90 : 160) + speed * (isBus ? 16 : 26);
-      this.set(this.ev1.frequency, f); this.set(this.ev2.frequency, f * 2.31);
-      this.set(this.evGain.gain, (0.012 + throttle * 0.05 + Math.min(speed, 30) * 0.0012) * prem);
+    const { rpm, throttle, speed, on, slip, rain } = st;
+    let prof = st.profile || (st.isBus ? 'diesel_bus' : st.ev ? 'ev' : 'i4');
+    const prem = st.premium ? 1.3 : 1;
+    if (!on) {
+      for (const g of [this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain]) this.set(g, 0);
+      this.hyb.on = false; return;
+    }
+    // 하이브리드: 천천히 갈 땐 전기 모터만, 세게 밟거나 빨라지면 엔진이 "부릉" 하고 켜져요
+    let eMix = 1, evMix = 0;
+    if (prof === 'hybrid') {
+      const H = this.hyb, want = throttle > 0.55 || speed > 13 || (H.on && (speed > 9 || throttle > 0.25));
+      if (want && !H.on) { H.on = true; this.burst(0.35, 160, 'lowpass', 0.25); this.tone(55, 0.3, 'sawtooth', 0.05); } // 시동 걸리는 느낌
+      if (!want && H.on) H.on = false;
+      eMix = H.on ? 0.8 : 0; evMix = 1 - eMix * 0.75;
+      prof = 'hybrid_ice';
+    } else if (prof === 'ev' || prof === 'ev_bus') { eMix = 0; evMix = 1; }
+    // ---- 전기 모터 ----
+    if (evMix > 0) {
+      const bus = prof === 'ev_bus';
+      const f = (bus ? 70 : 110) + speed * (bus ? 9 : 15);
+      this.set(this.ev1.o.frequency, f); this.set(this.ev2.o.frequency, f * 1.498); this.set(this.ev3.o.frequency, f * 4.02); this.set(this.ev4.o.frequency, f * 0.5);
+      const avas = speed < 8.5 ? 1 : Math.max(0, 1 - (speed - 8.5) / 6); // 30km/h 아래 보행자 알림음
+      this.set(this.evGain.gain, ((0.018 + throttle * 0.045) * (0.45 + 0.55 * Math.min(1, speed / 20)) + avas * 0.02) * prem * evMix);
+      this.set(this.evWhine.f.frequency, 2800 + speed * 120);
+      this.set(this.evWhine.g.gain, (0.004 + throttle * 0.02 + (st.brake ? 0.015 : 0)) * Math.min(1, speed / 6) * evMix);
+    } else { this.set(this.evGain.gain, 0); this.set(this.evWhine.g.gain, 0); }
+    // ---- 내연기관 ----
+    if (eMix > 0) {
+      const P = {
+        i4: { cyl: 4, lp: 380, lpT: 1500, res: 170, g: 0.055, rum: 0.03, puls: 0.25, turbo: 0, sub: 0.25 },
+        sport: { cyl: 4, lp: 520, lpT: 2600, res: 210, g: 0.07, rum: 0.05, puls: 0.4, turbo: 0.012, sub: 0.35 },
+        v8: { cyl: 8, lp: 300, lpT: 1900, res: 120, g: 0.085, rum: 0.09, puls: 0.55, turbo: 0, sub: 0.7 },
+        diesel: { cyl: 4, lp: 300, lpT: 1100, res: 140, g: 0.06, rum: 0.07, puls: 0.7, turbo: 0.02, sub: 0.45 },
+        hybrid_ice: { cyl: 4, lp: 330, lpT: 1000, res: 180, g: 0.04, rum: 0.02, puls: 0.18, turbo: 0, sub: 0.2 },
+        diesel_bus: { cyl: 6, lp: 230, lpT: 900, res: 95, g: 0.1, rum: 0.14, puls: 0.85, turbo: 0.03, sub: 0.8 },
+        cng: { cyl: 6, lp: 260, lpT: 1000, res: 110, g: 0.085, rum: 0.1, puls: 0.45, turbo: 0.018, sub: 0.6 },
+      }[prof] || null;
+      const Q = P || { cyl: 4, lp: 380, lpT: 1500, res: 170, g: 0.055, rum: 0.03, puls: 0.25, turbo: 0, sub: 0.25 };
+      const fire = (rpm / 60) * (Q.cyl / 2); // 점화 주파수
+      this.set(this.o1.o.frequency, fire); this.set(this.o2.o.frequency, fire * 2.003); this.set(this.o3.o.frequency, fire * 0.5); this.set(this.o4.o.frequency, fire * 0.25);
+      this.set(this.o4.g.gain, Q.sub);
+      this.set(this.wobG.gain, rpm < 1100 ? fire * 0.025 : 0);
+      this.set(this.pulseLfo.frequency, fire); this.set(this.pulseF.frequency, 180 + fire * 3);
+      this.set(this.pulseG.gain, Q.puls * (0.6 + throttle * 0.8));
+      this.set(this.eFilt.frequency, Q.lp + throttle * Q.lpT + rpm * 0.08);
+      this.set(this.eRes.frequency, Q.res + throttle * 40);
+      this.set(this.eGain.gain, (Q.g * (0.55 + throttle * 0.9) + Math.min(rpm, 6000) / 6000 * Q.g * 0.4) * prem * eMix);
+      this.set(this.rumble.g.gain, (Q.rum * (0.5 + throttle)) * (prem > 1 ? 1.6 : 1) * eMix);
+      this.set(this.turbo.frequency, 1800 + rpm * 0.9);
+      this.set(this.turboG.gain, Q.turbo * throttle * Math.min(1, rpm / 2500) * eMix);
+      this.set(this.intake.f.frequency, 500 + rpm * 0.25);
+      this.set(this.intake.g.gain, (0.004 + throttle * 0.03) * eMix);
     } else {
-      this.set(this.evGain.gain, 0);
-      const f0 = isBus ? rpm / 20 : rpm / 30;
-      this.set(this.o1.frequency, f0); this.set(this.o2.frequency, f0 * 2.01); this.set(this.o3.frequency, f0 * 0.5);
-      this.set(this.eFilt.frequency, (isBus ? 180 : 300) + throttle * (isBus ? 700 : 1600) + rpm * 0.12);
-      this.set(this.eGain.gain, ((isBus ? 0.1 : 0.06) + throttle * (isBus ? 0.1 : 0.1)) * prem);
-      this.set(this.rumble.g.gain, (isBus ? 0.08 + throttle * 0.18 : 0.02 + throttle * 0.04) * (prem > 1 ? 1.8 : 1));
+      for (const g of [this.eGain.gain, this.rumble.g.gain, this.turboG.gain, this.intake.g.gain, this.pulseG.gain]) this.set(g, 0, 0.15);
     }
     this.set(this.squeal.g.gain, Math.min(0.25, Math.max(0, slip - 2.2) * 0.06));
     this.set(this.wind.g.gain, Math.min(0.12, speed * 0.003));

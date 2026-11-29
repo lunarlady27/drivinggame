@@ -1114,6 +1114,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   if (GJ.nOsm === undefined) GJ.nOsm = blds.length; else blds.length = GJ.nOsm; // 다시 만들 때 채운 건물은 지우고 새로
   const officeC = [0xffffff, 0xdfe8f0, 0xe6f0f2, 0xd6dde6], factC = [0xd0d4d8, 0xb9c4cc, 0xe0dcd0];
   let made = 0;
+  const APTG = new Set(); // 아파트 동이 있는 60m 칸
   const addOne = (i) => {
     const b = blds[i], n = (b.length - 1) >> 1;
     if (n < 3) return;
@@ -1130,8 +1131,17 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const zk = zoneOf(cx, cz);
     const r1 = hrand(i, 1), r2 = hrand(i, 2), r3 = hrand(i, 3);
     const rg = (a0, a1) => a0 + (a1 - a0) * r1;
+    // 모양으로 아파트 알아보기: 길쭉한 판상형(폭 10~22m, 길이가 폭의 2.2배 이상) → 한국 아파트 동
+    let sl = 0, sa = 0;
+    for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, dx = b[1 + k2 * 2] - b[1 + k * 2], dz = b[2 + k2 * 2] - b[2 + k * 2], l = Math.hypot(dx, dz); if (l > sl) { sl = l; sa = Math.atan2(dx, dz); } }
+    let w0 = Infinity, w1 = -Infinity, u0 = Infinity, u1 = -Infinity;
+    { const ux = Math.sin(sa), uz = Math.cos(sa); for (let k = 0; k < n; k++) { const px = b[1 + k * 2], pz = b[2 + k * 2], al = px * ux + pz * uz, la = px * -uz + pz * ux; if (al < u0) u0 = al; if (al > u1) u1 = al; if (la < w0) w0 = la; if (la > w1) w1 = la; } }
+    const bLen = u1 - u0, bWid = w1 - w0, fill = area / Math.max(1, bLen * bWid);
+    const slab = i < GJ.nOsm && bWid > 9 && bWid < 23 && bLen > bWid * 2.1 && bLen < 140 && area > 260 && fill > 0.7;
+    const tower = i < GJ.nOsm && area > 280 && area < 900 && bLen < 36 && bWid > 14 && fill < 0.82 && n >= 8; // ㅁ·十자 탑상형
     let h = b[0], mi = 0, col;
-    if (h <= 8) {
+    if (h <= 8 && (slab || tower) && zk !== 'cbd' && zk !== 'ind') { h = slab ? rg(30, 66) : rg(45, 80); mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
+    else if (h <= 8) {
       if (zk === 'apt' && area > 350 && area < 1800) { h = rg(38, 72); mi = 1; }
       else if (zk === 'cbd' && area > 400) { h = rg(22, 70); mi = r2 < 0.6 ? 2 : 0; }
       else if (area > 2500) { h = rg(9, 14); mi = zk === 'ind' ? 3 : 0; }
@@ -1200,6 +1210,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
         const off = e.hw + (small ? 1.4 : big ? 4.5 : 3) + d / 2;
         const cx = e.a.x + dx * (s + w / 2) + dz * side * off, cz = e.a.z + dz * (s + w / 2) - dx * side * off;
         const fs = W.fillStat || (W.fillStat = {}); fs.t = (fs.t || 0) + 1;
+        { const gi = Math.floor(cx / 60), gj = Math.floor(cz / 60); let nearApt = false; for (let a = -1; a <= 1 && !nearApt; a++) for (let c2 = -1; c2 <= 1; c2++) if (APTG.has((gi + a) * 100003 + gj + c2)) { nearApt = true; break; } if (nearApt) { s += w + 2; continue; } } // 아파트 단지 안에는 빌라를 세우지 않아요
         const free = ogFree(cx, cz, Math.max(0.5, d / 2 - 3), Math.max(0.5, w / 2 - 3), ang); // 5m 칸이 거칠어서 가장자리 3m 는 봐줌
         if (!free) { let v = -1; ogCells(cx, cz, d / 2 - 3, w / 2 - 3, ang, (k) => { if (OG.a[k]) { v = OG.a[k]; return false; } }); fs['v' + v] = (fs['v' + v] || 0) + 1; }
         if (free) {
@@ -1351,7 +1362,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // 태블릿 가벼운 모드: 짧은 골목길(전체 길의 60%)은 빼고 만듦 → 차선 · 표지 · 메모리가 크게 줄어요
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
   // → 골목 하나하나까지 실제처럼: 반경 안의 골목은 모두 살리고, 대신 반경을 4km로 (큰길은 6km까지)
-  const LR = 3500, inR = (x, z) => x * x + z * z < LR * LR, inR2 = (x, z) => x * x + z * z < 6000 * 6000;
+  // 태블릿: 지난번에 운전하던 동네(예: 봉선동)를 가운데로 잘라요 — 시청 쪽만 있고 내 동네는 비어 있던 문제
+  const lc0 = opts.liteCenter, LC = lc0 && Math.hypot(lc0.x, lc0.z) > 1200 && Math.hypot(lc0.x, lc0.z) < 15000 ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
+  W.liteC = LC;
+  const LR = 3500, inR = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < LR * LR, inR2 = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < 6000 * 6000;
   const liteMap = (m) => ({ ...m,
     ways: m.ways.filter((w) => { const a = m.nodes[w[2]], b = m.nodes[w[3]]; if (!a || !b) return false; return w[0] <= 3 ? inR2(a[0], a[1]) && inR2(b[0], b[1]) : inR(a[0], a[1]) && inR(b[0], b[1]); }),
     blds: m.blds.filter((b) => inR(b[1], b[2])),
@@ -3062,7 +3076,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   };
   buildSpawns();
   // 태블릿: 잘라 낸 지도 밖(광주 외곽) 출발 위치는 빼기 (다른 도시 출발은 그대로)
-  if (LITE_W) for (const k of Object.keys(W.spawns)) { const sp = W.spawns[k]; if (!/^(hw_|[a-z]+\d?_)/.test(k) && sp && Math.hypot(sp.x, sp.z) > 3400) delete W.spawns[k]; }
+  if (LITE_W) for (const k of Object.keys(W.spawns)) { const sp = W.spawns[k]; if (!/^(hw_|[a-z]+\d?_)/.test(k) && sp && Math.hypot(sp.x - (W.liteC ? W.liteC.x : 0), sp.z - (W.liteC ? W.liteC.z : 0)) > 3400) delete W.spawns[k]; }
   W.nBuildings = nBld;
   progress(1, '완료!');
 }
