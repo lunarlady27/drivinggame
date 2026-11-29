@@ -38,7 +38,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export function career() { return S.career && S.career.on ? S.career : null; }
 function C0() { return S.career; }
 const levelOf = (C) => { let L = LEVELS[0]; for (const l of LEVELS) if (C.rep >= l.rep && C.buses.length >= l.buses) L = l; return L; };
-const routeOk = (R) => !R.region || R.region === 'gwangju';
+const routeOk = () => true; // 광주 · 서울 등 불러온 도시의 노선 모두 (내가 만든 노선 포함)
 const routeName = (R) => `${R.id}번 ${esc(R.dest || R.name || '')}`;
 const myRoutes = (C) => C.routes.map((id) => W.routes.find((r) => r.id === id)).filter(Boolean);
 function log(C, msg, kind = 'info') { C.log.unshift({ d: C.day, msg, kind }); C.log = C.log.slice(0, 40); }

@@ -965,3 +965,7 @@ body:not([data-state="play"]) #hanpanHome { left: 16px !important; right: auto !
 .cr-row .meter { height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); margin-top: 4px; overflow: hidden; max-width: 220px; } .cr-row .meter i { display: block; height: 100%; }
 .cr-bankbtns { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .cr-list { max-height: none; }
+
+.ed-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ed-zoom button { width: 40px; height: 40px; border-radius: 10px; font-size: 20px; font-weight: 900; background: rgba(20,28,40,.85); color: #fff; border: 1px solid rgba(255,255,255,.2); }
+.ed-load { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); font-size: 20px; font-weight: 800; }

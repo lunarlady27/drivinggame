@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels } from './world.js';
+import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts } from './world.js';
 import { Train } from './train.js';
 import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
@@ -19,7 +19,7 @@ import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind } from './d
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
 import { initNavUI } from './navui.js';
-import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
+import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, customRoutesForRegion, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
 import { drawCityMap, mapView, basemap, cityAt, cityBox } from './mapdraw.js';
 import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
@@ -315,6 +315,8 @@ async function boot() {
     const T0 = performance.now(); G.loadProf = [];
     const prog = (p, t) => { G.loadProf.push([Math.round(performance.now() - T0), t, performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0]); G.worldP = p; if (pill && app.waiters.length) { pill.classList.remove('hidden'); pill.querySelector('i').style.width = Math.round(p * 100) + '%'; pill.querySelector('span').textContent = '지도 준비 중 ' + Math.round(p * 100) + '%'; } };
     await buildWorld(scene, prog, { extraRoutes: customRoutesForWorld(), quality: Q, lite: LITE });
+    W.customRegionRoutes = customRoutesForRegion;
+    if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
     prog(0.95, '차들을 도로에 놓는 중...');
     await new Promise((r) => setTimeout(r, 0));
     syncAdminWithWorld();
@@ -1162,7 +1164,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, buildVehicle, BY_ID, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();

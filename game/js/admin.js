@@ -112,7 +112,8 @@ export function companyNameOf(R) { const c = routeCfg(R); return companyById(c ?
 export function routeModelOf(R) { const c = routeCfg(R); return c ? c.model : (BUS_TYPES[R.type] || BUS_TYPES.trunk).models[0]; }
 export function routeWeightOf(R) { const c = routeCfg(R); if (!c) return 1; return c.active ? routeStats(R).n : 0; }
 export function routeLiveryOf(R) { const c = routeCfg(R); const co = c && companyById(c.company); return co && co.livery ? co.livery : null; }
-export const customRoutesForWorld = () => (ensureAdmin().custom || []).map((r) => ({ ...r }));
+export const customRoutesForWorld = () => (ensureAdmin().custom || []).filter((r) => !r.region).map((r) => ({ ...r }));
+export const customRoutesForRegion = (id) => (ensureAdmin().custom || []).filter((r) => r.region === id).map((r) => ({ ...r }));
 function log(msg, kind = 'info') {
   const A = S.admin;
   A.log.unshift({ d: A.day, h: Math.floor(S.world.hour || 12), msg, kind });
@@ -789,82 +790,148 @@ function liveTab(body, A) {
 
 // ---------- 노선 만들기 (지도에서 교차로를 순서대로 클릭) ----------
 function editorTab(body, A) {
-  if (!editor) editor = { pts: [], type: 'branch', id: '', name: '', dest: '', company: S.admin.myCo || S.admin.companies[0]?.id || null, view: null };
-  const E = editor;
+  if (!editor) editor = { pts: [], type: 'branch', id: '', name: '', dest: '', company: S.admin.myCo || S.admin.companies[0]?.id || null, view: null, loop: false, city: 'gwangju', loading: false };
+  const E = editor; window.__ed = E;
+  const defs = W.regionDefs || [];
+  const cities = [['gwangju', '광주'], ...defs.map((d) => [d.id, d.name])];
   body.innerHTML = `<div class="live ed"><div class="live-side form">
       <h3>새 노선 만들기</h3>
-      <p class="muted">지도에서 <b>교차로</b>를 순서대로 눌러 모퉁이를 찍으세요. 모퉁이끼리는 <b>같은 직선 도로</b>로 이어져야 하고, 마지막 점은 첫 점으로 자동으로 이어져 순환 노선이 돼요.</p>
+      <label>도시 <select id="ed-city">${cities.map(([k, n]) => `<option value="${k}" ${E.city === k ? 'selected' : ''}>${esc(n)}${k !== 'gwangju' && !(defs.find((d) => d.id === k) || {}).loaded ? ' (지도 불러오기)' : ''}</option>`).join('')}</select></label>
+      <p class="muted">지도에서 <b>교차로(흰 점)</b>를 차례로 눌러요. 점과 점 사이는 <b>도로를 따라 자동으로</b> 이어져요. 지도는 끌어서 옮기고, 휠·＋－로 확대해요.</p>
+      <label>운행 방식 <select id="ed-loop"><option value="0" ${!E.loop ? 'selected' : ''}>↔ 왕복 (끝에서 되돌아와요)</option><option value="1" ${E.loop ? 'selected' : ''}>🔁 순환 (마지막 점 → 첫 점)</option></select></label>
       <label>유형 <select id="ed-type">${Object.entries(BUS_TYPES).map(([k, v]) => `<option value="${k}" ${E.type === k ? 'selected' : ''}>${v.ko}</option>`).join('')}</select></label>
       <label>노선 번호 <input id="ed-id" maxlength="8" value="${esc(E.id)}" placeholder="예: 777, 급행09"></label>
       <label>노선 설명 <input id="ed-dest" maxlength="30" value="${esc(E.dest)}" placeholder="예: 우리동네 ↔ 시청"></label>
       <label>운수사 <select id="ed-co">${A.companies.map((c) => `<option value="${c.id}" ${E.company === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <div id="ed-status" class="tip"></div>
-      <div class="row"><button id="ed-undo">↶ 되돌리기</button><button id="ed-reset">전체 지우기</button></div>
+      <div class="row"><button id="ed-undo">↶ 되돌리기</button><button id="ed-rev">⇄ 방향 뒤집기</button><button id="ed-reset">전체 지우기</button></div>
       <button id="ed-save" class="primary big">노선 개통 (1억)</button>
-      <p class="muted">개통하면 바로 버스 운전 모드에서 고를 수 있어요. 새로 생기는 정류장의 승강장 시설은 다음 실행 때 설치돼요.</p>
-    </div><div class="live-main"><canvas id="ed-map" width="900" height="700"></canvas></div></div>`;
+      <p class="muted">개통하면 바로 <b>시운전</b>할 수 있고, 버스 운전 모드에서도 고를 수 있어요.</p>
+    </div><div class="live-main" style="position:relative"><canvas id="ed-map" width="900" height="700" style="touch-action:none;cursor:grab"></canvas>
+      <div class="ed-zoom"><button id="ed-zin">＋</button><button id="ed-zout">－</button><button id="ed-fit" title="노선 전체 보기">⤢</button></div>
+      <div id="ed-load" class="ed-load ${E.loading ? '' : 'hidden'}">🗺️ 지도를 불러오는 중…</div></div></div>`;
   const cv = $('#ed-map');
-  if (!E.view) { const v0 = mapView(cv); E.view = { cx: v0.cx, cz: v0.cz, sc: v0.sc * 1.6 }; }
+  const cityView = (id) => {
+    if (id === 'gwangju') { const v0 = mapView(cv); return { cx: v0.cx, cz: v0.cz, sc: v0.sc * 1.6 }; }
+    const d = defs.find((x) => x.id === id); const B = d && d.B; if (!B) return E.view;
+    const v0 = mapView(cv, undefined, undefined, undefined, B); return { cx: v0.cx, cz: v0.cz, sc: v0.sc * 1.3 };
+  };
+  if (!E.view) E.view = cityView(E.city);
   const bind = (id, k) => { $(id).oninput = (e) => { E[k] = e.target.value; status(); }; };
   bind('#ed-id', 'id'); bind('#ed-dest', 'dest');
-  $('#ed-type').onchange = (e) => { E.type = e.target.value; status(); };
+  $('#ed-type').onchange = (e) => { E.type = e.target.value; E.cache = null; status(); };
+  $('#ed-loop').onchange = (e) => { E.loop = e.target.value === '1'; E.cache = null; status(); };
   $('#ed-co').onchange = (e) => { E.company = e.target.value; };
-  $('#ed-undo').onclick = () => { E.pts.pop(); status(); };
-  $('#ed-reset').onclick = () => { E.pts = []; status(); };
-  const nodes = W.nodes.filter((n) => n.edges.length >= 3 && n.y < 1);
+  $('#ed-undo').onclick = () => { E.pts.pop(); E.cache = null; status(); };
+  $('#ed-rev').onclick = () => { E.pts.reverse(); E.cache = null; status(); };
+  $('#ed-reset').onclick = () => { E.pts = []; E.cache = null; status(); };
+  $('#ed-zin').onclick = () => { E.view.sc *= 1.3; };
+  $('#ed-zout').onclick = () => { E.view.sc /= 1.3; };
+  $('#ed-fit').onclick = () => {
+    if (E.pts.length < 1) return;
+    const xs = E.pts.map((p) => p[0]), zs = E.pts.map((p) => p[1]);
+    E.view.cx = (Math.min(...xs) + Math.max(...xs)) / 2; E.view.cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    E.view.sc = Math.min(cv.width / (Math.max(...xs) - Math.min(...xs) + 600), cv.height / (Math.max(...zs) - Math.min(...zs) + 600));
+  };
+  $('#ed-city').onchange = async (e) => {
+    const id = e.target.value; E.city = id; E.pts = []; E.cache = null;
+    if (id !== 'gwangju' && !(defs.find((d) => d.id === id) || {}).loaded) {
+      E.loading = true; $('#ed-load').classList.remove('hidden');
+      await W.ensureRegion(id);
+      E.loading = false;
+    }
+    E.view = cityView(id); renderAdmin();
+  };
+  // 누를 수 있는 점: 교차로 · 막다른 끝 (지금 보이는 곳만)
+  // 일반 도로의 교차로만 (고속도로 · 나들목 · 일방통행만 있는 곳은 빼서 안 이어지는 일을 줄여요)
+  const pickable = (n) => n.edges.length >= 3 && n.y < 1 && n.out && n.out.length >= 2 && n.edges.every((e) => e.kind !== 'ic' && e.kind !== 'highway' && !e.ramp && !e.elevated && !(e.osm <= 1 && e.oneway)); // 도시고속화도로(올림픽대로 등) 위 교차로도 빼요
   function valid() {
-    if (E.pts.length < 3) return { ok: false, msg: `모퉁이를 3개 이상 찍어 주세요 (지금 ${E.pts.length}개)` };
-    const links = linksFromPts(E.pts);
-    if (!links) return { ok: false, msg: '⚠️ 이어지지 않는 구간이 있어요. 모퉁이끼리 같은 직선 도로 위에 있어야 해요 (마지막 점 → 첫 점 포함).' };
-    return { ok: true, links, msg: `✅ 노선 길이 ${(links.reduce((a, L) => a + L.len, 0) / 1000).toFixed(1)}km · 구간 ${links.length}개` };
+    if (E.pts.length < 2) return { ok: false, msg: `점을 2개 이상 찍어 주세요 (지금 ${E.pts.length}개) — 출발점과 도착점만 찍어도 돼요` };
+    if (E.loop && E.pts.length < 3) return { ok: false, msg: '순환 노선은 점이 3개 이상 필요해요' };
+    const key = E.pts.map((p) => p.join(',')).join('|') + E.loop + E.type;
+    if (!E.cache || E.cache.key !== key) E.cache = { key, links: linksFromPts(E.pts, { loop: E.loop, hwy: E.type === 'seat', near: 45 }) };
+    const links = E.cache.links;
+    if (!links) return { ok: false, msg: '⚠️ 이어지지 않는 구간이 있어요. 다른 교차로를 눌러 보세요.' };
+    const km = links.reduce((a, L) => a + L.len, 0) / 1000;
+    const T = BUS_TYPES[E.type], gap = (T.stopEvery > 1 ? 430 : E.type === 'village' ? 170 : 210) * 1.9;
+    const min = Math.round(km / 22 * 60);
+    return { ok: true, links, msg: `✅ ${E.loop ? '순환' : '왕복'} ${km.toFixed(1)}km · 한 바퀴 약 ${min}분 · 정류장 약 ${Math.max(2, Math.round(km * 1000 / gap))}곳` };
   }
   function status() {
     const v = valid();
-    const idOk = E.id.trim() && !W.routes.some((R) => R.id === E.id.trim());
-    $('#ed-status').innerHTML = v.msg + (E.id && !idOk ? '<br>⚠️ 이미 있는 노선 번호예요' : '');
+    const idOk = E.id.trim() && !W.routes.some((R) => R.id === E.id.trim()) && !(W.pendingRoutes || []).some((R) => R.id === E.id.trim());
+    $('#ed-status').innerHTML = v.msg + (E.id && !idOk ? '<br>⚠️ 이미 있는 노선 번호예요' : '') + (v.ok && !E.id.trim() ? '<br>👉 노선 번호를 적어 주세요' : '') + (v.ok && E.id.trim() && !E.dest.trim() ? '<br>👉 노선 설명을 적어 주세요' : '');
     $('#ed-save').disabled = !(v.ok && idOk && E.dest.trim());
   }
   status();
-  cv.onclick = (e) => {
+  // 끌어서 옮기기 · 눌러서 점 찍기
+  let drag = null;
+  cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, cx: E.view.cx, cz: E.view.cz, moved: false }; cv.style.cursor = 'grabbing'; };
+  cv.onpointermove = (e) => {
+    if (!drag) return;
+    const rc = cv.getBoundingClientRect(), k = cv.width / rc.width;
+    const dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k;
+    if (Math.hypot(dx, dy) > 6) drag.moved = true;
+    if (drag.moved) { E.view.cx = drag.cx + dx / E.view.sc; E.view.cz = drag.cz + dy / E.view.sc; }
+  };
+  cv.onpointerup = (e) => {
+    const d = drag; drag = null; cv.style.cursor = 'grab';
+    if (!d || d.moved) return;
     const rc = cv.getBoundingClientRect(), k = cv.width / rc.width;
     const view = mapView(cv, E.view.cx, E.view.cz, E.view.sc);
     const w = view.toWorld((e.clientX - rc.left) * k, (e.clientY - rc.top) * k);
-    let best = null, bd = 30 / E.view.sc;
-    for (const n of nodes) { const d = Math.hypot(n.x - w.x, n.z - w.z); if (d < bd) { bd = d; best = n; } }
+    let best = null, bd = 60 / E.view.sc; // 손가락으로도 잘 눌리게 넉넉히
+    // 출발점은 되도록 양방향 도로 위로 (일방통행 위면 돌아올 때 멀리 돌아가요)
+    const first = E.pts.length === 0; const bd0 = bd * (first ? 2 : 1);
+    for (const pass of first ? [0, 1] : [1]) { if (best) break; bd = bd0;
+    for (const n of W.nodes) { if (Math.abs(n.x - w.x) > bd || Math.abs(n.z - w.z) > bd || !pickable(n) || (pass === 0 && n.edges.some((e) => e.oneway))) continue; const dd = Math.hypot(n.x - w.x, n.z - w.z); if (dd < bd) { bd = dd; best = n; } } }
     if (!best) return;
     const last = E.pts[E.pts.length - 1];
     if (last && last[0] === best.x && last[1] === best.z) return;
-    E.pts.push([best.x, best.z]);
+    E.pts.push([best.x, best.z]); E.cache = null;
     status();
   };
   cv.onwheel = (e) => { e.preventDefault(); E.view.sc *= e.deltaY > 0 ? 0.88 : 1.14; };
-  $('#ed-save').onclick = () => {
+  $('#ed-save').onclick = async () => {
     const v = valid(); if (!v.ok) return;
     if (A.cash < 1e8) return modal('<p>운영 자금이 부족해요 (1억 필요).</p>');
     const T = BUS_TYPES[E.type];
-    const R0 = { type: E.type, id: E.id.trim(), name: `${T.ko} ${E.id.trim()}`, dest: E.dest.trim(), company: E.company, pts: E.pts.map((p) => [...p]), livery: T.livery, express: T.stopEvery > 1, custom: true };
+    const def = defs.find((d) => d.id === E.city);
+    const R0 = { type: E.type, id: E.id.trim(), name: `${T.ko} ${E.id.trim()}`, dest: E.dest.trim(), company: E.company, pts: E.pts.map((p) => [...p]), livery: T.livery, express: T.stopEvery > 1, custom: true, loop: E.loop, near: 45, ...(def ? { region: def.id, regionName: def.name } : {}) };
     const R = registerRoute(R0);
     if (!R) return modal('<p>노선을 만들 수 없어요.</p>');
-    for (const st of R.stops) if (!st.name) st.name = st.link.edge.stopName || (st.link.edge.name + ' 정류장');
+    for (const st of R.stops) { if (!st.name) st.name = st.link.edge.stopName || (st.link.edge.name + ' 정류장'); if (!st.sheltered && W.buildShelter) { try { W.buildShelter(st); st.sheltered = true; } catch (err) { /* 무시 */ } } }
     A.cash -= 1e8;
     A.custom.push(R0);
     syncAdminWithWorld();
     log(`🎊 새 노선 ${R0.id}번 개통 — ${R0.dest}`, 'good');
-    editor = null; tab = 'routes'; routeFilter = 'all';
-    save(); renderAdmin();
+    editor = null; save();
+    const go = await modal(`<h3>🎊 ${esc(R0.id)}번 노선 개통!</h3><p>${esc(R0.dest)} · 정류장 ${R.stops.length}곳</p><p>지금 바로 시운전해 볼까요?</p>`, [{ label: '나중에' }, { label: '🚌 시운전', primary: true }]);
+    if (go === 1 && app) { app.startMode('bus', { route: R0.id, bus: 'company' }); return; }
+    tab = 'routes'; routeFilter = 'all'; renderAdmin();
   };
   const loop = () => {
     if (!$('#ed-map')) return;
     const view = mapView(cv, E.view.cx, E.view.cz, E.view.sc);
     const v = valid();
-    drawCityMap(cv, view, { routes: v.ok ? [{ route: { links: v.links, stops: [], color: BUS_TYPES[E.type].color }, width: 5 }] : [], names: true, pois: true });
+    drawCityMap(cv, view, { routes: v.ok ? [{ route: { links: v.links, stops: [], color: BUS_TYPES[E.type].color }, width: 6 }] : [], names: true, pois: true });
     const g = cv.getContext('2d');
-    for (const n of nodes) { g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(view.X(n.x), view.Y(n.z), 4, 0, Math.PI * 2); g.fill(); }
-    g.strokeStyle = BUS_TYPES[E.type].color; g.lineWidth = 3; g.setLineDash(v.ok ? [] : [8, 6]); g.beginPath();
-    E.pts.forEach((p, i) => (i ? g.lineTo(view.X(p[0]), view.Y(p[1])) : g.moveTo(view.X(p[0]), view.Y(p[1]))));
-    if (E.pts.length > 2) g.closePath();
-    g.stroke(); g.setLineDash([]);
-    E.pts.forEach((p, i) => { g.fillStyle = i === 0 ? '#ffb21a' : '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.arc(view.X(p[0]), view.Y(p[1]), 8, 0, Math.PI * 2); g.fill(); g.stroke(); g.fillStyle = '#000'; g.font = '800 10px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, view.X(p[0]), view.Y(p[1])); });
+    const wx0 = view.toWorld(cv.width, 0).x, wx1 = view.toWorld(0, 0).x, wz1 = view.toWorld(0, 0).z, wz0 = view.toWorld(0, cv.height).z;
+    if (E.view.sc > 0.08) {
+      g.fillStyle = 'rgba(255,255,255,.6)';
+      for (const n of W.nodes) { if (n.x < wx0 || n.x > wx1 || n.z < wz0 || n.z > wz1 || !pickable(n)) continue; g.beginPath(); g.arc(view.X(n.x), view.Y(n.z), 3.5, 0, Math.PI * 2); g.fill(); }
+    } else { g.fillStyle = '#fff'; g.font = '700 14px sans-serif'; g.fillText('🔍 확대하면 누를 수 있는 교차로가 보여요', 16, 28); }
+    if (!v.ok && E.pts.length > 1) { // 아직 못 이은 곳만 점선으로
+      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.setLineDash([8, 6]); g.beginPath();
+      E.pts.forEach((p, i) => (i ? g.lineTo(view.X(p[0]), view.Y(p[1])) : g.moveTo(view.X(p[0]), view.Y(p[1]))));
+      g.stroke(); g.setLineDash([]);
+    }
+    E.pts.forEach((p, i) => {
+      const end = i === 0 || i === E.pts.length - 1;
+      g.fillStyle = i === 0 ? '#ffb21a' : i === E.pts.length - 1 && !E.loop ? '#ff4d6d' : '#fff'; g.strokeStyle = '#000'; g.lineWidth = 2;
+      g.beginPath(); g.arc(view.X(p[0]), view.Y(p[1]), end ? 11 : 8, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#000'; g.font = '800 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i === 0 ? '출' : i === E.pts.length - 1 && !E.loop ? '끝' : String(i + 1), view.X(p[0]), view.Y(p[1]) + 0.5);
+    });
     liveRaf = requestAnimationFrame(loop);
   };
   loop();

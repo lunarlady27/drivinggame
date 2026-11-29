@@ -524,7 +524,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
   while (heap.size) {
     const L = heap.pop(), li = L.idx;
     if (done[li] === st) continue; done[li] = st;
-    if (L.to === toNode) {
+    if (L.to === toNode || (opts.near && Math.abs(L.to.x - tx) < opts.near && Math.abs(L.to.z - tz) < opts.near && Math.hypot(L.to.x - tx, L.to.z - tz) < opts.near && L.to.y < 1)) {
       const out = [L]; let p = prev[li];
       while (p >= 0) { out.unshift(W.links[p]); p = prev[p]; }
       return out;
@@ -548,12 +548,17 @@ export function linksFromPts(pts, opts = {}) {
   const links = [];
   // 왕복(기본): 기점 → … → 종점 → (되돌아) … → 기점  /  순환(loop): 마지막에서 처음으로 바로 돌아옴
   const order = opts.loop ? [...ns, ns[0]] : [...ns, ...ns.slice(0, -1).reverse()];
+  // 찍은 점 근처(왕복 4차로의 맞은편 교차로 등)에 닿으면 그 점에 온 것으로 봐요 → 일방통행 때문에 빙 도는 일을 줄임
+  const near = opts.near || 0;
+  let cur = order[0];
   for (let i = 0; i < order.length - 1; i++) {
-    const a = order[i], b = order[i + 1];
-    if (a === b) continue;
-    const seg = pathLinks(a, b, opts) || (!opts.hwy && pathLinks(a, b, { ...opts, hwy: true }));
+    const b = order[i + 1];
+    if (cur === b) continue;
+    const o2 = i === order.length - 2 ? { ...opts, near: 0 } : opts; // 마지막(처음으로 돌아오기)은 정확히 닫아야 해요
+    const seg = pathLinks(cur, b, o2) || (!opts.hwy && pathLinks(cur, b, { ...o2, hwy: true }));
     if (!seg) return null;
     links.push(...seg);
+    if (seg.length) cur = seg[seg.length - 1].to;
   }
   return links.length ? links : null;
 }
@@ -561,7 +566,7 @@ export function linksFromPts(pts, opts = {}) {
 export function registerRoute(R0) {
   const T = BUS_TYPES[R0.type] || BUS_TYPES.trunk;
   const loop = R0.loop ?? (R0.type === 'village');
-  const links = R0.links || (R0.realStops ? linksFromStops(R0.realStops) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop }));
+  const links = R0.links || (R0.realStops ? linksFromStops(R0.realStops) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop, near: R0.near || 0 }));
   if (!links) { console.warn('route invalid', R0.id); return null; }
   if (R0.realStops && R0.keys && R0.stopDB) return finishRoute(R0, loop, links, realStopsOn(stopsAlong(links, R0.stopDB), links));
   if (R0.realStops) return finishRoute(R0, loop, links, realStopsOn(R0.realStops, links));
@@ -3015,7 +3020,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   }
   // 다른 도시: 처음엔 자리만 (가까이 가거나 그곳에서 출발할 때 지도를 받아 붙임)
   W.regionDefs = REGION_DEFS;
-  W.pendingRoutes = REGION_DEFS.filter((d) => !d.loaded).flatMap((d) => regionRoutes(d, true));
+  W.pendingRoutes = REGION_DEFS.filter((d) => !d.loaded).flatMap((d) => [...regionRoutes(d, true), ...(W.customRegionRoutes ? W.customRegionRoutes(d.id).map((r) => ({ ...r, color: ROUTE_COLORS[r.type] })) : [])]);
   for (const d of REGION_DEFS) {
     d.B = { x0: -(d.bbox[1] - 126.885) * 91060, x1: -(d.bbox[0] - 126.885) * 91060, z0: (d.bbox[2] - 35.155) * 110950, z1: (d.bbox[3] - 35.155) * 110950 };
   }
@@ -3042,13 +3047,14 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       for (const k in def.spawns) { const sp = spawnAt(...def.spawns[k]); if (sp) W.spawns[k] = sp; else delete W.spawns[k]; }
       for (const R0 of regionRoutes(def)) { try { registerRoute({ ...R0, pts: R0.ll.map(([la, lo]) => { const p = toXZ(la, lo); return [p.x, p.z]; }) }); } catch (e) { console.warn('route', R0.id, e); } }
       for (const r of (extra && extra.routes) || []) { try { registerRoute({ ...realRoute(r), region: id, regionName: def.name }); } catch (e) { console.warn('route', r.id, e); } }
+      for (const R0 of (W.customRegionRoutes ? W.customRegionRoutes(id) : [])) { try { registerRoute(R0); } catch (e) { console.warn('custom route', R0.id, e); } } // 내가 만든 노선
       for (const st of W.stops) { if (!st.name) st.name = stopNameFor(st.link); if (!st.sheltered && W.buildShelter) { W.buildShelter(st); st.sheltered = true; } }
       if (extra && extra.pois) addPlaces(extra.pois, def.name, lm);
       if (extra && extra.subway) addSubwayLines(extra.subway, id);
       def.extraData = extra;
       W._nameEdges = null;
       def.loaded = true;
-      W.pendingRoutes = REGION_DEFS.filter((d) => !d.loaded).flatMap((d) => regionRoutes(d, true));
+      W.pendingRoutes = REGION_DEFS.filter((d) => !d.loaded).flatMap((d) => [...regionRoutes(d, true), ...(W.customRegionRoutes ? W.customRegionRoutes(d.id).map((r) => ({ ...r, color: ROUTE_COLORS[r.type] })) : [])]);
       if (W.onRegion) W.onRegion(def, 'loaded');
       return true;
     })().catch((e) => { console.warn('region', id, e); def.promise = null; if (W.onRegion) W.onRegion(def, 'error'); return false; });
