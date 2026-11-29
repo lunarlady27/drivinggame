@@ -108,6 +108,87 @@ export class Nav {
     this.board.scale.set(6, 6, 1); this.board.visible = false; this.board.renderOrder = 3;
     scene.add(this.board);
     this.buildCams();
+    this.buildAR();
+  }
+
+  // ---------- 증강현실(AR) 내비: 도로 위에 떠서 흐르는 화살표 ----------
+  buildAR() {
+    // 납작한 V자(쉐브론) 하나: 진행 방향(+z)을 가리킴
+    const g = new THREE.BufferGeometry();
+    const w = 1.0, t = 0.34, h = 0.62; // 반폭, 두께, 꼭지 높이
+    const v = [
+      -w, 0, -h, -w + t, 0, -h, 0, 0, h - 0.02, 0, 0, h + t * 1.3 - 0.02,
+      w, 0, -h, w - t, 0, -h,
+    ];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setIndex([0, 1, 3, 1, 2, 3, 4, 3, 5, 5, 3, 2]);
+    g.computeVertexNormals();
+    this.arGroup = new THREE.Group(); this.arGroup.visible = false; this.arGroup.renderOrder = 4;
+    this.arCh = [];
+    for (let k = 0; k < 14; k++) {
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3ee8ff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+      m.renderOrder = 4; m.frustumCulled = false; m.rotation.order = 'YXZ'; this.arGroup.add(m); this.arCh.push(m);
+    }
+    // 교차로에서 꺾는 방향을 보여 주는 큰 화살표 (서 있는 판)
+    const tg = new THREE.PlaneGeometry(1, 1);
+    this.arTurn = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ map: arrowBoardTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, color: 0xffc040 }));
+    this.arTurn.renderOrder = 5; this.arTurn.frustumCulled = false; this.arGroup.add(this.arTurn);
+    this.scene.add(this.arGroup);
+    this.api = 0;
+  }
+  // 매 프레임: 운전석 시점일 때만 (AR HUD 느낌)
+  updateAR(P, on) {
+    const G = this.arGroup;
+    const pts = this.pts, D = this.ptsD;
+    this.arOn = !!(on && this.active);
+    if (!on || !this.active || !pts || !D || pts.length < 2) { if (G.visible) G.visible = false; if (this.ribbon) this.ribbon.visible = true; return; }
+    if (this.ribbon) this.ribbon.visible = false; // 운전석에서는 평평한 띠 대신 AR 화살표
+    G.visible = true;
+    // 지금 경로 위 위치 (앞쪽 창 안에서 가장 가까운 점)
+    let bi = this.api, bd = 1e18;
+    const i1 = Math.min(pts.length, this.api + 80), i0 = Math.max(0, this.api - 5);
+    for (let i = i0; i < i1; i++) { const d = (pts[i].x - P.x) ** 2 + (pts[i].z - P.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+    if (bd > 60 * 60) { // 놓쳤으면 전체에서 다시 찾기
+      for (let i = 0; i < pts.length; i++) { const d = (pts[i].x - P.x) ** 2 + (pts[i].z - P.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+    }
+    this.api = bi;
+    const d0 = D[bi];
+    const inf = this.info;
+    const turnAt = inf && inf.m && inf.m.t !== 'S' && inf.m.t !== 'G' ? d0 + inf.dNext : -1;
+    let j = bi;
+    const at = (d) => { // 거리 d 의 점 · 방향
+      while (j < pts.length - 2 && D[j + 1] < d) j++;
+      const a = pts[j], b = pts[Math.min(pts.length - 1, j + 1)], seg = Math.max(0.01, D[Math.min(pts.length - 1, j + 1)] - D[j]);
+      const u = Math.max(0, Math.min(1, (d - D[j]) / seg));
+      return { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u, y: (a.y || 0) + ((b.y || 0) - (a.y || 0)) * u, h: Math.atan2(b.x - a.x, b.z - a.z) };
+    };
+    const t = this.t, end = D[D.length - 1];
+    for (let k = 0; k < this.arCh.length; k++) {
+      const m = this.arCh[k];
+      const d = d0 + 13 + k * 7;
+      if (d > end - 2) { m.visible = false; continue; }
+      const q = at(d);
+      m.visible = true;
+      m.position.set(q.x, q.y + 0.55, q.z); m.rotation.set(-0.85, q.h, 0); // 살짝 세워서 운전석에서 잘 보이게
+      const near = turnAt > 0 && Math.abs(d - turnAt) < 22;
+      const sc = near ? 1.7 : 1.35;
+      m.scale.set(sc, 1, sc);
+      m.material.color.setHex(near ? 0xffb43a : 0x3ee8ff);
+      const fade = Math.min(1, (k + 1) / 2) * Math.max(0.15, 1 - k / this.arCh.length);
+      m.material.opacity = fade * (0.55 + 0.45 * Math.max(0, Math.sin(t * 7 - k * 0.8)));
+    }
+    // 꺾는 곳: 큰 화살표가 길 위에 서서 방향을 가리켜요
+    if (turnAt > 0 && inf.dNext < 180 && inf.dNext > 3) {
+      const q = at(Math.min(end, turnAt));
+      const [u, v] = ATLAS[inf.m.t] || ATLAS.S;
+      const mat = this.arTurn.material; mat.map.repeat.set(0.5, 0.5); mat.map.offset.set(u, v);
+      const pd = Math.hypot(q.x - P.x, q.z - P.z), sz = 3.2 + pd * 0.02;
+      this.arTurn.visible = true;
+      this.arTurn.position.set(q.x, q.y + 2.4 + Math.sin(t * 3) * 0.15, q.z);
+      this.arTurn.rotation.set(0, Math.atan2(P.x - q.x, P.z - q.z), 0);
+      this.arTurn.scale.set(sz, sz, 1);
+      mat.opacity = Math.min(1, inf.dNext / 25);
+    } else this.arTurn.visible = false;
   }
 
   // ---------- 과속 단속 카메라 ----------
@@ -367,7 +448,7 @@ export class Nav {
     if (this.active && !silent) this.say('경로 안내를 종료합니다.');
     this.active = false; this.route = null; this.dest = null; this.auto = false;
     if (this.ribbon) { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon = null; }
-    this.pin.visible = false; this.board.visible = false;
+    this.pin.visible = false; this.board.visible = false; if (this.arGroup) this.arGroup.visible = false;
     this.info = null;
     this.onChange?.();
   }
@@ -410,6 +491,7 @@ export class Nav {
     const r = this.route; if (!r) return;
     const pts = this.pathPoints(r.total > 30000 ? 15 : r.total > 8000 ? 8 : 4); // 서울 가는 길처럼 길면 점을 성기게
     this.pts = pts;
+    { const D = [0]; for (let i = 1; i < pts.length; i++) D.push(D[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z)); this.ptsD = D; this.api = 0; }
     if (pts.length > 1 && this.show3D) {
       const pos = [], uv = [], idx = [];
       let v = 0;
@@ -536,7 +618,7 @@ export class Nav {
   }
   updateBoard(ctx) {
     const inf = this.info;
-    if (!inf || !this.show3D || inf.m.t === 'G' || inf.dNext > 260 || inf.dNext < 4 || !inf.m.node) { this.board.visible = false; return; }
+    if (!inf || this.arOn || !this.show3D || inf.m.t === 'G' || inf.dNext > 260 || inf.dNext < 4 || !inf.m.node) { this.board.visible = false; return; }
     const r = this.route, A = r && r.links[inf.m.i];
     if (!A) { this.board.visible = false; return; }
     const n = inf.m.node;

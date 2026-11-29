@@ -19,6 +19,13 @@ export const ACH = [
   { id: 'photo', icon: '📸', name: '사진작가', desc: '사진 모드로 사진 찍기', test: () => photos() >= 1 },
   { id: 'night', icon: '🌙', name: '밤 운전', desc: '밤에 5km 달리기', test: (S) => (S.stats.nightKm || 0) >= 5 },
   { id: 'rain', icon: '🌧️', name: '빗길 운전', desc: '비 오는 날 3km 달리기', test: (S) => (S.stats.rainKm || 0) >= 3 },
+  { id: 'kind1', icon: '👵', name: '친절한 기사님', desc: '특별한 손님을 기다려 주기', test: (S) => (S.stats.kind || 0) >= 1 },
+  { id: 'kind10', icon: '💖', name: '동네 인기 기사', desc: '특별한 손님 10번 기다려 주기', test: (S) => (S.stats.kind || 0) >= 10 },
+  { id: 'co1', icon: '🏢', name: '사장님이 되었어요', desc: '내 버스회사 세우기', test: (S) => !!(S.career && S.career.on) },
+  { id: 'co3', icon: '🏙️', name: '시내버스 회사', desc: '내 회사 버스 6대 · 평판 55', test: (S) => !!(S.career && S.career.buses.length >= 6 && S.career.rep >= 55) },
+  { id: 'co10', icon: '👑', name: '운수 왕', desc: '내 회사 버스 22대 · 평판 82', test: (S) => !!(S.career && S.career.buses.length >= 22 && S.career.rep >= 82) },
+  { id: 'dd', icon: '🚍', name: '2층 버스 기사', desc: '2층 버스 운전하기', test: (S, G) => !!(G && G.P && G.P.spec && G.P.spec.dd && Math.abs(G.P.sim.kmh) > 10) },
+  { id: 'artic', icon: '🐛', name: '굴절버스 기사', desc: '굴절버스 운전하기', test: (S, G) => !!(G && G.P && G.P.spec && G.P.spec.artic && Math.abs(G.P.sim.kmh) > 10) },
   { id: 'region', icon: '🗺️', name: '다른 도시로', desc: '광주 말고 다른 도시 지도 가 보기', test: (S, G) => !!(G && G.otherCity) },
 ];
 

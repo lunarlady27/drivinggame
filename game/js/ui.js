@@ -552,7 +552,7 @@ function bindGo(root = document) {
   $$('[data-go]', root).forEach((b) => b.onclick = () => {
     const to = b.dataset.go;
     if (to === 'back') return show(app.inGame() ? 'pause' : 'title');
-    if (['map', 'admin', 'mp', 'nav'].includes(to) && app.ready === false) return app.whenReady(() => show(to));
+    if (['map', 'admin', 'mp', 'nav', 'career'].includes(to) && app.ready === false) return app.whenReady(() => show(to));
     show(to);
   });
 }

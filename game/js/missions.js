@@ -51,6 +51,16 @@ function findDepot(R, p0, any = false) {
   const best = deps.sort((a, b) => near(a) - near(b))[0];
   return any || near(best) < 3500 ? best : null;
 }
+// 🧓 특별한 손님들
+const STORIES = [
+  { icon: '👵', who: '할머니', text: '지팡이를 짚은 할머니가 천천히 타세요. 앉으실 때까지 문을 열고 기다려 주세요', wait: 5, thanks: '할머니: "기사 양반, 고마워요~"' },
+  { icon: '🧑‍🦽', who: '휠체어 손님', text: '휠체어 손님이 타요. 경사판이 내려갈 때까지 기다려 주세요', wait: 7, thanks: '"덕분에 편하게 탔어요!"' },
+  { icon: '👶', who: '유모차 손님', text: '아기를 태운 유모차가 타요. 천천히 기다려 주세요', wait: 5, thanks: '아기가 방긋 웃었어요 😊' },
+  { icon: '🎒', who: '학생들', text: '학생 여러 명이 우르르 타요. 다 탈 때까지 기다려요', wait: 4, thanks: '학생들: "감사합니다~!"' },
+  { icon: '🏃', who: '뛰어오는 손님', text: '저기서 손님이 뛰어와요! 조금만 기다려 줄까요?', wait: 4, thanks: '"헉헉… 기다려 주셔서 감사합니다!"' },
+  { icon: '🧳', who: '여행객', text: '큰 가방을 든 여행객이 타요', wait: 4, thanks: '"짐이 많아서 걱정했는데, 고마워요!"' },
+];
+
 export class BusRouteMission {
   constructor(route, opts = {}) {
     this.route = route; this.opts = opts;
@@ -208,12 +218,32 @@ export class BusRouteMission {
     } else if (this.state === 'stopped') {
       this.stopT += dt;
       if (kmh > 3 && Math.abs(along) > tol + 3) { // 출발해버림
+        if (this.story && !this.story.ok) { ctx.toast(`😢 ${this.story.who}이(가) 아직 자리에 앉지 못했는데 출발했어요`, 'warn', 3000); this.stats.sat -= 4; this.story = null; }
         const left = st.waiting + this.onboard.filter((d) => d === this.idx).length;
         if (left > 0) { ctx.fine(100000, '승객이 다 타거나 내리기 전에 출발했어요'); this.stats.fines += 100000; this.stats.sat -= 8; this.onboard = this.onboard.filter((d) => d !== this.idx); while (this.riderOut(this.idx)); }
         this.serve(true);
         return;
       }
       this.boardT -= dt;
+      // 🧓 승객 이야기: 가끔 특별한 손님이 타요 → 문 열고 조금 더 기다려 주면 칭찬 + 보너스
+      if (this.storyAt !== this.idx) {
+        this.storyAt = this.idx; this.story = null;
+        if (st.waiting > 0 && Math.random() < 0.35) {
+          const sp = STORIES[Math.floor(Math.random() * STORIES.length)];
+          this.story = { ...sp, t: sp.wait, ok: false };
+          ctx.toast(`${sp.icon} <b>${sp.who}</b> — ${sp.text}`, 'info', 4500);
+        }
+      }
+      if (this.story && !this.story.ok && front.t > 0.9) {
+        this.story.t -= dt;
+        if (this.story.t <= 0) {
+          this.story.ok = true;
+          ctx.toast(`👍 ${this.story.thanks} <b>친절 보너스 +₩5,000</b>`, 'good', 3500);
+          ctx.addMoney(5000, null); this.stats.sat += 4; this.stats.kind = (this.stats.kind || 0) + 1;
+          if (ctx.save && ctx.save.stats) ctx.save.stats.kind = (ctx.save.stats.kind || 0) + 1;
+          if (ctx.careerKind) ctx.careerKind();
+        }
+      }
       const list = this.waitPeds.get(st.id) || [];
       if (front.t > 0.9 && st.waiting > 0 && this.boardT <= 0) {
         this.boardT = 1.0;
@@ -229,7 +259,7 @@ export class BusRouteMission {
         if (Math.random() < 0.3) ctx.audio.speak(Math.random() < 0.5 ? '환승입니다' : '감사합니다');
         if (ctx.save && ctx.save.stats) ctx.save.stats.pax = (ctx.save.stats.pax || 0) + 1;
         const fare = busFare();
-        if (fare > 0) ctx.addMoney(fare, null);
+        if (fare > 0 && !(ctx.careerFare && ctx.careerFare(fare))) ctx.addMoney(fare, null); // 내 회사 버스면 요금은 회사 돈으로
         this.stats.earned += fare; this.stats.fare = (this.stats.fare || 0) + fare;
       }
       const rearOpen = rear.t > 0.9;

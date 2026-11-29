@@ -17,6 +17,7 @@ import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './
 import { S, load, save, ownedBy, hasOpt, initCloud, flushCloud } from './state.js';
 import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind } from './data.js';
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
+import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
 import { initNavUI } from './navui.js';
 import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
 import { drawCityMap, mapView, basemap, cityAt, cityBox } from './mapdraw.js';
@@ -287,7 +288,7 @@ async function boot() {
     ensureQuests(S);
     initUI(app);
     initNavUI(app);
-    initAdmin(app);
+    initAdmin(app); initCareer(app);
     // 로딩 화면: 다 되면 '화면을 눌러 시작' → 누르면 타이틀로 (지도는 그동안 뒤에서 만들어요)
     {
       bar.style.width = '100%'; txt.textContent = '준비 완료!';
@@ -607,7 +608,7 @@ function dashOverlay() {
   const isBusD = P.spec.type === 'bus', shortScr = h < 620 || isBusD;
   if (shortScr) {
     const Hc = Math.abs(b * LW) + Math.abs(d * LH), Wc = Math.abs(a * LW) + Math.abs(c * LH);
-    const maxH = h * (isBusD ? (h < 620 ? 0.22 : 0.2) : 0.34), maxW = w * (isBusD ? 0.34 : 1);
+    const maxH = h * (isBusD ? (h < 620 ? 0.3 : 0.27) : 0.34), maxW = w * (isBusD ? 0.44 : 1);
     const f = Math.min(1, maxH / Math.max(1, Hc), maxW / Math.max(1, Wc));
     const cbar = document.getElementById('ctrlbar'), cr = cbar && cbar.offsetParent ? cbar.getBoundingClientRect() : null;
     const limit = cr && cr.height ? cr.top - 4 : h - 6;
@@ -939,7 +940,7 @@ function saveSoon() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer =
 // ===================== 모드 시작 =====================
 function quest(id, n) { questAdd(S, id, n, (q) => { toast(`📋 일일 퀘스트 완료: <b>${q.t}</b> — 메뉴의 퀘스트에서 보상을 받으세요!`, 'good', 4500); audio.coin(); saveSoon(); }); }
 const ctx = {
-  scene, audio, toast, hint, addMoney, fine, save: S, quest,
+  scene, audio, toast, hint, addMoney, fine, save: S, quest, careerFare: (f) => { if (!G.careerDrive) return false; careerDriveFare(f); return true; }, careerKind: () => { if (G.careerDrive && S.career) S.career.rep = Math.min(100, S.career.rep + 0.3); },
   get P() { return G.P; },
   get road() { return G.road; },
   get traffic() { return traffic; },
@@ -998,7 +999,10 @@ function startMode(modeId, opts = {}) {
     G.routeForSign = route;
     const WR = withLinks(route) || route;
     const T = BUS_TYPES[route.type] || BUS_TYPES.trunk;
-    if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
+    G.careerDrive = false;
+    const cb = opts.bus === 'career' ? careerBusFor(route.id) : null;
+    if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
+    else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
     else own = ownedBy(opts.bus);
   } else if (mode.veh === 'car' && BY_ID[own.id].type === 'bus') {
     own = S.owned.find((o) => BY_ID[o.id].type === 'car') || own;
@@ -1132,7 +1136,7 @@ function makeThumbs() {
 const app = {
   W, audio, thumbs: makeThumbs, ready: false, waiters: [],
   whenReady(f) { if (app.ready) f(); else { app.waiters.push(f); toast('🗺️ 광주 지도를 마저 준비하고 있어요. 곧 시작해요!', '', 2500); } },
-  startMode, resume, toMenu,
+  startMode, resume, toMenu, toast,
   inGame: () => G.state === 'play' || G.state === 'pause',
   applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.75 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
@@ -1522,7 +1526,8 @@ function updatePlay(dt) {
   const ni = nav.update(dt, { ...pose, kmh: P.onFoot ? 0 : sim.kmh }, { camPos: camera.position });
   if (G.frame % 6 === 0) { updateNavHud(ni); updateAssistHud(); }
   if (G.frame % 3 === 0) updateHudProj(ni);
-  adminTick(env.hour);
+  { const cn = CAMS[G.camMode][0]; nav.updateAR({ x: pose.x, z: pose.z }, !P.onFoot && nav.show3D && (cn === 'driver' || cn === 'interior')); }
+  adminTick(env.hour); careerTick(env.hour);
   G.hintT -= dt; if (G.hintT <= 0) $('#hint').classList.add('hidden');
 
   // ---- 교통 ----
@@ -2006,7 +2011,7 @@ function updateHudProj(info) {
   // 앞유리에 붙은 것처럼: 운전석 눈 앞 (차 방향 기준) 지점을 화면에 투영
   {
     const sim = P.sim, s = Math.sin(sim.heading), c = Math.cos(sim.heading);
-    const ahead = P.spec.type === 'bus' ? 2.0 : 2.6, drop = P.spec.type === 'bus' ? 0.16 : 0.26;
+    const ahead = P.spec.type === 'bus' ? 2.0 : 2.6, drop = P.spec.type === 'bus' ? 0.3 : 0.4; // AR 화살표와 겹치지 않게 보닛 바로 위
     _hp.set(camera.position.x + s * ahead, camera.position.y - drop, camera.position.z + c * ahead).project(camera);
     const inView = _hp.z < 1 && Math.abs(_hp.x) < 1.1 && Math.abs(_hp.y) < 1.1;
     el.style.left = ((_hp.x + 1) / 2 * 100).toFixed(2) + '%';
@@ -2015,10 +2020,17 @@ function updateHudProj(info) {
   }
   const kmh = Math.round(Math.abs(P.sim.kmh)), lim = G.road && G.road.limit;
   const over = lim && kmh > lim + 3;
-  let navh = '';
-  if (info) { const m = info.m, t = m.toHwy || m.offHwy ? (m.t === 'S' ? 'R' : m.t) : m.t; navh = `<div class="hp-nav">${arrowSVG(t)}<b>${fmtDist(info.dNext)}</b><small>${m.t === 'G' ? '목적지' : TURN_WORD[m.t]}</small></div>`; }
+  let navh = '', lanes = '';
+  if (info) {
+    const m = info.m, t = m.toHwy || m.offHwy ? (m.t === 'S' ? 'R' : m.t) : m.t;
+    const dTxt = fmtDist(info.dNext), num = dTxt.replace(/[^0-9.]/g, ''), unit = dTxt.replace(/[0-9.]/g, '').trim();
+    const word = m.t === 'G' ? '목적지' : m.toHwy ? '고속도로 진입' : m.offHwy ? '출구' : TURN_WORD[m.t];
+    const prog = Math.round(clamp(1 - info.dNext / 300, 0, 1) * 100);
+    navh = `<div class="hp-nav ${info.dNext < 120 ? 'soon' : ''}">${arrowSVG(t)}<div class="hp-nt"><b>${num}<small>${unit}</small></b><i>${word}${m.road && m.t !== 'G' ? ' · ' + m.road : ''}</i><u style="width:${prog}%"></u></div></div>`;
+    if (info.lanes && info.dNext < 400) lanes = `<div class="hp-lanes">${info.lanes.map((l) => `<span class="${l.rec ? 'on' : ''}">${l.arr.includes('L') ? '↰' : ''}${l.arr.includes('S') ? '↑' : ''}${l.arr.includes('R') ? '↱' : ''}</span>`).join('')}</div>`;
+  }
   const ad = autod.on ? `<div class="hp-ad">${autod.mode === 2 ? '🤖' : '⟳'} ${autod.mode === 2 && G.road && !autod.manual ? Math.min(autod.set, G.road.limit) : autod.set}</div>` : '';
-  const html = `${navh}<div class="hp-spd ${over ? 'over' : ''}"><b>${kmh}</b><small>km/h</small></div>${lim ? `<div class="hp-lim">${lim}</div>` : ''}${ad}`;
+  const html = `<div class="hp-row">${navh}<div class="hp-spd ${over ? 'over' : ''}"><b>${kmh}</b><small>km/h</small></div>${lim ? `<div class="hp-lim ${over ? 'over' : ''}">${lim}</div>` : ''}${ad}</div>${lanes}`;
   if (html !== lastHudProj) { el.innerHTML = html; lastHudProj = html; }
 }
 function updateNavHud(info) {

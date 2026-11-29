@@ -109,6 +109,7 @@
     <button data-go="map" class="t2-ic" title="맵 선택">🗺️</button>
     <button data-go="mp" class="t2-ic" title="멀티플레이">👥</button>
     <button data-go="admin" class="t2-ic" title="버스 관리자">🏢</button>
+    <button data-go="career" class="t2-ic t2-career" title="내 버스회사 키우기">🚌<em>내 회사</em></button>
     <button id="t-ach" class="t2-ic" title="업적">🏅</button>
     <button id="t-stage" class="t2-ic" title="무대 시연 (자동 데모)">🎤</button>
     <button id="t-easy" class="t2-ic" title="어린이 쉬운 운전">🧒</button>
@@ -271,6 +272,14 @@
   </div>
 </section>
 
+<section id="s-career" class="screen">
+  <div class="sheet wide crsheet">
+    <header><button data-go="back" class="back">←</button><h1>🚌 내 버스회사 키우기</h1><span class="money-chip">🏦 회사 돈 <b id="cr-cash"></b></span></header>
+    <div id="cr-tabs" class="tabs adtabs"></div>
+    <div id="cr-body"></div>
+  </div>
+</section>
+
 <section id="s-settings" class="screen">
   <div class="sheet">
     <header><button data-go="back" class="back">←</button><h1>설정</h1></header>
@@ -287,6 +296,7 @@
       <button id="p-photo">📸 사진 모드 (F2)</button>
       <button id="p-nav">🧭 내비게이션 · 목적지 설정</button>
       <button data-go="admin">🏢 버스 운영 관리자</button>
+      <button data-go="career">🚌 내 버스회사 키우기</button>
       <button data-go="map">🗺️ 맵 이동 · 시간 · 날씨</button>
       <button data-go="shop">🏬 차량 구매</button>
       <button data-go="garage">🚗 내 차고</button>
