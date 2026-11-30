@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { W, lanePos, LANE_W, roadInfoAt } from './world.js';
-import { buildPed, animPed, sitPed, holdPed } from './models.js';
+import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider } from './world.js';
+import { buildPed, animPed, sitPed, holdPed, buildVehicle } from './models.js';
 import { clamp, angDiff, won } from './util.js';
-import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES } from './data.js';
+import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } from './data.js';
 import { hasOpt, S as SAVE } from './state.js';
 import { BusGap } from './busgap.js';
 
@@ -184,9 +184,23 @@ export class BusRouteMission {
       const o = G2.R._stopsS.find((q) => q.st === st);
       if (o) { const tot = G2.R._tot; routeDist = o.pos - G2.my; if (routeDist < -tot / 2) routeDist += tot; if (routeDist > tot / 2) routeDist -= tot; }
     }
-    this.ai = { along, lat, dist, routeDist, need: st.waiting > 0 || alighting > 0, board: st.waiting, alight: alighting };
-    if (!this.bell && alighting > 0 && dist < 220) { this.bell = true; ctx.audio.bell(); ctx.toast('🔔 하차 벨이 울렸어요 — 다음 정류장에 꼭 세워 주세요', 'info'); }
-    P.bell = this.bell;
+    // 🔔 하차벨: 내릴 손님이 정류장 사이 아무 때나 누름 (기사는 벨이 울려야 알 수 있어요)
+    if (!this.bell && alighting > 0 && this.state === 'drive') {
+      if (this.bellFor !== this.idx) { this.bellFor = this.idx; this.bellD = 140 + Math.random() * 320; }
+      if (dist < this.bellD) {
+        this.bell = true; this.bellMute = false; ctx.audio.bell();
+        if (obj.setInner) obj.setInner('정차합니다');
+        ctx.toast(`🔔 띵동 — <b>${st.name}</b>에서 내리는 손님이 있어요 (계기판 '정차' 불)`, 'info', 2800);
+      }
+    }
+    P.bell = this.bell && !this.bellMute;
+    this.ai = { along, lat, dist, routeDist, need: st.waiting > 0 || (alighting > 0 && this.bell), board: st.waiting, alight: alighting, runner: !!this.runner };
+    if (this.state === 'drive' && !this.ai.need && dist < 160 && dist > 30 && this.passHint !== this.idx && !this.opts.precision) {
+      this.passHint = this.idx;
+      ctx.toast(`🔕 ${st.name} — 하차벨도 안 울렸고 기다리는 손님도 없어요. 그냥 지나가도 돼요`, 'info', 2600);
+    }
+    this.parkedCar(ctx, st, dist);
+    this.dispatchTick(dt, ctx);
     // 문 열고 주행
     this.doorFine -= dt;
     if ((front.t > 0.2 || rear.t > 0.2) && kmh > 5 && this.doorFine <= 0) { this.doorFine = 6; ctx.fine(100000, '문 열고 주행하면 위험해요!'); this.stats.fines += 100000; this.stats.sat -= 8; }
@@ -201,6 +215,7 @@ export class BusRouteMission {
           this.stats.prec.push(score);
           ctx.toast(`정차 정확도 ${err.toFixed(2)}m — ${score}점 ${score >= 90 ? '완벽해요! 🎯' : score >= 70 ? '좋아요!' : '조금 더 정확하게!'}`, score >= 70 ? 'good' : 'warn');
         } else ctx.toast(`🚏 ${st.name} 정차! 1: 앞문(승차)  2: 뒷문(하차)`, 'info');
+        if (this.parked && this.parked.idx === this.idx && lat < -1.6) { this.stats.sat -= 3; ctx.toast('😟 불법 주차 차 때문에 2차로에 섰어요 — 손님들이 차도로 내려와서 타요', 'warn', 2600); }
         if (this.opts.schedule) {
           const diff = this.t - this.schedule[this.idx];
           if (Math.abs(diff) > 30) ctx.toast(diff > 0 ? `배차보다 ${Math.round(diff)}초 늦었어요` : `배차보다 ${Math.round(-diff)}초 빨라요`, 'warn');
@@ -221,7 +236,8 @@ export class BusRouteMission {
         if (this.story && !this.story.ok) { ctx.toast(`😢 ${this.story.who}이(가) 아직 자리에 앉지 못했는데 출발했어요`, 'warn', 3000); this.stats.sat -= 4; this.story = null; }
         const left = st.waiting + this.onboard.filter((d) => d === this.idx).length;
         if (left > 0) { ctx.fine(100000, '승객이 다 타거나 내리기 전에 출발했어요'); this.stats.fines += 100000; this.stats.sat -= 8; this.onboard = this.onboard.filter((d) => d !== this.idx); while (this.riderOut(this.idx)); }
-        this.serve(true);
+        if (this.runner) this.missRunner(ctx, L);
+        this.serve(left > 0);
         return;
       }
       this.boardT -= dt;
@@ -245,7 +261,9 @@ export class BusRouteMission {
         }
       }
       const list = this.waitPeds.get(st.id) || [];
-      if (front.t > 0.9 && st.waiting > 0 && this.boardT <= 0) {
+      const signOk = !this.signMode || this.signMode === 'route' || this.signMode === 'turn';
+      if (!signOk && front.t > 0.9 && st.waiting > 0 && this.signWarn !== this.idx) { this.signWarn = this.idx; ctx.toast(`🙅 손님: "이 버스 운행 안 해요?" — 행선지판이 '${this.signMode === 'end' ? '운행종료' : this.signMode === 'depot' ? '회송' : this.signMode === 'charter' ? '전세' : '시운전'}'이라 안 타요. 🎛 스위치판에서 노선으로 바꿔 주세요`, 'warn', 3600); }
+      if (signOk && front.t > 0.9 && st.waiting > 0 && this.boardT <= 0) {
         this.boardT = 1.0;
         st.waiting--;
         const ped = list.pop();
@@ -255,12 +273,16 @@ export class BusRouteMission {
         if (ped) this.walkers.push({ mesh: ped.mesh, target: fd.clone(), phase: 0, mode: 'board', rider: dest > this.idx ? rider : null });
         this.stats.board++;
         if (ctx.quest) ctx.quest('pax', 1);
-        ctx.audio.beep();
-        if (Math.random() < 0.3) ctx.audio.speak(Math.random() < 0.5 ? '환승입니다' : '감사합니다');
         if (ctx.save && ctx.save.stats) ctx.save.stats.pax = (ctx.save.stats.pax || 0) + 1;
-        const fare = busFare();
-        if (fare > 0 && !(ctx.careerFare && ctx.careerFare(fare))) ctx.addMoney(fare, null);
-        if (ctx.audio.tag) ctx.audio.tag(Math.random() < 0.3); // 교통카드 삑 / 환승 삑삑 // 내 회사 버스면 요금은 회사 돈으로
+        // 💳 교통카드 단말기: 정상 · 환승 · 청소년 · 어린이 · 잔액 부족(현금) · 이미 처리
+        const rk = Math.random(), kind = rk < 0.2 ? 'transfer' : rk < 0.3 ? 'teen' : rk < 0.35 ? 'child' : rk < 0.41 ? 'low' : rk < 0.45 ? 'dup' : 'ok';
+        const base = busFare(), r10 = (x) => Math.round(x / 10) * 10;
+        const fare = kind === 'transfer' ? 0 : kind === 'teen' ? r10(base * 0.6) : kind === 'child' ? r10(base * 0.37) : kind === 'low' ? base + 100 : base;
+        if (ctx.audio.card) ctx.audio.card(kind); else ctx.audio.beep();
+        if (kind === 'low') { this.boardT = 2.4; setTimeout(() => { try { ctx.audio.coin(); } catch (e) { /* */ } }, 1300); ctx.toast('💳 "잔액이 부족합니다" — 손님이 현금으로 냈어요 💵', 'info', 2200); }
+        else if (kind === 'dup') this.boardT = 1.5;
+        this.stats.cards = this.stats.cards || {}; this.stats.cards[kind] = (this.stats.cards[kind] || 0) + 1;
+        if (fare > 0 && !(ctx.careerFare && ctx.careerFare(fare))) ctx.addMoney(fare, null); // 내 회사 버스면 요금은 회사 돈으로
         this.stats.earned += fare; this.stats.fare = (this.stats.fare || 0) + fare;
       }
       const rearOpen = rear.t > 0.9;
@@ -276,10 +298,18 @@ export class BusRouteMission {
           ctx.scene.add(m);
           this.walkers.push({ mesh: m, dir: { x: L.right.x, z: L.right.z }, phase: 0, mode: 'alight', t: 0 });
           this.stats.alight++;
+          if (ctx.audio.card) ctx.audio.card(Math.random() < 0.85 ? 'alight' : Math.random() < 0.5 ? 'transfer' : 'dup'); // 내릴 때도 뒷문 단말기에 찍어요
         }
       }
       const pending = st.waiting + this.onboard.filter((d) => d === this.idx).length;
-      if (pending === 0 && front.t < 0.05 && rear.t < 0.05 && this.stopT > 1.5) this.serve(false);
+      // 🏃 다 타고 문을 닫으려는데 뒤에서 뛰어오는 손님
+      if (pending === 0 && this.runFor !== this.idx && this.stopT > 1.0) {
+        this.runFor = this.idx;
+        if (!this.opts.precision && Math.random() < 0.3) this.spawnRunner(ctx, st);
+      }
+      if (this.runner) this.updateRunner(dt, ctx, st, fd, front);
+      if (pending === 0 && !this.runner && front.t < 0.05 && rear.t < 0.05 && this.stopT > 1.5) this.serve(false);
+      else if (this.runner) ctx.hint(front.t > 0.5 ? '🏃 손님이 뛰어오고 있어요 — 조금만 기다려 주세요' : '🏃 뛰어오는 손님! 1: 앞문 열고 기다리기 · 그냥 출발해도 돼요');
       else if (pending === 0 && this.stopT > 2 && (front.t > 0.5 || rear.t > 0.5)) ctx.hint('승객이 모두 타고 내렸어요. 문을 닫고(1, 2) 출발하세요');
       else if (st.waiting > 0 && front.t < 0.5) ctx.hint('1: 앞문 열기 (승차)');
       else if (this.onboard.includes(this.idx) && rear.t < 0.5) ctx.hint('2: 뒷문 열기 (하차)');
@@ -333,13 +363,114 @@ export class BusRouteMission {
         ${this.gap ? this.gap.html() : ''}
       </div>`);
   }
+  // ---- 🏃 뛰어오는 손님 ----
+  spawnRunner(ctx, st) {
+    const L = st.link, m = buildPed(Math.random());
+    const back = 26 + Math.random() * 10;
+    m.position.set(st.wait.x - L.dir.x * back + L.right.x * 0.4, 0.17, st.wait.z - L.dir.z * back + L.right.z * 0.4);
+    ctx.scene.add(m);
+    this.runner = { mesh: m, phase: 0, waitT: 0, said: false };
+    ctx.audio.speak('잠깐만요!', true);
+    ctx.toast('🏃 뒤에서 손님이 "잠깐만요!" 하고 뛰어와요 — 앞문(1)을 열고 기다려 줄까요? 그냥 출발해도 돼요', 'info', 4200);
+  }
+  updateRunner(dt, ctx, st, fd, front) {
+    const R = this.runner, p = R.mesh.position, tx = fd.x - p.x, tz = fd.z - p.z, d = Math.hypot(tx, tz);
+    if (d > 1.4) { const v = 3.4; p.x += (tx / d) * v * dt; p.z += (tz / d) * v * dt; R.mesh.rotation.y = Math.atan2(tx, tz); R.phase += dt * 11; animPed(R.mesh, R.phase, true); return; }
+    animPed(R.mesh, 0, false);
+    if (front.t > 0.9) {
+      // 문이 열려 있으면 탑승 → 일반 승객처럼 카드 찍고 타요
+      const list = this.waitPeds.get(st.id) || []; list.push({ mesh: R.mesh, phase: 0 }); this.waitPeds.set(st.id, list);
+      st.waiting++; this.runner = null;
+      this.stats.sat += 3; this.stats.kind = (this.stats.kind || 0) + 1;
+      ctx.addMoney(3000, null);
+      ctx.toast('🙇 "기사님 감사합니다!" — 기다려 준 친절 보너스 +₩3,000', 'good', 2800);
+      if (ctx.careerKind) ctx.careerKind();
+    } else if (!R.said) { R.said = true; ctx.toast('🚪 손님이 앞문 앞에서 기다려요 (1: 앞문 열기)', 'info', 2200); }
+  }
+  missRunner(ctx, L) {
+    const R = this.runner; this.runner = null; if (!R) return;
+    this.walkers.push({ mesh: R.mesh, dir: { x: L.right.x, z: L.right.z }, phase: 0, mode: 'alight', t: 0 });
+    this.stats.sat -= 2;
+    ctx.toast('😮‍💨 손님이 버스를 놓쳤어요… (출발은 괜찮아요, 다음 차를 타요)', 'info', 2400);
+  }
+  // ---- 🚗 정류장 앞 불법 주차 ----
+  parkedCar(ctx, st, dist) {
+    const L = st.link;
+    if (this.parkFor !== this.idx && dist < 260) {
+      this.parkFor = this.idx;
+      if (!this.opts.precision && !L.cbus && L.n >= 2 && Math.random() < 0.25) {
+        const spec = CARS[Math.floor(Math.random() * CARS.length)];
+        if (spec && spec.type !== 'bus' && spec.len < 5.6) {
+          const obj = buildVehicle(spec, { color: TRAFFIC_PAINTS[Math.floor(Math.random() * TRAFFIC_PAINTS.length)], lod: true });
+          const s = st.s + 1.5 + spec.len / 2, p = lanePos(L, L.n - 1, s), sh = 0.5;
+          const x = p.x + L.right.x * sh, z = p.z + L.right.z * sh;
+          obj.group.position.set(x, 0, z); obj.group.rotation.y = L.heading; ctx.scene.add(obj.group);
+          const col = addOBox(x, z, spec.wid / 2, spec.len / 2, L.heading, 'car');
+          this.parked = { idx: this.idx, obj, col, x, z, warned: false, t: 0 };
+          this.obst = [{ x, z, fx: L.dir.x, fz: L.dir.z, v: 0, len: spec.len, wid: spec.wid, heading: L.heading, active: true }];
+        }
+      }
+    }
+    const pk = this.parked; if (!pk) return;
+    pk.t += 1 / 60;
+    // 비상등 깜빡
+    const on = Math.floor(performance.now() / 450) % 2 === 0;
+    const lm = pk.obj.lights; if (lm && lm.indL && lm.indR) { lm.indL.emissiveIntensity = on ? 2.5 : 0; lm.indR.emissiveIntensity = on ? 2.5 : 0; }
+    if (pk.idx === this.idx && !pk.warned && dist < 130) { pk.warned = true; ctx.toast(`🚗⚠️ ${st.name} 정류장 앞에 불법 주차 차량! 2차로에 세워 주세요`, 'warn', 3200); }
+    const P = ctx.P.sim;
+    if (pk.idx !== this.idx && Math.hypot(P.x - pk.x, P.z - pk.z) > 140) this.clearParked(ctx.scene);
+  }
+  clearParked(scene) {
+    const pk = this.parked; if (!pk) return;
+    scene.remove(pk.obj.group); removeCollider(pk.col); this.parked = null; this.obst = null;
+  }
+  // ---- 📩 배차실 지시 문자 ----
+  dispatch(ctx, text) {
+    const now = new Date(), hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
+    this.disp = { text, time: `${hh}:${mm}`, t: this.t };
+    ctx.audio.msg && ctx.audio.msg();
+    ctx.toast(`📩 배차실: ${text}`, 'info', 4500);
+  }
+  dispatchTick(dt, ctx) {
+    if (this.opts.precision) return;
+    const I = this.gap && this.gap.info, k = I && I.adv ? I.adv.k : '';
+    if (k !== this.lastAdv) {
+      this.lastAdv = k;
+      if (k && (!this.advT || this.t - this.advT > 45)) {
+        this.advT = this.t;
+        const fm = I.front && !I.front.none ? Math.max(1, Math.round(I.front.min)) : 0, rm = I.rear && !I.rear.none && !I.rear.depot ? Math.max(1, Math.round(I.rear.min)) : 0;
+        this.dispatch(ctx, k === 'slow' ? `앞차와 ${fm}분 — 간격이 좁습니다. 천천히 운행 바랍니다 (배차 ${Math.round(I.interval)}분)` : `뒷차가 ${rm || '곧'}${rm ? '분' : ''} 뒤에 붙었습니다. 조금 서둘러 운행 바랍니다`);
+      }
+    }
+    // 가끔 오는 지시 · 안내
+    this.dispT = (this.dispT ?? 60 + Math.random() * 60) - dt;
+    if (this.dispT <= 0) {
+      this.dispT = 110 + Math.random() * 120;
+      const R = this.route, nx = R.stops[Math.min(this.idx + 1, R.stops.length - 1)], n2 = R.stops[Math.min(this.idx + 2, R.stops.length - 1)];
+      const msgs = [
+        `${nx.name} 정류장 대기 승객 많음 — "안쪽으로 들어가 주세요" 안내 부탁드립니다`,
+        `${n2.name} 부근 도로 공사 중 — 서행 운전 바랍니다`,
+        '차내 온도 확인 바랍니다 (냉난방)',
+        `${nx.name}에서 휠체어 승객 탑승 예정 — 경사판 준비 바랍니다`,
+        '급출발 · 급정거 금지 — 서 있는 승객 안전 유의',
+        '비 예보 — 정류장 정차 시 미끄럼 주의 안내 바랍니다',
+        '운행 기록계 정상 수신 중입니다. 안전 운행 바랍니다',
+      ];
+      this.dispatch(ctx, msgs[Math.floor(Math.random() * msgs.length)]);
+    }
+    if (this.idx === this.maxStops - 2 && this.termMsg !== this.idx && this.state === 'drive') {
+      this.termMsg = this.idx;
+      this.dispatch(ctx, '다음이 종점입니다. 도착 후 회차지에서 5분 대기 · 행선지판을 "회차"로 바꿔 주세요 (🎛 스위치)');
+    }
+  }
   guide(ctx) {
     const info = ctx.road;
     const R = this.route;
     if (!info || !info.link) return '노선 경로로 돌아가세요 (미니맵의 노선 색 선을 따라가요)';
     const k = R.links.indexOf(info.link);
     if (k < 0) return '노선을 벗어났어요! 미니맵의 노선 색 선으로 돌아가세요';
-    if (info.lane !== info.link.n - 1 && info.link.n > 1) {
+    if (info.link.cbus && info.lane !== 0) return '🔴 1차로(빨간 중앙버스전용차로)로 들어가세요 — 정류장이 도로 가운데 섬에 있어요';
+    if (!info.link.cbus && info.lane !== info.link.n - 1 && info.link.n > 1) {
       const toEnd = info.link.s1 - (info.s || 0);
       const nx = R.links[(k + 1) % R.links.length];
       const cr = info.link.dir.x * nx.dir.z - info.link.dir.z * nx.dir.x;
@@ -393,6 +524,8 @@ export class BusRouteMission {
   }
   dispose(scene) {
     if (this.marker) scene.remove(this.marker);
+    this.clearParked(scene);
+    if (this.runner) { scene.remove(this.runner.mesh); this.runner = null; }
     for (const st of this.route.stops) { const l = this.waitPeds.get(st.id); if (l) for (const p of l) scene.remove(p.mesh); }
     this.waitPeds.clear();
     for (const w of this.walkers) if (w.mesh.parent) w.mesh.parent.remove(w.mesh);

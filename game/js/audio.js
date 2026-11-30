@@ -225,7 +225,28 @@ export class GameAudio {
   kneel(down) { this.hiss(down ? 1.3 : 1.0, down ? 1800 : 2400, 0.16); }
   tag(transfer) { this.tone(1950, 0.09, 'square', 0.06); if (transfer) this.tone(1950, 0.09, 'square', 0.06, 0.14); } // 교통카드 "삑" / 환승 "삑삑"
   chime() { this.tone(988, 0.5, 'sine', 0.2); this.tone(784, 0.8, 'sine', 0.2, 0.35); }
-  bell() { this.tone(1320, 0.25, 'triangle', 0.15); this.tone(1320, 0.25, 'triangle', 0.15, 0.3); }
+  // 하차벨 "띵동" (천장 스피커) — 높은 음 → 낮은 음
+  bell() { this.tone(1175, 0.55, 'sine', 0.16); this.tone(2350, 0.25, 'sine', 0.03); this.tone(932, 0.9, 'sine', 0.16, 0.34); this.tone(1864, 0.3, 'sine', 0.03, 0.34); }
+  // 배차실 문자 "띠리링"
+  msg() { [1568, 1976, 2349].forEach((f, i) => this.tone(f, 0.11, 'triangle', 0.07, i * 0.09)); }
+  // 교통카드 단말기: 정상 "삑" · 환승 "삑삑" · 청소년/어린이 "삑"+안내 · 잔액부족/이미처리 "삐빅"(낮게)+안내
+  card(kind) {
+    const ok = (d = 0) => this.tone(1950, 0.09, 'square', 0.06, d);
+    const err = () => { this.tone(880, 0.14, 'square', 0.06); this.tone(880, 0.14, 'square', 0.06, 0.18); };
+    const say = { transfer: '환승입니다', teen: '청소년입니다', child: '어린이입니다', low: '잔액이 부족합니다', dup: '이미 처리되었습니다', alight: '' }[kind];
+    if (kind === 'low' || kind === 'dup') err(); else { ok(); if (kind === 'transfer') ok(0.14); }
+    if (say) this.speakTerm(say);
+  }
+  // 단말기 음성: 안내 방송을 끊지 않게, 말하는 중이면 소리(삑)만
+  speakTerm(text) {
+    if (this.muted || !this.voice || !('speechSynthesis' in window)) return;
+    try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) return;
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 1.25; u.pitch = 1.35; u.volume = this.vol * 0.8;
+      const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.startsWith('ko')); if (v) u.voice = v;
+      setTimeout(() => { try { speechSynthesis.speak(u); } catch (e) { /* */ } }, 160);
+    } catch (e) { /* */ }
+  }
   beep() { this.tone(1650, 0.09, 'square', 0.06); }
   coin() { this.tone(1200, 0.08, 'square', 0.06); this.tone(1800, 0.15, 'square', 0.06, 0.08); }
   crash(v) { this.burst(0.5, 500, 'lowpass', Math.min(0.9, 0.2 + v * 0.06)); this.burst(0.25, 3000, 'bandpass', Math.min(0.4, v * 0.03)); }

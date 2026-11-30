@@ -330,10 +330,10 @@ import { placeFacilities, freeTesterForRegion, addTurnarounds } from './faciliti
 import { addSubwayLines } from './subway.js';
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
-  W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, queryColliders,
+  W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
   lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest,
 } from './roadnet.js';
-export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, edgesNear };
+export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, edgesNear };
 
 // 예전 격자 지도용 상수 (사용 안 함, 다른 모듈 호환용)
 export const UP = { x: 1e9, hw: 0, z0: 0, z1: 0, zf0: 0, zf1: 0, depth: 0 };
@@ -485,7 +485,8 @@ function stopNameFor(L) {
 function ensureStop(L) {
   if (L.stop) return L.stop;
   const s = L.s0 + (L.s1 - L.s0) * 0.45;
-  const lat = L.median / 2 + L.n * LANE_W + L.edge.shoulder;
+  // 중앙버스전용차로: 정류장은 1차로(버스) 오른쪽, 2차로 자리에 놓인 섬(교통섬 승강장)
+  const lat = L.cbus ? L.median / 2 + LANE_W + 0.05 : L.median / 2 + L.n * LANE_W + L.edge.shoulder;
   const P2 = (ss, la) => ({ x: L.from.x + L.dir.x * ss + L.right.x * la, z: L.from.z + L.dir.z * ss + L.right.z * la });
   const name = W.landmarks.length ? stopNameFor(L) : '';
   const st = {
@@ -1517,6 +1518,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   mats.water = new THREE.MeshStandardMaterial({ color: 0x2a6080, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.93, polygonOffset: true, polygonOffsetFactor: -1 });
   mats.white = new THREE.MeshStandardMaterial({ color: 0xf0f0ea, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   mats.yellow = new THREE.MeshStandardMaterial({ color: 0xf2b51a, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  mats.red = new THREE.MeshStandardMaterial({ color: 0xa8443a, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   mats.blue = new THREE.MeshStandardMaterial({ color: 0x2f6be0, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   mats.metal = new THREE.MeshStandardMaterial({ color: 0x9ea3a8, roughness: 0.4, metalness: 0.7 });
   mats.darkMetal = new THREE.MeshStandardMaterial({ color: 0x3a3e42, roughness: 0.5, metalness: 0.5 });
@@ -1549,7 +1551,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   let tris = new Tris(TILE);
   let stat = new Merger({ tile: TILE });
   const bld = new Merger({ tile: TILE });
-  let marks = { white: new Inst(FLAT, mats.white), yellow: new Inst(FLAT, mats.yellow), blue: new Inst(FLAT, mats.blue) };
+  let marks = { white: new Inst(FLAT, mats.white), yellow: new Inst(FLAT, mats.yellow), blue: new Inst(FLAT, mats.blue), red: new Inst(FLAT, mats.red) };
   let arrowsI = {}; for (const k in mats.arrows) arrowsI[k] = new Inst(FLAT, mats.arrows[k]);
   let busTextI = new Inst(FLAT, mats.busText);
   const trees = [], pines = [];
@@ -1981,7 +1983,14 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       else { seg('yellow', sA, L.s1 - 1, 0.13, 0.13); seg('yellow', sA, L.s1 - 1, -0.13, 0.13); }
     }
     const hwy = e.kind === 'highway';
+    if (L.cbus) {
+      // 서울 중앙버스전용차로: 1차로 빨간 포장 + 파란 겹선 + "버스전용" 글자
+      seg('red', sA, sEnd, laneOff(L, 0), LANE_W - 0.25);
+      const lb = L.median / 2 + LANE_W; seg('blue', sA, sEnd, lb - 0.13, 0.12); seg('blue', sA, sEnd, lb + 0.13, 0.12);
+      for (let s = sA + 20; s < sEnd - 30; s += 55) { const p = LP(L, s, laneOff(L, 0)); busTextI.add(p.x, yS(s) + 0.004, p.z, L.heading + Math.PI, 1.3, 1, 3.3); }
+    }
     for (let k = 1; k < L.n; k++) {
+      if (L.cbus && k === 1) continue;
       const lat = L.median / 2 + k * LANE_W;
       const col = L.bus && k === L.n - 1 ? 'blue' : 'white';
       dashed(col, sA, solidFrom, lat, 0.15, hwy ? 8 : 3, hwy ? 12 : 5); seg(col, solidFrom, sEnd, lat, 0.15);
@@ -2166,7 +2175,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   W.drawRoadCell = (edges, nodes, links, first) => {
     const keep = { tris, stat, marks, arrowsI, busTextI, poles, lampArms, lampHeads, signPoles, speedSigns, boxes };
     tris = new Tris(TILE); stat = new Merger({ tile: TILE });
-    marks = { white: new Inst(FLAT, mats.white), yellow: new Inst(FLAT, mats.yellow), blue: new Inst(FLAT, mats.blue) };
+    marks = { white: new Inst(FLAT, mats.white), yellow: new Inst(FLAT, mats.yellow), blue: new Inst(FLAT, mats.blue), red: new Inst(FLAT, mats.red) };
     arrowsI = {}; for (const k in mats.arrows) arrowsI[k] = new Inst(FLAT, mats.arrows[k]);
     busTextI = new Inst(FLAT, mats.busText);
     poles = new Inst(keep.poles.geo, keep.poles.mat); lampArms = new Inst(keep.lampArms.geo, keep.lampArms.mat); lampHeads = new Inst(keep.lampHeads.geo, keep.lampHeads.mat);
@@ -2897,6 +2906,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   if (W.fillGaps) {
     for (const st of W.stops) {
       const L = st.link; if (!L) continue;
+      if (L.cbus) continue;
       const curb = L.median / 2 + L.n * LANE_W + L.edge.shoulder, c = LP(L, st.s - 2, curb + 3);
       ogMark(c.x, c.z, 6.5, 9, L.heading, 5);
     }
@@ -2918,8 +2928,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   function buildShelter(st) {
     const L = st.link;
     // 연석 바로 뒤 보도 위에 (잔디 위 멀리 떨어져 있던 문제)
-    const curb = L.median / 2 + L.n * LANE_W + L.edge.shoulder;
-    const lat = curb + 1.55;
+    const isl = !!L.cbus;
+    const curb = isl ? L.median / 2 + LANE_W + 0.05 : L.median / 2 + L.n * LANE_W + L.edge.shoulder;
+    const lat = curb + (isl ? 1.6 : 1.55);
     const c = LP(L, st.s - 2, lat);
     const g = new THREE.Group();
     g.position.set(c.x, 0.15, c.z);
@@ -2952,6 +2963,17 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     A(GEO.box, mats.basic, mx(-0.72, 0.8, 0.0, 0, 0, 0, 0.04, 0.5, 3.6), 0x8f6236);
     // 노선 안내판 (뒷벽 안쪽)
     A(GEO.box, mats.basic, mx(-0.83, 1.6, 1.3, 0, 0, 0, 0.02, 0.9, 1.1), 0xf7f8fa);
+    if (isl) {
+      // 도로 가운데 승강장 섬: 길게 깔린 바닥 + 차도 쪽 안전 난간 + 양 끝 경사로
+      const IW = LANE_W - 0.25;
+      A(GEO.box, mats.basic, mx(0.06, -0.07, 1, 0, 0, 0, IW, 0.16, 28), 0x9ea4aa);
+      A(GEO.box, mats.basic, mx(IW / 2 - 0.2 + 0.06, 0.02, 1, 0, 0, 0, 0.35, 0.03, 26), 0xf2c418);
+      A(GEO.box, mats.basic, mx(-IW / 2 + 0.12, 0.62, 1, 0, 0, 0, 0.05, 0.05, 24), 0xc9ced3);
+      for (let zz = -11; zz <= 13; zz += 3) A(GEO.box, mats.basic, mx(-IW / 2 + 0.12, 0.3, zz, 0, 0, 0, 0.05, 0.62, 0.05), 0xc9ced3);
+      A(GEO.box, mats.basic, mx(0.06, 2.95, 1, 0.04, 0, 0, IW - 0.3, 0.1, 16), 0x3a4048);
+      const ic = LP(L, st.s - 1, curb + IW / 2);
+      addOB(ic.x, ic.z, IW / 2, 14, L.heading, 'median');
+    }
     A(GEO.box, mats.basic, mx(-0.82, 1.98, 1.3, 0, 0, 0, 0.02, 0.12, 1.1), 0x174ea6);
     if (!shelterStatOpen) { into.build(g); scene.add(g); }
     const sp = LP(L, st.s + 1.6, curb + 0.45);

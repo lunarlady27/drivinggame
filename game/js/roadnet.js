@@ -57,6 +57,8 @@ const OSM_T = [
   { n: 1, median: 0.25, limit: 30, kind: 'alley', shoulder: 0.25, type: '이면도로 · 골목', dn: '골목길' },
   { n: 1, median: 0, limit: 20, kind: 'alley', shoulder: 0.1, type: '좁은 골목 · 단지 안 길', dn: '골목' },
 ];
+// 서울 중앙버스전용차로가 실제로 깔린 큰길 (도로 이름 기준)
+const CBUS_ROADS = /^(도봉로|동소문로|미아로|성산로|수색로|강남대로|마포대로|한강대로|시흥대로|망우로|왕산로|천호대로|송파대로|통일로|노량진로|신촌로|양화로|공항대로|경인로|동작대로|종로|의주로|은평로)$/;
 function ingestOSM(map, reg) {
   const e0 = W.edges.length, n0 = W.nodes.length;
   const base = map.nodes.map(([x, z]) => mkNode(x, z, 0));
@@ -156,6 +158,7 @@ function ingestOSM(map, reg) {
       const a = pts[k], b = pts[k + 1];
       if (a === b || Math.hypot(a.x - b.x, a.z - b.z) < 1) continue;
       const e = makeEdge(a, b, r);
+      e.cbus = reg === 'seoul' && (cls === 1 || cls === 2) && n >= 3 && !ramp && kind === 'city' && CBUS_ROADS.test(name); if (e.cbus) e.bus = false;
       e.oneway = r.oneway; e.bridge = r.bridge; e.tunnel = r.tunnel; e.osm = cls; e.gap = r.gap || 0; e.layer = ((fl >> 4) & 7) - 2; e.wr = r; e.named = ni >= 0;
     }
   }
@@ -747,7 +750,7 @@ function makeLinks(e) {
     const dx = fwd ? e.dir.x : -e.dir.x, dz = fwd ? e.dir.z : -e.dir.z;
     const L = {
       id: W.links.length, edge: e, from, to, dir: { x: dx, z: dz }, right: { x: -dz, z: dx },
-      len: e.len, n: e.n, median: e.median, limit: e.limit, bus: e.bus,
+      len: e.len, n: e.n, median: e.median, limit: e.limit, bus: e.bus, cbus: !!e.cbus,
       heading: Math.atan2(dx, dz), stop: null, y0: from.y, y1: to.y,
     };
     L.axis = groupOf(to, L.heading);
@@ -866,6 +869,11 @@ export function addOBox(cx, cz, hx, hz, ang, tag) {
   const c = { t: 2, cx, cz, hx, hz, cs, sn, s: 0, tag, x0: cx - ex, x1: cx + ex, z0: cz - ez, z1: cz + ez };
   cellsFor(c.x0, c.z0, c.x1, c.z1, (k) => { if (!cgrid.has(k)) cgrid.set(k, []); cgrid.get(k).push(c); });
   return c;
+}
+// 붙였다 떼는 충돌 상자 (정류장 불법 주차 차량 등)
+export function removeCollider(c) {
+  if (!c || c.x0 === undefined) return;
+  cellsFor(c.x0, c.z0, c.x1, c.z1, (k) => { const l = cgrid.get(k); if (l) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } });
 }
 export function queryColliders(x, z, r, out) {
   stamp++; out.length = 0;

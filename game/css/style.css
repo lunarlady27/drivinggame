@@ -1030,3 +1030,21 @@ body.navside.short #navui .nc-main { padding: 7px 10px; } body.navside.short #na
 body.navside.short #navui .nc-arrow, body.navside.short #navui .nc-arrow svg { width: 46px; height: 46px; } body.navside.short #navui .nc-dist { font-size: 30px; }
 /* 낮은 화면(태블릿 가로·브라우저 창 안): 자율주행 표시가 페달을 덮지 않게 화면 위 가운데로 */
 body.pads.short #adas { right: auto; left: 165px; bottom: auto; top: 6px; transform: scale(.82); transform-origin: top left; }
+/* 🎛 운전석 스위치판 */
+#btn-sw { display: none; }
+body.isbus #btn-sw { display: inline-flex; }
+#swpanel { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 30; background: linear-gradient(#2a2f36, #1b1f24); border: 2px solid #3d444d; border-radius: 14px; padding: 8px 10px 10px; box-shadow: 0 8px 28px rgba(0,0,0,.5); pointer-events: auto; }
+#swpanel .sw-head { color: #cfd6de; font: 800 13px sans-serif; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 12px; }
+#swpanel .sw-x { background: none; border: 0; color: #9aa4ae; font-size: 16px; cursor: pointer; }
+#swpanel .sw-grid { display: grid; grid-template-columns: repeat(4, 86px); gap: 6px; }
+#swpanel .sw-grid button { position: relative; height: 62px; border-radius: 8px; border: 1px solid #0b0d10; background: linear-gradient(#3b424b, #262b31); color: #e8edf2; font: 700 11px sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35); }
+#swpanel .sw-grid button:active { transform: translateY(2px); box-shadow: inset 0 -1px 0 rgba(0,0,0,.35); }
+#swpanel .sw-grid button b { font-size: 18px; line-height: 1; }
+#swpanel .sw-grid button small { color: #9fb0c0; font-size: 10px; max-width: 80px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#swpanel .lamp { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #3a2a22; }
+#swpanel button.on .lamp { background: #ffb000; box-shadow: 0 0 6px #ffb000; }
+body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transform-origin: top center; }
+/* BIS 단말기: 배차실 문자 */
+#bisdock .bd-msg { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 210, 60, .12); border: 1px solid rgba(255, 210, 60, .35); color: #ffe7a0; font-size: 12px; line-height: 1.35; animation: bdmsg 1s ease 2; }
+#bisdock .bd-msg i { display: block; font-style: normal; color: #ffc93c; font-weight: 800; font-size: 11px; }
+@keyframes bdmsg { 50% { background: rgba(255, 210, 60, .35); } }

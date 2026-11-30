@@ -164,7 +164,7 @@ function updateBCA(P, blinkOn) {
 // 🚌 자율주행 버스: 정류장에서 오른쪽 차로로 붙어 서고 → 문 열고 승객 태우고 내리고 → 문 닫고 출발
 function busAutoStop(ad, P, sim) {
   const m = G.mission, A = m && m.ai;
-  autod.keepRight = false;
+  autod.keepRight = false; autod.keep2 = !!(m && m.parked && m.parked.idx === m.idx);
   autod.busRoute = m && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null;
   if (!A || P.spec.type !== 'bus' || !P.obj.doors.length) return;
   const doors = P.obj.doors, front = doors[0], rear = doors[1] || doors[0];
@@ -201,9 +201,9 @@ function busAutoStop(ad, P, sim) {
   } else if (m.state === 'stopped') {
     autod.keepRight = true;
     stopHard();
-    const pend = A.board + A.alight;
+    const pend = A.board + A.alight + (A.runner ? 1 : 0);
     if (pend > 0) {
-      if (A.board > 0 && front.target === 0) { front.target = 1; audio.door(true); }
+      if ((A.board > 0 || A.runner) && front.target === 0) { front.target = 1; audio.door(true); }
       if (A.alight > 0 && rear !== front && rear.target === 0) { rear.target = 1; audio.door(true, true); }
     } else if (m.stopT > 1.2 && (front.target || rear.target)) {
       // 다 타고 내리면 문 닫기 (닫히면 미션이 출발 처리)
@@ -598,6 +598,44 @@ function applyEasy() { const b = $('#t-easy'); if (b) b.classList.toggle('on', !
 // 쉬운 첫 화면: 큰 버튼 3개
 document.body.classList.toggle('tfull', !!S.settings.tfull);
 $('#btn-bc').onclick = () => { audio.init(); BC().toggle(); };
+// 🎛 운전석 스위치판 (실제 버스 왼쪽 콘솔처럼): 문 · 하차벨 해제 · 닐링 · 실내등 · 비상등 · 행선지판 · 안내방송
+const curSign = () => (G.mission ? G.mission.signMode : G.signMode) || 'route';
+const SIGN_MODES = [['route', '🚌 노선'], ['turn', '🔄 회차'], ['end', '⛔ 운행종료'], ['depot', '🅿️ 회송'], ['charter', '🎫 전세'], ['test', '🔧 시운전']];
+function applySign(mode) {
+  const P = G.P, o = P && P.obj; if (!o || !o.setSign) return;
+  const R = (G.mission && G.mission.route) || G.routeForSign;
+  G.signMode = mode; if (G.mission) G.mission.signMode = mode;
+  if (mode === 'route' && R) o.setSign(R.id, R.dest, R.color);
+  else if (mode === 'turn') o.setSign(R ? R.id : '회차', '회차', R ? R.color : '#d97a00');
+  else if (mode === 'end') o.setSign('운행종료', '죄송합니다', '#555');
+  else if (mode === 'depot' || (mode === 'route' && !R)) o.setSign('회송', '차고지 입고', '#555');
+  else if (mode === 'charter') o.setSign('전세', '단체 운행', '#8a5cc6');
+  else if (mode === 'test') o.setSign('시운전', '', '#555');
+}
+function swRender() {
+  const el = $('#swpanel'); if (!el || el.classList.contains('hidden')) return;
+  const P = G.P, o = P.obj, d0 = o.doors[0], d1 = o.doors[1] || o.doors[0], m = G.mission;
+  const sm = SIGN_MODES.find((x) => x[0] === curSign()) || SIGN_MODES[0];
+  const B = (id, ic, lab, on, sub = '') => `<button data-sw="${id}" class="${on ? 'on' : ''}"><i class="lamp"></i><b>${ic}</b><span>${lab}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+  el.querySelector('.sw-grid').innerHTML =
+    B('d0', '🚪', '앞문', d0 && d0.target > 0, '1') + B('d1', '🚪', '뒷문', d1 && d1 !== d0 && d1.target > 0, '2') +
+    B('bell', '🔕', '하차벨 해제', !!P.bell) + B('kneel', '⬇', '닐링', !o.kneelOff, o.kneelOff ? '끔' : '자동') +
+    B('cabin', '💡', '실내등', !!P.cabin, 'J') + B('haz', '⚠', '비상등', !!P.hazard, 'V') +
+    B('sign', '🪧', '행선지판', curSign() !== 'route', sm[1]) + B('ann', '📢', '안내방송', false, m && m.stop ? m.stop.name : '');
+}
+function swPress(id) {
+  const P = G.P, m = G.mission; audio.init(); audio.tone(2400, 0.03, 'square', 0.03);
+  if (id === 'd0') door(0); else if (id === 'd1') door(1);
+  else if (id === 'bell') { if (m) m.bellMute = true; P.bell = false; toast('🔕 하차벨 표시를 껐어요', 'info', 1200); }
+  else if (id === 'kneel') { P.obj.kneelOff = !P.obj.kneelOff; toast(P.obj.kneelOff ? '닐링 끔 — 문 열어도 차체를 안 낮춰요' : '닐링 자동 — 문 열면 문 쪽 차체를 낮춰요', 'info', 1600); }
+  else if (id === 'cabin') { P.cabin = !P.cabin; }
+  else if (id === 'haz') { P.hazard = !P.hazard; }
+  else if (id === 'sign') { const i = SIGN_MODES.findIndex((x) => x[0] === curSign()); const nx = SIGN_MODES[(i + 1) % SIGN_MODES.length]; applySign(nx[0]); toast(`🪧 행선지판: ${nx[1]}`, 'info', 1500); }
+  else if (id === 'ann') { if (m && m.announce) m.announce(false); }
+  swRender();
+}
+$('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hidden'); $('#btn-sw').classList.toggle('on', !el.classList.contains('hidden')); swRender(); };
+$('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
 $('#t3-more').onclick = () => { S.settings.tfull = !S.settings.tfull; document.body.classList.toggle('tfull', S.settings.tfull); $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기'; save(); };
 $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기';
 $('#t3-bus').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); openBusSetup(); };
@@ -1326,6 +1364,8 @@ function updatePlay(dt) {
   if (G.frame % 10 === 0 && P && P.sim && !G.demo) schoolBusRule(P);
   if (bis.on) { if (G.mission && G.mission.gap) bis.update(dt, G.mission.gap, G.mission, P.sim); else { bis.toggle(false); $('#btn-bis').classList.remove('on'); } }
   document.body.classList.toggle('busroute', !!(G.mission && G.mission.gap));
+  document.body.classList.toggle('isbus', !!(P && P.spec && P.spec.type === 'bus' && !P.onFoot));
+  if (G.frame % 12 === 0) swRender();
   // 🚏 BIS 단말기: 앞차 · 그다음 앞차 · 뒷차 · 지금 시각 (오른쪽 위)
   { const gp = G.mission && G.mission.gap, el = $('#bisdock');
     if (gp && gp.info && !P.onFoot) {
@@ -1343,7 +1383,8 @@ function updatePlay(dt) {
         el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
           <div class="bd-next">다음 정류장<b>${G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
           ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row('▼ 뒷차', I.rear)}
-          ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}`;
+          ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}
+          ${G.mission.disp && G.mission.t - G.mission.disp.t < 40 ? `<div class="bd-msg"><i>📩 배차실 ${G.mission.disp.time}</i>${G.mission.disp.text}</div>` : ''}`;
         void now;
       }
     } else if (!el.classList.contains('hidden')) el.classList.add('hidden');
@@ -1367,7 +1408,7 @@ function updatePlay(dt) {
     if (!control || P.onFoot || P.park || !P.engine || (P.gearMode !== 'auto' && P.gearMode !== 'D')) { autod.off(); toast('운전 보조가 꺼졌어요', 'info', 1400); }
     else if (uBrk) { autod.off(); toast('🦶 브레이크를 밟아 운전 보조가 꺼졌어요', 'info', 1600); }
     else {
-      ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles), nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
+      ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
       if (ad && autod.mode === 2) busAutoStop(ad, P, sim);
@@ -1613,7 +1654,7 @@ function updatePlay(dt) {
 
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
-  traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles));
+  traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
   if (mp.active) {
     mp.update(dt, (G.simT % 0.75) < 0.4);
     const o = P.obj;
@@ -1668,6 +1709,9 @@ function checkViolations(prev, cur) {
   // 버스전용차로 (승용차)
   if (P.spec.type !== 'bus' && cur && cur.link && cur.link.bus && cur.lane === cur.link.n - 1 && env.hour >= 7 && env.hour < 21 && sim.kmh > 5 && cur.s < cur.link.stopS - 40) G.busLaneT += 0.12; else G.busLaneT = 0;
   if (G.busLaneT > 3) { G.mission?.onEvent?.('buslane'); G.busLaneT = -20; toast('🚌 버스전용차로예요! 승용차는 다른 차로로 가 주세요', 'warn'); }
+  // 중앙버스전용차로 (하루 종일 · 단속 카메라)
+  if (P.spec.type !== 'bus' && cur && cur.link && cur.link.cbus && cur.lane === 0 && sim.kmh > 5 && cur.s < cur.link.stopS - 25) G.cbusT = (G.cbusT || 0) + 0.12; else G.cbusT = Math.min(G.cbusT || 0, 0);
+  if (G.cbusT > 3) { G.mission?.onEvent?.('buslane'); G.cbusT = -25; if (strict) fine(50000, '📸 중앙버스전용차로 위반 (단속 카메라)'); else toast('📸 중앙버스전용차로예요! 빨간 차로는 버스만 다녀요', 'warn'); }
 }
 
 // ---- 걷기 ----
@@ -2025,7 +2069,7 @@ function updateRoadHud() {
   const lim = $('#limit'), rn = $('#roadName');
   if (r && r.name) {
     lim.textContent = r.limit; lim.classList.remove('hidden');
-    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}` : ''}</small>`;
+    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}${r.link.cbus && r.lane === 0 ? ' (중앙버스전용)' : ''}` : ''}</small>`;
   } else { lim.classList.add('hidden'); rn.innerHTML = ''; }
 }
 function updateHud(dt) {

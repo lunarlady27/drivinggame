@@ -104,13 +104,15 @@ export class AutoDrive {
         if (!Number.isFinite(this.lane)) this.lane = L.n - 1;
         if (!this.manual) vDes = Math.min(vDes, L.limit / 3.6);
         this.lane = clamp(this.lane, 0, L.n - 1);
-        if (this.keepRight) this.lane = L.n - 1; // 버스 정류장 다가갈 땐 맨 오른쪽 차로
+        if (this.keepRight) this.lane = L.cbus ? 0 : Math.max(0, L.n - 1 - (this.keep2 ? 1 : 0)); // 버스 정류장 다가갈 땐 맨 오른쪽 차로 (중앙버스전용차로면 1차로)
+        if (L.cbus) { if (this.busRoute) this.lane = 0; else if (this.lane <= 1 && L.n > 2) this.lane = 2; }
         const roadS = sNow;
         const next = this.nextLink(L, nav);
         const look = clamp(5 + v * 0.6, 5, 30);
         const turnA = next ? angDiff(L.heading, next.heading) : 0;
         // 회전 전에 미리 차로 바꾸기 (우회전 → 맨 오른쪽, 좌회전 → 맨 왼쪽)
         if (next && L.s1 - roadS < 150 && L.n > 1) { if (turnA < -0.5) this.lane = L.n - 1; else if (turnA > 0.5) this.lane = 0; }
+        if (L.cbus) { if (this.busRoute) this.lane = 0; else if (this.lane <= 1 && L.n > 2) this.lane = 2; }
         const ln = !next ? 0 : turnA < -0.5 ? next.n - 1 : turnA > 0.5 ? (next.median >= 1 ? 0 : Math.min(this.lane, next.n - 1)) : Math.min(this.lane, next.n - 1);
         // 차로 변경: 깜빡이 요청 · 느린 앞차 추월 (회전 구간이 아닐 때)
         const toEnd0 = L.s1 - roadS;
@@ -125,7 +127,7 @@ export class AutoDrive {
           }
           if (want) {
             const tl = this.lane + want;
-            if (tl >= 0 && tl < L.n && this.laneFree(sim, L, tl, roadS, cars, agents)) {
+            if (tl >= 0 && tl < L.n && !(L.cbus && (this.busRoute ? tl !== 0 : tl <= 1 && L.n > 2)) && this.laneFree(sim, L, tl, roadS, cars, agents)) {
               this.lane = tl; this.lcT = hwy ? 6 : 4; this.blinkT = 3;
               this.lcMsg = this.req ? (want < 0 ? '왼쪽 차로로 변경' : '오른쪽 차로로 변경') : want < 0 ? '앞차 추월' : '주행 차로 복귀';
               this.lastDir = want;

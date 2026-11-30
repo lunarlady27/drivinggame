@@ -1239,7 +1239,7 @@ export function buildBus(spec, opts = {}) {
   obj.updateDoors = (dt) => {
     // 저상버스 닐링: 문이 열리면 차체를 문 쪽으로 7cm 낮춰 타기 쉽게
     if (low) {
-      const want = obj.doors.some((d) => d.target > 0) ? 1 : 0;
+      const want = !obj.kneelOff && obj.doors.some((d) => d.target > 0) ? 1 : 0;
       obj.kneel += clamp(want - obj.kneel, -dt * 1.6, dt * 1.6);
       body.position.y = -0.07 * obj.kneel;
     }

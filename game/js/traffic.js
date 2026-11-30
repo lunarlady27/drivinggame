@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { W, LANE_W, lanePos, signalState, groundY, linkY, edgesNear } from './world.js';
+// 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
+const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
 export const turnType = (L, o) => { if (o === L.rev) return 'U'; const cr = L.dir.x * o.dir.z - L.dir.z * o.dir.x, dt = L.dir.x * o.dir.x + L.dir.z * o.dir.z; const ang = Math.atan2(cr, dt); return Math.abs(ang) < 0.55 ? 'S' : ang < 0 ? 'L' : 'R'; };
 import { buildVehicle, buildPed, animPed, schoolLamps } from './models.js';
@@ -121,6 +123,7 @@ export class Traffic {
     a.v = (L.limit / 3.6) * 0.6;
     this.chooseNext(a);
     if (a.isBus) { a.lane = a.laneF = a.laneTarget = L.n - 1; }
+    if (L.cbus) a.lane = a.laneF = a.laneTarget = cbLane(a, L, a.laneF);
     const p = lanePos(L, a.laneF, a.s);
     a.x = p.x; a.z = p.z; a.heading = L.heading;
     a.active = true; a.obj.group.visible = true;
@@ -153,6 +156,7 @@ export class Traffic {
       let lane = Math.floor(Math.random() * L.n);
       if (L.bus && !a.isBus && lane === L.n - 1 && L.n > 1) lane = L.n - 2;
       if (a.isBus) lane = L.n - 1;
+      lane = cbLane(a, L, lane);
       if (a.isBus && !a.R && L.edge.kind === 'highway') continue;
       const p = lanePos(L, lane, s);
       const d = Math.hypot(p.x - px, p.z - pz);
@@ -296,6 +300,7 @@ export class Traffic {
         }
         if (d < -1.5) a.served = L.id;
       }
+      if (L.cbus) a.laneTarget = cbLane(a, L, a.laneTarget);
       // 차선 변경
       if (a.laneF !== a.laneTarget) {
         const dir = Math.sign(a.laneTarget - a.laneF);
@@ -311,7 +316,7 @@ export class Traffic {
         if (a.blinkDir && L.s1 - a.s > 60) a.blinkDir = 0;
         // 추월 차선 변경
         if (!a.isBus && a.turn === 'S' && L.n > 1 && gap < 30 && lv < vDes * 0.6 && L.stopS - a.s > 60 && Math.random() < dt * 0.5) {
-          const opts = [a.lane - 1, a.lane + 1].filter((x) => x >= 0 && x < L.n && !(L.bus && x === L.n - 1));
+          const opts = [a.lane - 1, a.lane + 1].filter((x) => x >= 0 && x < L.n && !(L.bus && x === L.n - 1) && cbLane(a, L, x) === x);
           const t = pick(opts);
           if (t !== undefined && this.laneFree(a, t)) { a.laneTarget = t; }
         }
@@ -404,7 +409,8 @@ export class Traffic {
     lm.indR.emissiveIntensity = a.blinkDir > 0 ? bl : 0;
   }
 
-  nextLane(a) {
+  nextLane(a) { return cbLane(a, a.next, this.nextLane0(a)); }
+  nextLane0(a) {
     const N = a.next;
     if (a.turn === 'L' || a.turn === 'U') return 0;
     if (a.turn === 'R') return a.isBus ? N.n - 1 : (N.bus && N.n > 1 ? N.n - 2 : N.n - 1);
