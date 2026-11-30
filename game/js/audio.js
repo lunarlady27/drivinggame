@@ -157,7 +157,27 @@ export class GameAudio {
     o.connect(g); g.connect(this.master); o.start(t0); o.stop(t0 + dur + 0.05);
   }
   tick(on) { this.burst(0.03, on ? 2600 : 1800, 'highpass', 0.25); }
-  door() { this.burst(1.0, 2600, 'bandpass', 0.35, 0.8); for (let i = 0; i < 3; i++) this.tone(1050, 0.12, 'square', 0.05, 0.1 + i * 0.25); }
+  // 공기압 소리 "치익~" (문 · 브레이크 · 닐링)
+  hiss(dur = 0.8, freq = 3200, gain = 0.3, when = 0) {
+    if (!this.ctx) return;
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.noiseBuf;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.6;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+    const g = c.createGain(), t0 = c.currentTime + when;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.03); g.gain.exponentialRampToValueAtTime(gain * 0.5, t0 + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    f.frequency.setValueAtTime(freq, t0); f.frequency.exponentialRampToValueAtTime(freq * 0.55, t0 + dur);
+    src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
+  }
+  thunk(when = 0, gain = 0.35) { if (!this.ctx) return; const c = this.ctx; setTimeout(() => this.burst(0.18, 110, 'lowpass', gain, 1.2), when * 1000); this.tone(70, 0.15, 'sine', gain * 0.5, when); }
+  // 버스 문: 열릴 때 "치익~ 탁" / 닫힐 때 "삐삐삐 — 치익 — 쿵"
+  door(open = true) {
+    if (!this.ctx) return;
+    if (open) { this.hiss(0.9, 3400, 0.32); this.thunk(0.55, 0.28); }
+    else { for (let i = 0; i < 3; i++) this.tone(2150, 0.11, 'square', 0.045, i * 0.22); this.hiss(0.75, 2900, 0.28, 0.6); this.thunk(1.2, 0.4); }
+  }
+  airBrake() { this.hiss(0.55, 4200, 0.22); } // 정차 후 브레이크 공기 빠지는 소리
+  kneel(down) { this.hiss(down ? 1.3 : 1.0, down ? 1800 : 2400, 0.16); }
+  tag(transfer) { this.tone(1950, 0.09, 'square', 0.06); if (transfer) this.tone(1950, 0.09, 'square', 0.06, 0.14); } // 교통카드 "삑" / 환승 "삑삑"
   chime() { this.tone(988, 0.5, 'sine', 0.2); this.tone(784, 0.8, 'sine', 0.2, 0.35); }
   bell() { this.tone(1320, 0.25, 'triangle', 0.15); this.tone(1320, 0.25, 'triangle', 0.15, 0.3); }
   beep() { this.tone(1650, 0.09, 'square', 0.06); }

@@ -230,7 +230,8 @@ export class Traffic {
       for (const a of this.cars) {
         if (!a.active || a.keep) continue;
         const d = Math.hypot(a.x - (player.cx ?? player.x), a.z - (player.cz ?? player.z));
-        if (d > 620) {
+        if (d > (a.gapOwned ? 950 : 620)) {
+          a.gapOwned = false; // 내 노선 앞차 · 뒷차 역할 끝
           if (active > desired) { a.active = false; a.obj.group.visible = false; active--; }
           else this.placeNear(a, player.x, player.z, cam, 150, 520);
         }

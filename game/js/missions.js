@@ -259,7 +259,8 @@ export class BusRouteMission {
         if (Math.random() < 0.3) ctx.audio.speak(Math.random() < 0.5 ? '환승입니다' : '감사합니다');
         if (ctx.save && ctx.save.stats) ctx.save.stats.pax = (ctx.save.stats.pax || 0) + 1;
         const fare = busFare();
-        if (fare > 0 && !(ctx.careerFare && ctx.careerFare(fare))) ctx.addMoney(fare, null); // 내 회사 버스면 요금은 회사 돈으로
+        if (fare > 0 && !(ctx.careerFare && ctx.careerFare(fare))) ctx.addMoney(fare, null);
+        if (ctx.audio.tag) ctx.audio.tag(Math.random() < 0.3); // 교통카드 삑 / 환승 삑삑 // 내 회사 버스면 요금은 회사 돈으로
         this.stats.earned += fare; this.stats.fare = (this.stats.fare || 0) + fare;
       }
       const rearOpen = rear.t > 0.9;

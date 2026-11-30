@@ -169,7 +169,7 @@ function busAutoStop(ad, P, sim) {
   if (sim.gear === 'R') sim.gear = 'D';
   if (m.state === 'drive') {
     // 정류장을 떠날 때 문이 열려 있으면 먼저 닫고 출발
-    if ((front.target || rear.target) && v < 1) { if (front.target) { front.target = 0; audio.door(); } if (rear.target) rear.target = 0; }
+    if ((front.target || rear.target) && v < 1) { if (front.target || rear.target) audio.door(false); front.target = 0; rear.target = 0; }
     if (front.t > 0.05 || rear.t > 0.05) { stopHard(); return; }
     if (!A.need || A.along > 4) return;
     // 정류장 바로 앞(같은 길 · 15m 안)은 정확한 직선 거리, 그 전엔 노선 따라 남은 거리
@@ -191,11 +191,11 @@ function busAutoStop(ad, P, sim) {
     stopHard();
     const pend = A.board + A.alight;
     if (pend > 0) {
-      if (A.board > 0 && front.target === 0) { front.target = 1; audio.door(); }
-      if (A.alight > 0 && rear !== front && rear.target === 0) { rear.target = 1; audio.door(); }
+      if (A.board > 0 && front.target === 0) { front.target = 1; audio.door(true); }
+      if (A.alight > 0 && rear !== front && rear.target === 0) { rear.target = 1; audio.door(true); }
     } else if (m.stopT > 1.2 && (front.target || rear.target)) {
       // 다 타고 내리면 문 닫기 (닫히면 미션이 출발 처리)
-      if (front.target) { front.target = 0; audio.door(); } if (rear.target) { rear.target = 0; }
+      if (front.target || rear.target) audio.door(false); front.target = 0; rear.target = 0;
     }
   }
 }
@@ -487,7 +487,7 @@ function door(i) {
   const d = P.obj.doors[i] || P.obj.doors[0];
   if (d.target === 0 && P.sim.kmh > 3) return toast('🚫 달리는 중에는 문을 열 수 없어요', 'warn', 1500);
   d.target = d.target ? 0 : 1;
-  audio.door();
+  audio.door(!!d.target);
 }
 function openNav() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); toggleBigMap(false); show('nav'); }
 function onSpeedCamera(c, kmh) {
@@ -1552,6 +1552,12 @@ function updatePlay(dt) {
   skyEnv(dt);
   setEnvIntensity(0.4 + 0.6 * env.dayF);
   if (!P.cabin) MAT_CABIN.emissiveIntensity = 0.03;
+  // 버스: 멈추면 "치익" 브레이크 공기 소리
+  if (P.spec.type === 'bus' && !P.onFoot) {
+    const k = Math.abs(sim.kmh);
+    if (k > 6) G.abArm = true;
+    if (G.abArm && k < 0.3) { G.abArm = false; setTimeout(() => audio.airBrake(), 500); }
+  }
   if (G.sndFor !== P.own) { G.sndFor = P.own; G.sndProf = GameAudio.profile(P.spec, trimKind(P.spec, P.own.trim)); }
   audio.engine({ profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
   smoke.update(dt, P); police.update(dt);

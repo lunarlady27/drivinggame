@@ -1177,6 +1177,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   // ---------- 오픈스트리트맵에 건물이 빠진 동네 채우기 ----------
   // 한국 지도 자료는 건물이 비어 있는 블록이 많아요 → 실제 길(골목 하나하나)을 따라, 빈 땅에만 길가 건물을 세워요
   // (실제 건물이 있는 자리 · 도로 · 강 · 공원 · 학교 자리는 건드리지 않음)
+  W.fillGaps = () => { // 노선 · 정류장을 만든 다음에 불러요 (정류장 자리에 건물이 서지 않게)
   const n0 = blds.length, MAXF = LITE_W ? 12000 : 70000;
   let fill = 0;
   // 길 밀도(100m 칸): 골목이 촘촘하면 시내로 봐요 (구역 원이 거칠어서 시내 한가운데가 '시골'로 잡히는 걸 막음)
@@ -1232,6 +1233,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   }
   for (let i = n0; i < blds.length; i++) addOne(i);
   W.fillBuildings = fill;
+  };
   W.bldCells = BG.cells.length;
 }
 // 아파트 옥상: 양쪽 끝 승강기 기계실 + 남색 지붕 장식 (실제 한국 아파트 꼭대기 모양)
@@ -2891,6 +2893,15 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 
   // ---------- 버스 노선 · 정류장 ----------
   buildRoutes(opts.extraRoutes || []);
+  // 정류장 자리(보도 · 쉘터)를 비워 두고 빈 블록 건물 채우기
+  if (W.fillGaps) {
+    for (const st of W.stops) {
+      const L = st.link; if (!L) continue;
+      const curb = L.median / 2 + L.n * LANE_W + L.edge.shoulder, c = LP(L, st.s - 2, curb + 3);
+      ogMark(c.x, c.z, 6.5, 9, L.heading, 5);
+    }
+    try { W.fillGaps(); } catch (e) { console.warn("fillGaps", e); }
+  }
   for (const st of W.stops) if (!st.name) st.name = stopNameFor(st.link);
   // 실제 버스 노선 (실제 정류장 순서 그대로) — 정류장 이름도 실제 이름
   stopDB = (GP && GP.stops) || null;
@@ -2906,7 +2917,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   W.addPlace = lm;
   function buildShelter(st) {
     const L = st.link;
-    const lat = L.median / 2 + L.n * LANE_W + L.edge.shoulder + 2.6;
+    // 연석 바로 뒤 보도 위에 (잔디 위 멀리 떨어져 있던 문제)
+    const curb = L.median / 2 + L.n * LANE_W + L.edge.shoulder;
+    const lat = curb + 1.55;
     const c = LP(L, st.s - 2, lat);
     const g = new THREE.Group();
     g.position.set(c.x, 0.15, c.z);
@@ -2915,19 +2928,39 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const into = shelterStatOpen ? stat : new Merger();
     const T0 = shelterStatOpen ? new THREE.Matrix4().makeRotationY(L.heading).setPosition(c.x, 0.15, c.z) : null;
     const A = (geo, mt, m4, col) => into.add(geo, mt, T0 ? T0.clone().multiply(m4) : m4, col);
-    A(GEO.box, mats.basic, mx(0, 2.6, 0, 0, 0, 0, 1.8, 0.12, 4.2), 0x2b3f55);
-    for (const zz of [-2, 2]) for (const xx of [-0.8, 0.8]) A(GEO.box, mats.basic, mx(xx, 1.3, zz, 0, 0, 0, 0.08, 2.6, 0.08), 0x2b3f55);
-    // 뒷벽(보도 바깥쪽 = 오른쪽 = 로컬 -x)
-    A(GEO.box, mats.glassWall, mx(-0.82, 1.4, 0, 0, 0, 0, 0.03, 2.2, 4.0));
-    A(GEO.box, mats.basic, mx(-0.45, 0.5, 0, 0, 0, 0, 0.45, 0.08, 3.2), 0x8a6a4a);
+    // 바닥: 보도블록 판 + 연석 쪽 노란 점자블록
+    A(GEO.box, mats.basic, mx(-0.1, -0.06, 0, 0, 0, 0, 3.3, 0.14, 7.2), 0xa7abb0);
+    A(GEO.box, mats.basic, mx(1.3, 0.02, 0, 0, 0, 0, 0.4, 0.03, 5.0), 0xf2c418);
+    // 지붕: 두꺼운 캐노피 (위 진회색 · 아래 흰색) + 앞쪽 LED 노선 띠
+    A(GEO.box, mats.basic, mx(0.1, 2.78, 0, 0.06, 0, 0, 2.3, 0.14, 4.8), 0x3a4048);
+    A(GEO.box, mats.basic, mx(0.1, 2.69, 0, 0.06, 0, 0, 2.2, 0.03, 4.7), 0xeef1f4);
+    A(GEO.box, mats.basic, mx(1.22, 2.74, 0, 0, 0, 0, 0.04, 0.22, 4.6), 0x15181c);
+    A(GEO.box, mats.basic, mx(1.245, 2.74, 0, 0, 0, 0, 0.01, 0.12, 4.3), 0xffa23a);
+    // 기둥 (뒤쪽 두 개 + 앞 가는 두 개)
+    for (const zz of [-2.2, 2.2]) { A(GEO.box, mats.basic, mx(-0.85, 1.35, zz, 0, 0, 0, 0.12, 2.7, 0.12), 0x3a4048); A(GEO.box, mats.basic, mx(0.95, 1.35, zz, 0, 0, 0, 0.07, 2.7, 0.07), 0x3a4048); }
+    // 뒷벽 유리 + 한쪽 옆벽 유리
+    A(GEO.box, mats.glassWall, mx(-0.86, 1.45, 0, 0, 0, 0, 0.03, 2.3, 4.3));
+    A(GEO.box, mats.glassWall, mx(-0.1, 1.45, 2.2, 0, 0, 0, 1.4, 2.3, 0.03));
+    // 광고판 (불 켜진 옆 패널)
+    A(GEO.box, mats.basic, mx(-0.1, 1.3, -2.25, 0, 0, 0, 1.3, 1.9, 0.12), 0x2a2f36);
+    A(GEO.box, mats.basic, mx(-0.1, 1.3, -2.18, 0, 0, 0, 1.15, 1.7, 0.02), 0xfff6e2);
+    A(GEO.box, mats.basic, mx(-0.1, 1.55, -2.165, 0, 0, 0, 0.9, 0.6, 0.01), [0x2e86de, 0xe84a5f, 0x1fb57a, 0xf39c12][Math.floor(Math.abs(c.x * 7 + c.z * 3)) % 4]);
+    // 의자: 금속 다리 + 나무 판 + 주황 온열의자
+    A(GEO.box, mats.basic, mx(-0.5, 0.5, 0.5, 0, 0, 0, 0.42, 0.06, 2.4), 0xa0703f);
+    A(GEO.box, mats.basic, mx(-0.5, 0.5, -1.2, 0, 0, 0, 0.42, 0.07, 0.9), 0xff7a2a);
+    for (const zz of [-1.6, -0.6, 0.6, 1.6]) A(GEO.box, mats.basic, mx(-0.5, 0.25, zz, 0, 0, 0, 0.06, 0.5, 0.06), 0x50565e);
+    A(GEO.box, mats.basic, mx(-0.72, 0.8, 0.0, 0, 0, 0, 0.04, 0.5, 3.6), 0x8f6236);
+    // 노선 안내판 (뒷벽 안쪽)
+    A(GEO.box, mats.basic, mx(-0.83, 1.6, 1.3, 0, 0, 0, 0.02, 0.9, 1.1), 0xf7f8fa);
+    A(GEO.box, mats.basic, mx(-0.82, 1.98, 1.3, 0, 0, 0, 0.02, 0.12, 1.1), 0x174ea6);
     if (!shelterStatOpen) { into.build(g); scene.add(g); }
-    const sp = LP(L, st.s + 1.2, lat - 1.6);
+    const sp = LP(L, st.s + 1.6, curb + 0.45);
     // 앞 · 뒤 두 장을 한 덩어리로, 글자는 가까이 올 때만 그림 (메모리 절약)
     const sign = new THREE.Mesh(SIGN2, blankBoard('#174ea6')); sign.scale.set(1.6, 0.6, 1); sign.position.set(sp.x, 3.0, sp.z); sign.rotation.y = L.heading + Math.PI; sign.userData.own = true; sign.matrixAutoUpdate = false; sign.updateMatrix(); scene.add(sign);
     W.labels.push({ m: sign, lines: [{ t: st.name, s: 0.55 }, { t: st.routes.slice(0, 6).join(' · ') || '시내버스', s: 0.38, w: 600 }], opt: { bg: '#174ea6', w: 256, h: 96 }, double: false, live: false, x: sp.x, z: sp.z });
     signPoles.add(sp.x, 1.4, sp.z, 0, 0.05, 2.8, 0.05);
-    if (!onAnyRoad(c.x, c.z, L.edge)) addOBox(c.x, c.z, 0.9, 2.1, L.heading, 'shelter');
-    st.wait = LP(L, st.s - 0.5, lat - 1.2);
+    if (!onAnyRoad(c.x, c.z, L.edge)) addOBox(c.x, c.z, 0.9, 2.2, L.heading, 'shelter');
+    st.wait = LP(L, st.s - 0.5, curb + 0.9);
     // 도착 안내 전광판 자리 (지붕 아래 앞쪽 끝, 도로를 따라 보이게)
     { const h = L.heading, lx = 0.25, lz = 1.55; st.bisAt = { x: c.x + lx * Math.cos(h) + lz * Math.sin(h), y: 0.15 + 2.1, z: c.z - lx * Math.sin(h) + lz * Math.cos(h), ry: h }; }
   }
