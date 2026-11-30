@@ -52,17 +52,21 @@ export class BusGap {
     else this.buses.push({ id: ++this.seq, d: this.loop ? ((my - back) % tot + tot) % tot : my - back, v: this.rv(), wait: 0 });
     this.nextDep = this.iv * (0.9 + Math.random() * 0.2); // 그 뒤로도 배차 간격마다 한 대씩 출발
   }
-  myPos(x, z) {
+  myPos(x, z, heading) {
     const R = this.R, n = R.links.length;
     let best = null, bd = 1e9, bi = this.hint;
+    // 같은 길을 반대 방향으로 지나는 구간(돌아오는 길)에 잘못 붙지 않게: 진행 방향이 맞는 링크만
+    const hx = heading === undefined ? 0 : Math.sin(heading), hz = heading === undefined ? 0 : Math.cos(heading);
+    const dirOK = (L) => { if (heading === undefined) return true; const dx = L.to.x - L.from.x, dz = L.to.z - L.from.z, l = Math.hypot(dx, dz) || 1; return (dx * hx + dz * hz) / l > -0.2; };
     const span = this.my === null ? n : 14;
     for (let k = -2; k < span; k++) {
       const i = ((this.my === null ? k : this.hint + k) % n + n) % n, L = R.links[i];
+      if (!dirOK(L)) continue;
       const p = projLink(L, x, z);
       if (p.d < bd) { bd = p.d; best = (R._cum.get(L.id) ?? 0) + p.t; bi = i; }
     }
     if (bd > 60 && this.my !== null) { // 멀리 옮겨졌으면 노선 전체에서 다시 찾기
-      for (let i = 0; i < n; i++) { const L = R.links[i], p = projLink(L, x, z); if (p.d < bd) { bd = p.d; best = (R._cum.get(L.id) ?? 0) + p.t; bi = i; } }
+      for (let i = 0; i < n; i++) { const L = R.links[i]; if (!dirOK(L)) continue; const p = projLink(L, x, z); if (p.d < bd) { bd = p.d; best = (R._cum.get(L.id) ?? 0) + p.t; bi = i; } }
     }
     this.off = bd > 60;
     if (bd > 60 && this.my !== null) return this.my; // 노선을 잠깐 벗어나면 마지막 위치 유지
@@ -78,7 +82,7 @@ export class BusGap {
   update(dt, x, z, traffic, heading) {
     this.t += dt;
     const R = this.R, tot = R._tot;
-    this.my = this.myPos(x, z);
+    this.my = this.myPos(x, z, heading);
     if (!this.buses) this.initFleet(this.my);
     // ---- 가상 버스 움직이기 ----
     for (const b of this.buses) {

@@ -1341,7 +1341,7 @@ function updatePlay(dt) {
           : `<div class="bd-row ${o.st}"><i>${lab}</i><b>${mn(o.min)}</b><small>${o.stops}정류장${o.real ? ' <span class="bd-real">👀</span>' : ''}</small></div>`;
         const ns = gp.nextStop();
         el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
-          <div class="bd-next">다음 정류장<b>${ns ? ns.st.name : '-'}</b></div>
+          <div class="bd-next">다음 정류장<b>${G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
           ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row('▼ 뒷차', I.rear)}
           ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}`;
         void now;
@@ -1752,10 +1752,18 @@ function syncPlayerModel(dt, blinkOn = false) {
     // 내비 카드는 숨기지 않고 오른쪽으로 (BIS 단말기가 있으면 그 아래)
     const side = drvM || (short && hasM);
     document.body.classList.toggle('navside', side); document.body.classList.toggle('short', short);
+    { // BIS 단말기는 HUD 와 같이 줄어드는데, 너무 작으면 글자가 안 보여서 최소 크기를 둬요
+      const b0 = document.getElementById('bisdock'); if (b0) { const hz0 = parseFloat(getComputedStyle(b0.parentElement).zoom) || 1, zz = hz0 < 0.75 ? (0.75 / hz0).toFixed(3) : ''; if (b0.style.zoom !== zz) b0.style.zoom = zz; }
+    }
     if (side && nv) {
       const bd = document.getElementById('bisdock'), tr = document.getElementById('topRight');
       const ref = bd && !bd.classList.contains('hidden') && bd.offsetParent ? bd : tr;
-      const rr = ref && ref.getBoundingClientRect(), hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1, t = rr && rr.height ? Math.round((rr.bottom + 8) / hz) + 'px' : '110px';
+      const rr = ref && ref.getBoundingClientRect(), hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1;
+      let bot = rr && rr.height ? rr.bottom : 102;
+      // 미니맵이 내비 카드 위쪽에 걸쳐 있으면 미니맵 아래로 (지도 안 가리게)
+      const mm0 = document.getElementById('minimap'), mR = mm0 && mm0.offsetParent ? mm0.getBoundingClientRect() : null, nW = nv.getBoundingClientRect().width || 270 * hz;
+      if (mR && mR.height && mR.top < innerHeight * 0.4 && mR.right > innerWidth - 12 - nW) bot = Math.max(bot, mR.bottom);
+      const t = Math.round((bot + 8) / hz) + 'px';
       if (nv.style.top !== t) nv.style.top = t;
     } else if (nv && nv.style.top) nv.style.top = '';
     // 패드(터치) 화면: 미니맵이 오른쪽 위라 BIS 단말기 · 내비 카드에 가려짐 → 단말기 왼쪽으로 비켜 줌

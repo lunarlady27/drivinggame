@@ -1003,7 +1003,6 @@ body.tfull #s-title .t3-home { display: none; }
 #bisdock .bd-adv { padding: 7px 10px; font-weight: 800; font-size: 13px; background: #0f1f17; color: #8ff0c8; } #bisdock .bd-adv.slow { background: #2a1d0c; color: #ffcf7a; } #bisdock .bd-adv.hurry { background: #2a1212; color: #ff9a8a; }
 #bisdock .bd-real { font-size: 11px; color: #7fe0ff; }
 body.busroute #mission .m-gap { display: none; }
-body.compact #bisdock { transform: scale(var(--hz)); transform-origin: top right; }
 
 /* ===== 📢 방송 판 ===== */
 #bcpanel { position: absolute; right: 12px; top: 70px; width: min(420px, 94vw); max-height: calc(100vh - 90px); overflow: auto; z-index: 40; background: rgba(12,17,24,.96); border: 1px solid #2a3540; border-radius: 16px; padding: 12px; color: #e6eef5; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
@@ -1029,3 +1028,5 @@ body.navside #navui .nc-then { display: none; }
 body.navside.short #navui .nc-lanes { display: none; }
 body.navside.short #navui .nc-main { padding: 7px 10px; } body.navside.short #navui .nc-road { padding: 5px 10px; font-size: 14px; }
 body.navside.short #navui .nc-arrow, body.navside.short #navui .nc-arrow svg { width: 46px; height: 46px; } body.navside.short #navui .nc-dist { font-size: 30px; }
+/* 낮은 화면(태블릿 가로·브라우저 창 안): 자율주행 표시가 페달을 덮지 않게 화면 위 가운데로 */
+body.pads.short #adas { right: auto; left: 165px; bottom: auto; top: 6px; transform: scale(.82); transform-origin: top left; }
