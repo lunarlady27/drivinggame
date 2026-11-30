@@ -1,4 +1,5 @@
 // WebAudio로 엔진음·경적·문소리 등을 합성 (외부 파일 없음)
+import { EngineCore, ENGINE_PROFILES, workletSource } from './enginesynth.js';
 function softClip(k) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; }
 export class GameAudio {
   constructor() { this.ctx = null; this.vol = 0.7; this.voice = true; }
@@ -35,6 +36,25 @@ export class GameAudio {
     this.turbo = c.createOscillator(); this.turbo.type = 'sine'; this.turboG = c.createGain(); this.turboG.gain.value = 0;
     this.turbo.connect(this.turboG); this.turboG.connect(this.master); this.turbo.start();
     this.intake = this.loopNoise(900, 'bandpass', 1.6);
+    // ===== 새 엔진음 (실린더 폭발 + 배기 공명): 오디오 스레드에서 =====
+    this.engOut = c.createGain(); this.engOut.gain.value = 0.36; this.engOut.connect(this.master);
+    this.engReady = false; this.engLast = 0;
+    const useSP = () => {
+      try {
+        const core = new EngineCore(c.sampleRate), sp = c.createScriptProcessor(1024, 1, 1);
+        sp.onaudioprocess = (e) => { const o = e.outputBuffer.getChannelData(0); core.render(o, o.length); };
+        sp.connect(this.engOut); this.engCore = core; this.engSP = sp; this.engReady = true;
+      } catch (e) { /* 옛 합성음 그대로 */ }
+    };
+    try {
+      if (c.audioWorklet && window.AudioWorkletNode) {
+        const url = URL.createObjectURL(new Blob([workletSource()], { type: 'application/javascript' }));
+        c.audioWorklet.addModule(url).then(() => {
+          this.engNode = new AudioWorkletNode(c, 'hp-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+          this.engNode.connect(this.engOut); this.engReady = true;
+        }).catch(useSP);
+      } else useSP();
+    } catch (e) { useSP(); }
     // ===== 전기 모터: 인버터 윙~ + 보행자 알림음(AVAS) + 회생제동 =====
     this.evGain = c.createGain(); this.evGain.gain.value = 0; this.evGain.connect(this.master);
     const ev = (type, g) => { const o = c.createOscillator(); o.type = type; const gg = c.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(this.evGain); o.start(); return { o, g: gg }; };
@@ -61,6 +81,11 @@ export class GameAudio {
     src.connect(f); f.connect(g); g.connect(this.master); src.start();
     return { g, f };
   }
+  engSend(m, force) {
+    const now = performance.now();
+    if (!force && now - this.engLast < 33) return; this.engLast = now;
+    if (this.engNode) this.engNode.port.postMessage(m); else if (this.engCore) this.engCore.set(m);
+  }
   setVolume(v) { this.vol = v; if (this.master) this.master.gain.value = this.muted ? 0 : v; }
   setMuted(m) { this.muted = !!m; if (this.master) this.master.gain.value = this.muted ? 0 : this.vol; if (m) { try { speechSynthesis.cancel(); } catch (e) { /* 무시 */ } } }
   set(param, v, tc = 0.05) { if (this.ctx) param.setTargetAtTime(v, this.ctx.currentTime, tc); }
@@ -81,6 +106,7 @@ export class GameAudio {
     let prof = st.profile || (st.isBus ? 'diesel_bus' : st.ev ? 'ev' : 'i4');
     const prem = st.premium ? 1.3 : 1;
     if (!on) {
+      if (this.engReady) this.engSend({ on: 0 });
       for (const g of [this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain]) this.set(g, 0);
       this.hyb.on = false; return;
     }
@@ -115,6 +141,15 @@ export class GameAudio {
         cng: { cyl: 6, lp: 260, lpT: 1000, res: 110, g: 0.085, rum: 0.1, puls: 0.45, turbo: 0.018, sub: 0.6 },
       }[prof] || null;
       const Q = P || { cyl: 4, lp: 380, lpT: 1500, res: 170, g: 0.055, rum: 0.03, puls: 0.25, turbo: 0, sub: 0.25 };
+      if (this.engReady) {
+        const pn = ENGINE_PROFILES[prof] ? prof : 'i4';
+        this.engSend({ prof: pn, P: ENGINE_PROFILES[pn], rpm, load: Math.max(0, Math.min(1, throttle)), on: 1, rear: st.isBus ? 1 : 0, level: eMix * (prem > 1 ? 1.25 : 1) * (st.isBus ? 1.1 : 0.9) });
+        for (const g of [this.eGain.gain, this.rumble.g.gain, this.turboG.gain, this.intake.g.gain, this.pulseG.gain]) this.set(g, 0, 0.1);
+        this.set(this.wind.g.gain, Math.min(0.12, speed * 0.003));
+        this.set(this.squeal.g.gain, Math.min(0.25, Math.max(0, slip - 2.2) * 0.06));
+        this.set(this.rainN.g.gain, rain * 0.1, 0.5);
+        return;
+      }
       const fire = (rpm / 60) * (Q.cyl / 2); // 점화 주파수
       this.set(this.o1.o.frequency, fire); this.set(this.o2.o.frequency, fire * 2.003); this.set(this.o3.o.frequency, fire * 0.5); this.set(this.o4.o.frequency, fire * 0.25);
       this.set(this.o4.g.gain, Q.sub);
@@ -130,6 +165,7 @@ export class GameAudio {
       this.set(this.intake.f.frequency, 500 + rpm * 0.25);
       this.set(this.intake.g.gain, (0.004 + throttle * 0.03) * eMix);
     } else {
+      if (this.engReady) this.engSend({ on: 0 });
       for (const g of [this.eGain.gain, this.rumble.g.gain, this.turboG.gain, this.intake.g.gain, this.pulseG.gain]) this.set(g, 0, 0.15);
     }
     this.set(this.squeal.g.gain, Math.min(0.25, Math.max(0, slip - 2.2) * 0.06));
