@@ -1023,3 +1023,9 @@ body.compact #bisdock { transform: scale(var(--hz)); transform-origin: top right
 .panelab { position: absolute; z-index: 6; pointer-events: none; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 6px 6px 0 0; }
 .panelab.hidden { display: none; }
 .cr-cities { display: flex; gap: 8px; margin: 4px 0 10px; } .cr-cities button { padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: inherit; font-weight: 800; } .cr-cities button.sel { background: #ffb020; color: #222; border-color: #ffb020; }
+/* 미션(버스 운행) 중: 내비 카드를 오른쪽(BIS 단말기 아래)으로 옮겨 항상 보이게 */
+body.navside #navui:not(.hidden) { display: block !important; left: auto !important; right: 12px; width: 270px; z-index: 7; pointer-events: none; }
+body.navside #navui .nc-then { display: none; }
+body.navside.short #navui .nc-lanes { display: none; }
+body.navside.short #navui .nc-main { padding: 7px 10px; } body.navside.short #navui .nc-road { padding: 5px 10px; font-size: 14px; }
+body.navside.short #navui .nc-arrow, body.navside.short #navui .nc-arrow svg { width: 46px; height: 46px; } body.navside.short #navui .nc-dist { font-size: 30px; }

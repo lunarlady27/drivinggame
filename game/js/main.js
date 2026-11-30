@@ -1747,6 +1747,15 @@ function syncPlayerModel(dt, blinkOn = false) {
     // 운전석 시점 + 미션: 앞유리를 가리지 않게 미션 카드는 왼쪽 정보판 아래로, 큰 내비 카드 · 안내 막대는 숨김 (미션 카드에 같은 정보)
     const drvM = document.body.dataset.cam === 'driver' && hasM;
     document.body.classList.toggle('drvmis', drvM);
+    // 내비 카드는 숨기지 않고 오른쪽으로 (BIS 단말기가 있으면 그 아래)
+    const side = drvM || (short && hasM);
+    document.body.classList.toggle('navside', side); document.body.classList.toggle('short', short);
+    if (side && nv) {
+      const bd = document.getElementById('bisdock'), tr = document.getElementById('topRight');
+      const ref = bd && !bd.classList.contains('hidden') && bd.offsetParent ? bd : tr;
+      const rr = ref && ref.getBoundingClientRect(), hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1, t = rr && rr.height ? Math.round((rr.bottom + 8) / hz) + 'px' : '110px';
+      if (nv.style.top !== t) nv.style.top = t;
+    } else if (nv && nv.style.top) nv.style.top = '';
     if (mc && drvM) {
       const tl = document.getElementById('money'), box = tl && (tl.closest('.panel') || tl.parentElement), r = box && box.getBoundingClientRect();
       const t = r && r.height ? Math.round(r.bottom + 8) + 'px' : '150px';
@@ -1754,7 +1763,7 @@ function syncPlayerModel(dt, blinkOn = false) {
       if (mc.style.top !== t) mc.style.top = t;
     } else if (mc) {
       let l = '', t = '';
-      if (document.body.classList.contains('compact') && nv && !nv.classList.contains('hidden') && nv.offsetParent && mc.innerHTML) {
+      if (!side && document.body.classList.contains('compact') && nv && !nv.classList.contains('hidden') && nv.offsetParent && mc.innerHTML) {
         const r = nv.getBoundingClientRect();
         if (r.width) { l = Math.round(r.right + 10) + 'px'; t = Math.round(r.top) + 'px'; }
       }
