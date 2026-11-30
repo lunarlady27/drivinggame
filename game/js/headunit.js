@@ -12,7 +12,7 @@ export const HU = {
   ccnc_k: { name: 'ccNC', store: '소라 커넥트', accent: '#5fb7ff', accent2: '#e8e8e8', dark: { bg: '#101113', land: '#1a1c1f', road: '#676c73', alley: '#41454b', casing: '#0a0b0c', hwy: '#c9a050', text: '#f1f2f3', sub: '#9a9ea4', card: 'rgba(22,23,26,.93)' }, light: { bg: '#e6e8ea', land: '#f2f3f4', road: '#ffffff', alley: '#f8f9fa', casing: '#c2c6cb', hwy: '#eec46a', text: '#16191d', sub: '#5c636b', card: 'rgba(255,255,255,.95)' }, layout: 'split' },
   bmw: { name: 'iDrive', store: '벨덴 드라이브', accent: '#1c69d4', accent2: '#7fb2ff', dark: { bg: '#05080d', land: '#0f151d', road: '#59636e', alley: '#363f49', casing: '#020304', hwy: '#c79a42', text: '#eef3f8', sub: '#8392a3', card: 'rgba(10,16,24,.9)' }, layout: 'tiles' },
 };
-const PLEOS_CARS = new Set(['hb_grandia', 'hb_adel']); // 2026년 신형 그랜저 · 아반떼: 차세대 화면
+const PLEOS_CARS = new Set(['hb_grandia', 'hb_adel', 'hb_ionix3']); // 2026년 신형 그랜저 · 아반떼: 차세대 화면
 export function huTheme(spec) {
   if (!spec) return 'ccnc_h';
   if (spec.brand === 'bayern') return 'bmw';

@@ -178,8 +178,8 @@ export function makeLED(w, h, opts = {}) {
 }
 
 // ===== 계기판 (실시간 캔버스) =====
-export function makeDash(isBus, analog = false) {
-  const W = 512, H = 256, SC = 3;
+export function makeDash(isBus, analog = false, slim = false) {
+  const W = 512, H = slim ? 88 : 256, SC = 3;
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 });
@@ -225,11 +225,28 @@ export function makeDash(isBus, analog = false) {
     icon(226, 36, s.lights, '#4aa3ff', '◉'); icon(286, 36, s.park, '#ff4d3d', 'P');
     if (isBus) { icon(110, 240, s.doorF, '#ff9a1a', '앞문'); icon(170, 240, s.doorR, '#ff9a1a', '뒷문'); icon(402, 240, s.bell, '#ff4d3d', '정차'); }
   }
+  // 운전대 앞 얇은 띠 화면 (플레오스형): 왼쪽 기어 · 가운데 속도 · 오른쪽 연료/배터리 · 깜빡이
+  function slimDraw(g, s) {
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#10161c'); bg.addColorStop(1, '#05080b');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = 'middle';
+    g.textAlign = 'left'; g.fillStyle = '#7fe3d6'; g.font = '900 40px sans-serif'; g.fillText(s.gear, 22, H / 2 + 2);
+    g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = '800 58px sans-serif'; g.fillText(String(Math.round(Math.abs(s.kmh))), W / 2, H / 2 + 2);
+    g.fillStyle = '#8fa4b4'; g.font = '700 13px sans-serif'; g.fillText('km/h', W / 2 + 70, H / 2 + 18);
+    if (s.limit) { g.strokeStyle = '#e53a2f'; g.lineWidth = 4; g.beginPath(); g.arc(W / 2 - 96, H / 2, 22, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#fff'; g.font = '800 18px sans-serif'; g.fillText(String(s.limit), W / 2 - 96, H / 2 + 1); }
+    g.textAlign = 'right'; g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#d9e6ee'; g.font = '800 22px sans-serif'; g.fillText(Math.round(s.fuel) + '%', W - 22, H / 2 - 8);
+    g.fillStyle = '#26323c'; g.fillRect(W - 110, H / 2 + 12, 88, 6); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#36d1c4'; g.fillRect(W - 110, H / 2 + 12, 0.88 * s.fuel, 6);
+    g.textAlign = 'center'; g.font = '800 18px sans-serif';
+    g.fillStyle = s.blinkL ? '#2ee06a' : '#1a242c'; g.fillText('◀', 110, H / 2);
+    g.fillStyle = s.blinkR ? '#2ee06a' : '#1a242c'; g.fillText('▶', W - 150, H / 2);
+    g.fillStyle = s.lights ? '#4aa3ff' : '#1a242c'; g.fillText('◉', 150, H / 2);
+  }
   return {
     mat, tex,
     draw(s) {
       const g = tex.userData.ctx;
       g.setTransform(SC, 0, 0, SC, 0, 0);
+      if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       if (!analog) { digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       g.fillStyle = '#07090b'; g.fillRect(0, 0, W, H);
       gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 260, String(Math.round(s.kmh)), 'km/h', '#36d1c4');
@@ -282,65 +299,98 @@ function centerScreenMat() {
 }
 
 export function makeBusCluster(ev) {
-  // 버스 계기판: 왼쪽 속도계 · 오른쪽 회전계(전기버스는 출력/회생) · 가운데 컬러 LCD (기어 D1~D6 · 정보 화면 4가지)
-  const W = 1024, H = 400, SC = 2; // 실제 그림은 2배 해상도 (선명하게)
+  // 뉴 슈퍼 에어로시티 저상 실제 계기판처럼: 검은 문자판 · 흰 눈금 · 주황 바늘 (빛나는 화면이 아니라 인쇄된 아날로그 게이지)
+  // 왼쪽 큰 속도계(+연료 작은 게이지) · 오른쪽 큰 회전계(+수온 작은 게이지) · 가운데 위 공기압 게이지 2개 · 가운데 작은 LCD (D1~D6) · 아래 경고등 줄
+  const W = 1024, H = 400, SC = 2;
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.05, roughness: 0.35 });
-  const st = { odo: 48213.4, trip: 0, air1: 9.2, air2: 9.0, temp: 40, last: performance.now(), t0: performance.now(), used: 0, page: 0, pageT: 0, spdN: 0, rpmN: 0 };
-  const A0 = Math.PI * 0.72, SW = Math.PI * 1.56;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.3 });
+  const st = { odo: 48213.4, trip: 0, air1: 9.2, air2: 9.0, temp: 40, last: performance.now(), t0: performance.now(), used: 0, page: 0, pageT: 0, spdN: 0, rpmN: 0, a1N: 9, a2N: 9, fN: 80, tN: 40 };
   const T = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t);
-  function bezel(g, cx, cy, r) {
-    const ring = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    ring.addColorStop(0, '#d7dce1'); ring.addColorStop(0.5, '#6d757d'); ring.addColorStop(1, '#c4cad0');
-    g.fillStyle = ring; g.beginPath(); g.arc(cx, cy, r + 8, 0, Math.PI * 2); g.fill();
-    const bg = g.createRadialGradient(cx, cy - r * 0.35, r * 0.1, cx, cy, r);
-    bg.addColorStop(0, '#222831'); bg.addColorStop(1, '#07090b');
-    g.fillStyle = bg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+  // 문자판 바탕은 한 번만 그려 두고 (눈금 · 숫자), 매번 바늘만 그려요
+  const face = document.createElement('canvas'); face.width = W * SC; face.height = H * SC;
+  const L = { sp: [196, 208, 170], rp: [828, 208, 170], a1: [452, 78, 50], a2: [572, 78, 50] };
+  const SPD = { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: 0, max: 120 };
+  const RPM = ev ? { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: -40, max: 100 } : { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: 0, max: 30 };
+  const SUB = { a0: Math.PI * 1.25, sw: Math.PI * 0.5 }; // 큰 게이지 아래 빈 곳의 작은 부채꼴 (연료 · 수온): 왼쪽 E/C → 오른쪽 F/H
+  const AIR = { a0: Math.PI * 0.8, sw: Math.PI * 1.4, min: 0, max: 10 };
+  const angOf = (D, v) => D.a0 + D.sw * clamp((v - D.min) / (D.max - D.min), -0.02, 1.02);
+  function ring(g, cx, cy, r) {
+    // 크롬 테두리 + 깊이감 있는 검은 문자판
+    const rg = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rg.addColorStop(0, '#e8ecef'); rg.addColorStop(0.35, '#8d959c'); rg.addColorStop(0.65, '#3d4349'); rg.addColorStop(1, '#c9ced2');
+    g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r + 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#0a0b0c'; g.beginPath(); g.arc(cx, cy, r + 2, 0, Math.PI * 2); g.fill();
+    const fg = g.createRadialGradient(cx, cy - r * 0.25, r * 0.05, cx, cy, r);
+    fg.addColorStop(0, '#1c1e21'); fg.addColorStop(0.85, '#101113'); fg.addColorStop(1, '#060607');
+    g.fillStyle = fg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
   }
-  function dial(g, cx, cy, r, val, min, max, major, minor, zones, label, unit, fmt) {
-    bezel(g, cx, cy, r);
-    const ang = (v) => A0 + SW * ((v - min) / (max - min));
-    for (const [a, b, col] of zones) { g.strokeStyle = col; g.lineWidth = 10; g.beginPath(); g.arc(cx, cy, r - 13, ang(a), ang(b)); g.stroke(); }
+  function ticks(g, cx, cy, r, D, major, minor, fmt, numR = 0.7, fs = 0.14, red) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (let v = min; v <= max + 1e-6; v += minor) {
-      const a = ang(v), big = Math.abs((v - min) / major - Math.round((v - min) / major)) < 1e-6;
-      g.strokeStyle = big ? '#ffffff' : '#97a1aa'; g.lineWidth = big ? 5 : 2;
-      const r1 = r - 6, r2 = r - (big ? 30 : 19);
+    if (red) { g.strokeStyle = '#c8281e'; g.lineWidth = r * 0.06; g.beginPath(); g.arc(cx, cy, r * 0.9, angOf(D, red[0]), angOf(D, red[1])); g.stroke(); }
+    const n = Math.round((D.max - D.min) / minor);
+    for (let i = 0; i <= n; i++) {
+      const v = D.min + i * minor, a = angOf(D, v), big = Math.abs(((v - D.min) / major) - Math.round((v - D.min) / major)) < 1e-6;
+      const mid = !big && Math.abs(((v - D.min) / (major / 2)) - Math.round((v - D.min) / (major / 2))) < 1e-6;
+      g.strokeStyle = '#f2f2ee'; g.lineWidth = big ? r * 0.028 : mid ? r * 0.016 : r * 0.01;
+      const r1 = r * 0.96, r2 = r * (big ? 0.82 : mid ? 0.87 : 0.9);
       g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
-      if (big) { g.fillStyle = '#fff'; g.font = `800 ${Math.round(r * 0.15)}px sans-serif`; g.fillText(fmt ? fmt(v) : String(v), cx + Math.cos(a) * (r - 52), cy + Math.sin(a) * (r - 52)); }
+      if (big && fmt !== null) { g.fillStyle = '#f4f4f0'; g.font = `600 ${Math.round(r * fs)}px "Noto Sans KR", sans-serif`; g.fillText(fmt ? fmt(v) : String(v), cx + Math.cos(a) * r * numR, cy + Math.sin(a) * r * numR); }
     }
-    g.fillStyle = '#aeb8c1'; g.font = `700 ${Math.round(r * 0.1)}px sans-serif`; g.fillText(T(label), cx, cy - r * 0.36);
-    if (unit) { g.fillStyle = '#6f7a84'; g.font = `600 ${Math.round(r * 0.07)}px sans-serif`; g.fillText(unit, cx, cy - r * 0.24); }
-    const a = ang(clamp(val, min, max + (max - min) * 0.02));
-    g.save(); g.shadowColor = 'rgba(255,90,30,.7)'; g.shadowBlur = 10;
-    g.strokeStyle = '#ff5a1f'; g.lineWidth = 7; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx - Math.cos(a) * 20, cy - Math.sin(a) * 20); g.lineTo(cx + Math.cos(a) * (r - 20), cy + Math.sin(a) * (r - 20)); g.stroke(); g.restore();
-    g.fillStyle = '#1b1f24'; g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.fill(); g.fillStyle = '#9aa3ab'; g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2); g.fill();
-    g.lineCap = 'butt';
   }
-  function digital(g, cx, cy, txt, sub, col = '#ffffff') {
-    g.fillStyle = 'rgba(0,0,0,.55)'; rr(g, cx - 62, cy - 30, 124, 60, 10); g.fill();
-    g.strokeStyle = '#2c343c'; g.lineWidth = 2; g.stroke();
-    g.fillStyle = col; g.font = '800 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, cx, cy - 3);
-    if (sub) { g.fillStyle = '#7d8a96'; g.font = '700 13px sans-serif'; g.fillText(sub, cx, cy + 21); }
+  function txt(g, t, x, y, size, col = '#c9cdd0', w = 600) { g.fillStyle = col; g.font = `${w} ${size}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); }
+  function drawFace() {
+    const g = face.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
+    // 계기판 하우징 (검은 무광 플라스틱 + 위쪽 차양 그림자)
+    const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0d0e10'); hb.addColorStop(0.12, '#1d1f22'); hb.addColorStop(1, '#141517');
+    g.fillStyle = hb; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,.025)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+    // ── 속도계
+    let [cx, cy, r] = L.sp; ring(g, cx, cy, r);
+    ticks(g, cx, cy, r, SPD, 20, 5, null, 0.68, 0.15);
+    ticks(g, cx, cy, r, SPD, 20, 20, undefined, 0.68, 0.15);
+    txt(g, 'km/h', cx, cy - r * 0.38, r * 0.09, '#d8dbde');
+    // 연료 작은 게이지 (아래)
+    const SF = { ...SUB, min: 0, max: 1 };
+    ticks(g, cx, cy + r * 0.8, r * 0.34, SF, 0.5, 0.25, (v) => (v === 0 ? 'E' : v === 1 ? 'F' : ''), 0.66, 0.28, [0, 0.12]);
+    txt(g, ev ? '배터리' : '연료', cx, cy + r * 0.93, r * 0.065, '#9aa1a7');
+    // ── 회전계 / 전기버스 출력계
+    [cx, cy, r] = L.rp; ring(g, cx, cy, r);
+    if (ev) { ticks(g, cx, cy, r, RPM, 20, 5, (v) => String(Math.abs(v)), 0.68, 0.15); g.strokeStyle = '#2aa84f'; g.lineWidth = r * 0.05; g.beginPath(); g.arc(cx, cy, r * 0.9, angOf(RPM, -40), angOf(RPM, 0)); g.stroke(); txt(g, 'CHARGE   POWER %', cx, cy - r * 0.38, r * 0.07, '#d8dbde'); }
+    else { ticks(g, cx, cy, r, RPM, 5, 1, undefined, 0.68, 0.15, [24, 30]); txt(g, 'r/min x100', cx, cy - r * 0.38, r * 0.08, '#d8dbde'); }
+    const ST = { ...SUB, min: 0, max: 1 };
+    ticks(g, cx, cy + r * 0.8, r * 0.34, ST, 0.5, 0.25, (v) => (v === 0 ? 'C' : v === 1 ? 'H' : ''), 0.66, 0.28, [0.85, 1]);
+    txt(g, '수온', cx, cy + r * 0.93, r * 0.065, '#9aa1a7');
+    // ── 공기압 게이지 2개 (브레이크 공기 탱크 1·2)
+    for (const [k, lab] of [['a1', 'AIR 1'], ['a2', 'AIR 2']]) {
+      const [x, y, rr2] = L[k]; ring(g, x, y, rr2);
+      ticks(g, x, y, rr2, AIR, 5, 1, undefined, 0.62, 0.24, [0, 5.5]);
+      txt(g, lab, x, y + rr2 * 0.42, rr2 * 0.18, '#d8dbde'); txt(g, 'bar', x, y - rr2 * 0.36, rr2 * 0.15, '#8f969c');
+    }
+    // 가운데 LCD 테두리 (작은 흑백 TFT)
+    g.fillStyle = '#3a3f44'; rr(g, 386, 142, 252, 214, 12); g.fill();
+    g.fillStyle = '#050607'; rr(g, 392, 148, 240, 202, 8); g.fill();
   }
-  function rr(g, x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); }
-  function bar(g, x, y, w, h, k, col, warn) {
-    g.fillStyle = '#121820'; rr(g, x, y, w, h, h / 2); g.fill();
-    const n = 10;
-    for (let i = 0; i < n; i++) { const on = i < Math.round(k * n); g.fillStyle = on ? (warn && i < 2 ? '#ff3b30' : col) : '#1f2730'; rr(g, x + 3 + i * (w - 6) / n, y + 3, (w - 6) / n - 3, h - 6, 2); g.fill(); }
+  drawFace();
+  function needle(g, cx, cy, r, a, len = 0.86, wid = 0.045, col = '#ff5a1a') {
+    const c = Math.cos(a), s2 = Math.sin(a), px = -s2, py = c, L1 = r * len, L0 = r * 0.18, w = r * wid;
+    // 그림자
+    g.fillStyle = 'rgba(0,0,0,.55)';
+    g.beginPath(); g.moveTo(cx - c * L0 + px * w + 4, cy - s2 * L0 + py * w + 5); g.lineTo(cx + c * L1 + 4, cy + s2 * L1 + 5); g.lineTo(cx - c * L0 - px * w + 4, cy - s2 * L0 - py * w + 5); g.fill();
+    // 바늘 (끝이 뾰족한 모양)
+    g.fillStyle = col;
+    g.beginPath(); g.moveTo(cx - c * L0 + px * w, cy - s2 * L0 + py * w); g.lineTo(cx + c * L1 + px * w * 0.18, cy + s2 * L1 + py * w * 0.18); g.lineTo(cx + c * L1 - px * w * 0.18, cy + s2 * L1 - py * w * 0.18); g.lineTo(cx - c * L0 - px * w, cy - s2 * L0 - py * w); g.fill();
+    // 가운데 캡 (검정 + 크롬 점)
+    const cg = g.createRadialGradient(cx - r * 0.03, cy - r * 0.03, 1, cx, cy, r * 0.1);
+    cg.addColorStop(0, '#5a6066'); cg.addColorStop(1, '#0c0d0e');
+    g.fillStyle = cg; g.beginPath(); g.arc(cx, cy, r * 0.1, 0, Math.PI * 2); g.fill();
   }
-  function lamp(g, x, y, on, col, txt) {
-    g.fillStyle = on ? col : '#13171b'; rr(g, x - 27, y - 15, 54, 30, 7); g.fill();
-    if (on) { g.save(); g.shadowColor = col; g.shadowBlur = 12; rr(g, x - 27, y - 15, 54, 30, 7); g.fill(); g.restore(); }
-    g.fillStyle = on ? '#0a0a0a' : '#38404a'; g.font = '800 14px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(T(txt), x, y + 1);
-  }
-  function busIcon(g, x, y, dF, dR) { // 위에서 본 버스 + 문 상태
-    g.fillStyle = '#2f3a45'; rr(g, x, y, 150, 40, 8); g.fill();
-    g.fillStyle = dF ? '#ffb000' : '#3d6b4a'; g.fillRect(x + 118, y + 34, 22, 8);
-    g.fillStyle = dR ? '#ffb000' : '#3d6b4a'; g.fillRect(x + 60, y + 34, 26, 8);
-    g.fillStyle = '#cfd8e0'; g.font = '700 12px sans-serif'; g.textAlign = 'center'; g.fillText(T('앞문'), x + 129, y + 56); g.fillText(T('뒷문'), x + 73, y + 56);
+  // 경고등: 꺼지면 거의 안 보이는 어두운 인쇄 그림, 켜지면 그 색으로 불이 들어와요
+  function lamp(g, x, y, on, col, sym) {
+    g.fillStyle = '#0a0b0c'; rr(g, x - 22, y - 14, 44, 28, 5); g.fill();
+    g.save(); if (on) { g.shadowColor = col; g.shadowBlur = 10; }
+    g.fillStyle = on ? col : '#24272b'; g.font = `800 ${sym.length > 2 ? 12 : 17}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(T(sym), x, y + 1); g.restore();
   }
   return {
     mat, tex,
@@ -353,98 +403,71 @@ export function makeBusCluster(ev) {
       const charge = (s.rpm > 300 || ev) ? 1 : 0.2;
       st.air1 = clamp(st.air1 + (0.25 - use) * dt * charge, 5.5, 10); st.air2 = clamp(st.air2 + (0.23 - use * 0.9) * dt * charge, 5.5, 10);
       st.temp = Math.min(86 + Math.sin(now / 9000) * 2, st.temp + dt * 0.8);
-      // 바늘은 부드럽게 따라가요
-      st.spdN += (kmh - st.spdN) * Math.min(1, dt * 8);
+      // 바늘은 실제 계기처럼 약간 늦게 따라가요
+      const k = (sp) => Math.min(1, dt * sp);
+      st.spdN += (kmh - st.spdN) * k(6);
       const rv = ev ? (s.power || 0) * 100 - (s.brake || 0) * 40 : (s.rpm || 0) / 100;
-      st.rpmN += (rv - st.rpmN) * Math.min(1, dt * 6);
-      // 정보 화면은 8초마다 바뀌어요 (문이 열리면 문 화면)
-      st.pageT += dt; if (st.pageT > 8) { st.pageT = 0; st.page = (st.page + 1) % (s.gap ? 5 : 4); }
-      const page = s.doorF || s.doorR ? 2 : st.page;
+      st.rpmN += (rv - st.rpmN) * k(5);
+      st.a1N += (st.air1 - st.a1N) * k(3); st.a2N += (st.air2 - st.a2N) * k(3);
+      st.fN += ((s.fuel || 0) - st.fN) * k(1); st.tN += (st.temp - st.tN) * k(1);
+      st.pageT += dt; if (st.pageT > 8) { st.pageT = 0; st.page = (st.page + 1) % (s.gap ? 4 : 3); }
+      const page = s.doorF || s.doorR ? 1 : st.page;
       const g = tex.userData.ctx;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(face, 0, 0);
       g.setTransform(SC, 0, 0, SC, 0, 0);
-      const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#15181c'); bg.addColorStop(1, '#040506');
-      g.fillStyle = bg; g.fillRect(0, 0, W, H);
-      // ── 왼쪽: 속도계
-      dial(g, 188, 212, 168, st.spdN, 0, 120, 20, 5, s.limit ? [[s.limit, Math.min(120, s.limit + 0.6), '#ff3b30']] : [], '속도', '');
-      digital(g, 188, 300, String(Math.round(kmh)), s.cruise ? `⟳ ${s.cruise}` : 'km/h', s.limit && kmh > s.limit + 3 ? '#ff8f7a' : '#ffffff');
-      // ── 오른쪽: 회전계 / 전기버스 출력 · 회생
-      if (ev) {
-        dial(g, 836, 212, 168, st.rpmN, -40, 100, 20, 5, [[-40, 0, '#2ee06a'], [80, 100, '#ffb000']], '출력', '', (v) => (v < 0 ? String(-v) : String(v)));
-        digital(g, 836, 300, `${Math.round(Math.max(-40, st.rpmN))}`, st.rpmN < -1 ? '% 회생' : '% 출력', st.rpmN < 0 ? '#2ee06a' : '#ffffff');
-      } else {
-        dial(g, 836, 212, 168, st.rpmN, 0, 30, 5, 1, [[22, 24, '#ffb000'], [24, 30, '#ff3b30']], '엔진 회전', 'x100 r/min');
-        digital(g, 836, 300, String(Math.round(Math.max(0, s.rpm || 0) / 10) * 10), 'rpm');
-      }
-      // ── 가운데 컬러 LCD
-      const X0 = 372, Y0 = 52, LW = 280, LH = 296;
-      g.fillStyle = '#05080c'; rr(g, X0 - 6, Y0 - 6, LW + 12, LH + 12, 16); g.fill();
-      const lg = g.createLinearGradient(0, Y0, 0, Y0 + LH); lg.addColorStop(0, '#0d1a26'); lg.addColorStop(1, '#060c13');
-      g.fillStyle = lg; rr(g, X0, Y0, LW, LH, 12); g.fill();
-      g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-      // 기어 줄: R N D + 지금 단수 크게
-      const gear = String(s.gear || 'N');
-      const gl = gear[0];
-      ['R', 'N', 'D'].forEach((k, i) => { const on = gl === k; g.fillStyle = on ? (k === 'R' ? '#ff6b5a' : '#7fe0ff') : '#2e3c48'; g.font = '800 22px sans-serif'; g.fillText(k, X0 + 32 + i * 32, Y0 + 34); });
-      // 지금 단수 (D1 ~ D6) 를 계기판 가운데 크게
-      g.fillStyle = gl === 'R' ? '#ff6b5a' : '#7fe0ff'; g.font = '900 70px sans-serif'; g.textAlign = 'center';
-      g.save(); g.shadowColor = gl === 'R' ? 'rgba(255,90,70,.6)' : 'rgba(120,220,255,.55)'; g.shadowBlur = 14; g.fillText(gear, X0 + LW / 2 + 30, Y0 + 76); g.restore();
-      g.fillStyle = '#5f7686'; g.font = '700 13px sans-serif'; g.textAlign = 'left';
-      g.fillText(s.retarder ? T('리타더 작동') : ev ? 'EV' : 'AUTO', X0 + 18, Y0 + 62);
-      g.textAlign = 'center';
-      g.strokeStyle = '#1d2c38'; g.lineWidth = 2; g.beginPath(); g.moveTo(X0 + 14, Y0 + 88); g.lineTo(X0 + LW - 14, Y0 + 88); g.stroke();
-      // 정보 화면
-      const lx = X0 + 20, rx = X0 + LW - 20;
-      const row = (y, a, b, col = '#dfeaf2') => { g.textAlign = 'left'; g.fillStyle = '#7f95a5'; g.font = '700 16px sans-serif'; g.fillText(T(a), lx, y); g.textAlign = 'right'; g.fillStyle = col; g.font = '800 20px sans-serif'; g.fillText(b, rx, y); };
-      const title = (t) => { g.textAlign = 'left'; g.fillStyle = '#36d1c4'; g.font = '800 15px sans-serif'; g.fillText(T(t), lx, Y0 + 112); };
+      // ── 바늘
+      let [cx, cy, r] = L.sp;
+      needle(g, cx, cy + r * 0.8, r * 0.34, SUB.a0 + SUB.sw * clamp(st.fN / 100, 0, 1), 0.85, 0.07);
+      needle(g, cx, cy, r, angOf(SPD, st.spdN));
+      [cx, cy, r] = L.rp;
+      needle(g, cx, cy + r * 0.8, r * 0.34, SUB.a0 + SUB.sw * clamp((st.tN - 40) / 80, 0, 1), 0.85, 0.07);
+      needle(g, cx, cy, r, angOf(RPM, st.rpmN));
+      needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a');
+      needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a');
+      // ── 가운데 LCD (흑백 TFT: 흰 글씨)
+      const X0 = 392, Y0 = 148, LW = 240;
+      const gear = String(s.gear || 'N'), gl = gear[0];
+      g.textBaseline = 'alphabetic';
+      ['R', 'N', 'D'].forEach((kk, i) => { g.fillStyle = gl === kk ? '#ffffff' : '#3b4146'; g.font = '800 18px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(kk, X0 + 22 + i * 24, Y0 + 26); });
+      g.fillStyle = gl === 'R' ? '#ffb4a8' : '#ffffff'; g.font = '900 58px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(gear, X0 + LW / 2 + 6, Y0 + 72);
+      g.textAlign = 'right'; g.fillStyle = s.limit && kmh > s.limit + 3 ? '#ffb4a8' : '#e8eaec'; g.font = '800 22px "Noto Sans KR", sans-serif'; g.fillText(String(Math.round(kmh)), X0 + LW - 14, Y0 + 26);
+      g.fillStyle = '#8b9298'; g.font = '700 10px sans-serif'; g.fillText('km/h', X0 + LW - 14, Y0 + 38);
+      g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.fillText(s.retarder ? T('리타더') : ev ? 'EV' : 'AUTO', X0 + 14, Y0 + 60);
+      g.strokeStyle = '#2a2f33'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X0 + 10, Y0 + 86); g.lineTo(X0 + LW - 10, Y0 + 86); g.stroke();
+      const lx = X0 + 14, rx = X0 + LW - 14;
+      const row = (y, a, b, col = '#eef0f2') => { g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 13px "Noto Sans KR", sans-serif'; g.fillText(T(a), lx, y); g.textAlign = 'right'; g.fillStyle = col; g.font = '800 15px "Noto Sans KR", sans-serif'; g.fillText(b, rx, y); };
       const mins = Math.floor((now - st.t0) / 60000);
       if (page === 0) {
-        title('주행 정보');
-        row(Y0 + 146, '누적', `${st.odo.toFixed(1)} km`);
-        row(Y0 + 176, '구간', `${st.trip.toFixed(1)} km`);
-        row(Y0 + 206, ev ? '평균 전비' : '평균 연비', st.trip > 0.05 ? (ev ? `${(st.trip / Math.max(0.1, st.used)).toFixed(2)} km/kWh` : `${(st.used / Math.max(0.05, st.trip) * 100).toFixed(1)} L/100km`) : '--');
-        row(Y0 + 236, '운행 시간', `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`);
+        row(Y0 + 108, 'ODO', `${st.odo.toFixed(1)} km`); row(Y0 + 130, 'TRIP', `${st.trip.toFixed(1)} km`);
+        row(Y0 + 152, ev ? '평균 전비' : '평균 연비', st.trip > 0.05 ? (ev ? `${(st.trip / Math.max(0.1, st.used)).toFixed(2)} km/kWh` : `${(st.used / Math.max(0.05, st.trip) * 100).toFixed(1)} L/100`) : '--');
+        row(Y0 + 174, '운행', `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`);
       } else if (page === 1) {
-        title('브레이크 공기압');
-        const pb = (y, lbl, v) => { g.textAlign = 'left'; g.fillStyle = '#7f95a5'; g.font = '700 16px sans-serif'; g.fillText(lbl, lx, y); bar(g, lx + 34, y - 15, 150, 18, (v - 5) / 5, '#4aa3ff', true); g.textAlign = 'right'; g.fillStyle = v < 6.5 ? '#ff6b5a' : '#dfeaf2'; g.font = '800 18px sans-serif'; g.fillText(v.toFixed(1), rx, y); };
-        pb(Y0 + 150, '1', st.air1); pb(Y0 + 186, '2', st.air2);
-        row(Y0 + 226, '주차 브레이크', s.park ? 'ON' : 'OFF', s.park ? '#ff6b5a' : '#2ee06a');
-        row(Y0 + 254, '단위', 'bar');
-      } else if (page === 2) {
-        title('문 · 정류장');
-        busIcon(g, X0 + LW / 2 - 75, Y0 + 124, s.doorF, s.doorR);
-        g.textAlign = 'center'; g.fillStyle = '#ffd43b'; g.font = '800 18px sans-serif';
-        const stop = s.stop ? T(s.stop) : T('정류장 정보 없음');
-        g.fillText(stop.length > 14 ? stop.slice(0, 13) + '…' : stop, X0 + LW / 2, Y0 + 218);
-        g.fillStyle = s.bell ? '#ff6b5a' : '#5f7686'; g.font = '800 16px sans-serif'; g.fillText(s.bell ? T('🔔 하차 벨') : T('다음 정류장'), X0 + LW / 2, Y0 + 244);
-      } else if (page === 4 && s.gap) {
-        title('배차 간격 (BIS)');
-        const G2 = s.gap, cl = { ok: '#2ee06a', close: '#ff6b5a', far: '#ffb21a' };
-        row(Y0 + 146, '앞차', `${Math.round(G2.front.min)}분 · ${G2.front.stops}정류장`, cl[G2.front.st]);
-        row(Y0 + 176, '뒷차', `${Math.round(G2.rear.min)}분 · ${G2.rear.stops}정류장`, cl[G2.rear.st]);
-        row(Y0 + 206, '앞 차량', G2.near === null ? '--' : `${Math.round(G2.near)} m`, G2.near !== null && G2.near < 8 ? '#ff6b5a' : '#dfeaf2');
-        row(Y0 + 236, '뒤 차량', G2.back === null ? '--' : `${Math.round(G2.back)} m`);
+        g.textAlign = 'center'; g.fillStyle = '#eef0f2'; g.font = '800 14px "Noto Sans KR", sans-serif'; g.fillText(T('문 열림'), X0 + LW / 2, Y0 + 106);
+        g.fillStyle = '#2b3036'; rr(g, X0 + 45, Y0 + 116, 150, 30, 6); g.fill();
+        g.fillStyle = s.doorF ? '#ffffff' : '#4a5056'; g.fillRect(X0 + 165, Y0 + 141, 22, 7); g.fillStyle = s.doorR ? '#ffffff' : '#4a5056'; g.fillRect(X0 + 100, Y0 + 141, 26, 7);
+        const stop = s.stop ? T(s.stop) : '';
+        g.fillStyle = '#e8eaec'; g.font = '800 14px "Noto Sans KR", sans-serif'; g.fillText(stop.length > 13 ? stop.slice(0, 12) + '…' : stop, X0 + LW / 2, Y0 + 172);
+        if (s.bell) { g.fillStyle = '#ffffff'; g.fillText('🔔 ' + T('정차'), X0 + LW / 2, Y0 + 192); }
+      } else if (page === 3 && s.gap) {
+        const G2 = s.gap;
+        row(Y0 + 108, '앞차', `${Math.round(G2.front.min)}분 · ${G2.front.stops}정류장`); row(Y0 + 130, '뒷차', `${Math.round(G2.rear.min)}분 · ${G2.rear.stops}정류장`);
+        row(Y0 + 152, '앞 차량', G2.near === null ? '--' : `${Math.round(G2.near)} m`); row(Y0 + 174, '뒤 차량', G2.back === null ? '--' : `${Math.round(G2.back)} m`);
       } else {
-        title('시각 · 환경');
-        const h = s.hour ?? new Date().getHours() + new Date().getMinutes() / 60;
-        const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60);
-        row(Y0 + 146, '시각', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
-        row(Y0 + 176, '바깥 온도', `${Math.round(s.outTemp ?? 18)}°C`);
-        row(Y0 + 206, '제한 속도', s.limit ? `${s.limit} km/h` : '--', s.limit && kmh > s.limit + 3 ? '#ff6b5a' : '#dfeaf2');
-        row(Y0 + 236, '냉각수', `${Math.round(ev ? 30 + st.temp * 0.2 : st.temp)}°C`);
+        const h = s.hour ?? new Date().getHours() + new Date().getMinutes() / 60, hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60);
+        row(Y0 + 108, '시각', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`); row(Y0 + 130, '외기', `${Math.round(s.outTemp ?? 18)}°C`);
+        row(Y0 + 152, '공기압', `${st.air1.toFixed(1)} / ${st.air2.toFixed(1)}`); row(Y0 + 174, '제한', s.limit ? `${s.limit} km/h` : '--');
       }
-      // 페이지 점
-      const NP = s.gap ? 5 : 4; for (let i = 0; i < NP; i++) { g.fillStyle = i === page ? '#36d1c4' : '#24323d'; g.beginPath(); g.arc(X0 + LW / 2 - (NP - 1) * 9 + i * 18, Y0 + 262, 4, 0, Math.PI * 2); g.fill(); }
-      // 아래: 연료(배터리) · 냉각수 막대
-      g.textAlign = 'left'; g.fillStyle = '#7f95a5'; g.font = '700 14px sans-serif';
-      g.fillText(ev ? '🔋' : '⛽', X0 + 16, Y0 + LH - 12); bar(g, X0 + 40, Y0 + LH - 28, 104, 20, (s.fuel || 0) / 100, '#2ee06a', s.fuel < 15);
-      g.fillText('🌡', X0 + 150, Y0 + LH - 12); bar(g, X0 + 172, Y0 + LH - 28, 92, 20, clamp((st.temp - 40) / 80, 0, 1), '#4aa3ff');
-      // 경고등 (위 · 아래 줄)
-      lamp(g, 344, 22, s.blinkL, '#2ee06a', '◀'); lamp(g, 680, 22, s.blinkR, '#2ee06a', '▶');
-      lamp(g, 404, 22, s.lights, '#4aa3ff', '전조'); lamp(g, 464, 22, s.park, '#ff3b30', 'P'); lamp(g, 524, 22, st.air1 < 6.5 || st.air2 < 6.5, '#ff3b30', '공기');
-      lamp(g, 584, 22, s.doorF || s.doorR, '#ffb000', '문'); lamp(g, 624 + 20, 22, s.bell, '#ff3b30', '정차');
-      lamp(g, 360, 380, s.fuel < 15, '#ffb000', '연료'); lamp(g, 420, 380, false, '#ffb000', 'ABS'); lamp(g, 480, 380, s.kmh > 2 && !s.belt, '#ff3b30', '벨트');
-      lamp(g, 544, 380, !!s.kneel, '#ffb000', '무릎'); lamp(g, 604, 380, !!s.cruise, '#2ee06a', '정속'); lamp(g, 664, 380, ev && (s.power || 0) < 0, '#2ee06a', '회생');
-      if (!s.noTex) tex.needsUpdate = true; // 화면 위 선명한 계기판이 보일 때는 3D 텍스처 갱신 생략 (가볍게)
+      // ── 경고등 (두 게이지 사이 위 · 아래 줄)
+      lamp(g, 398, 18, s.blinkL, '#33d65c', '◀'); lamp(g, 626, 18, s.blinkR, '#33d65c', '▶');
+      lamp(g, 512, 18, s.lights, '#3d8bff', '≣D');
+      lamp(g, 360, 380, s.park, '#ff3b30', '(P)'); lamp(g, 410, 380, st.air1 < 6.5 || st.air2 < 6.5, '#ff3b30', 'AIR');
+      lamp(g, 460, 380, s.doorF || s.doorR, '#ffb000', '문'); lamp(g, 510, 380, s.bell, '#ff3b30', '정차');
+      lamp(g, 560, 380, s.fuel < 15, '#ffb000', '연료'); lamp(g, 610, 380, !!s.kneel, '#ffb000', '닐링'); lamp(g, 660, 380, !!s.cruise, '#33d65c', '정속');
+      lamp(g, 40, 380, s.kmh > 2 && !s.belt, '#ff3b30', '벨트'); lamp(g, 984, 380, (s.brake || 0) > 0.15 && kmh > 8, '#33d65c', 'RET');
+      // 유리 반사 (살짝)
+      const gl2 = g.createLinearGradient(0, 0, W * 0.6, H); gl2.addColorStop(0, 'rgba(255,255,255,.07)'); gl2.addColorStop(0.5, 'rgba(255,255,255,0)'); gl2.addColorStop(1, 'rgba(255,255,255,.02)');
+      g.fillStyle = gl2; g.fillRect(0, 0, W, H);
+      if (!s.noTex) tex.needsUpdate = true;
     },
   };
 }
@@ -527,6 +550,47 @@ const PROFILES = {
   gwagon: { wb: 0.59, hood: 0.58, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.82, 0.6], [0.99, 0.58], [1, 0.3], [1, 0]], cab: [[0.06, 0.6], [0.07, 0.98], [0.74, 0.98], [0.78, 0.6]] },
 };
 
+
+// ===== 차종별 실내 (사진 참고: 색 · 운전대 · 화면 배치 · 무드등) =====
+// bay: 5시리즈급 — 짙은 대시 · 휘어진 하나의 큰 화면 · 굵은 납작 운전대 · 파란 무드등 · 갈색 가죽
+// zenW: 제네시스 대형(GV80·G90급) — 흰 퀼팅 가죽 · 계기판~가운데 이어진 긴 화면 · 2스포크 · 보라 무드등
+// zen70: G70급 — 검은 대시 · 아날로그 두 눈 계기판 · 위로 솟은 화면 · 4스포크 · 밝은 회색 퀼팅
+// grn7: 그랜저(GN7) 캘리그래피 — 흰 운전대(가로 한 줄 스포크) · 긴 화면 · 구릿빛 띠 · 주황 무드등
+// pleosR: 더 뉴 그랜저 — 붉은 갈색 가죽 · 운전대 앞 얇은 띠 화면 · 가운데 큰 태블릿 화면 · 주황 무드등
+// pleosB: 아이오닉 3급 — 베이지 실내 · 띠 화면 + 큰 태블릿 화면 · 문짝 둥근 스피커 · 흰 무드등
+const CABIN = {
+  bay: { dash: 0x222326, top: 0x18191b, seat: 0x5a3d2f, door: 0x2b2c2f, band: 0x6f7377, amb: 0x2f86ff, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'bay', layout: 'curved' },
+  zenW: { dash: 0xe7e3db, top: 0x343f4b, seat: 0xece8df, door: 0xe9e5dd, band: 0x2b333c, amb: 0x9b6dff, rim: 0xe9e6df, pad: 0xe9e6df, wheel: 'zen2', layout: 'pano', quilt: true },
+  zen70: { dash: 0x1d1e21, top: 0x141517, seat: 0xd6d3cc, door: 0x232427, band: 0x8f949a, amb: null, rim: 0x18181a, pad: 0x18181a, wheel: 'zen4', layout: 'float', quilt: true, analog: true },
+  grn7: { dash: 0xc9c6bf, top: 0x1c1d20, seat: 0xd8d6d1, door: 0xe8d9c0, band: 0xa67b4b, amb: 0xffa04a, rim: 0xf0efeb, pad: 0xf0efeb, wheel: 'ring1', layout: 'pano' },
+  pleosR: { dash: 0x7a3428, top: 0x6b2b21, seat: 0x7f362b, door: 0x7a3428, band: 0x9a6c4a, amb: 0xff8a3a, rim: 0x6e2c22, pad: 0x6e2c22, wheel: 'pleos', layout: 'slim' },
+  pleosB: { dash: 0xcbb894, top: 0xbba784, seat: 0xd8c7a6, door: 0xd3c19f, band: 0xa8987a, amb: 0xfff3dc, rim: 0xcdb995, pad: 0xcdb995, wheel: 'pleos', layout: 'slim', speakers: true },
+};
+export function cabinOf(id) {
+  if (!id) return null;
+  if (id === 'hb_grandia') return 'pleosR';
+  if (id === 'hb_grandia_c') return 'grn7';
+  if (id === 'hb_ionix3') return 'pleosB';
+  if (id === 'zn_70' || id === 'zn_gt') return 'zen70';
+  if (id.startsWith('zn_')) return 'zenW';
+  if (id.startsWith('bm_')) return 'bay';
+  return null;
+}
+const _cabMat = new Map();
+function cabMat(color, opts = {}) {
+  const k = color + '|' + (opts.quilt ? 'q' : '') + (opts.basic ? 'b' : '');
+  if (_cabMat.has(k)) return _cabMat.get(k);
+  let m;
+  if (opts.basic) m = new THREE.MeshBasicMaterial({ color });
+  else if (opts.quilt) {
+    // 다이아몬드 퀼팅 무늬 가죽
+    const c = new THREE.Color(color), hex = '#' + c.getHexString(), dk = '#' + c.clone().multiplyScalar(0.8).getHexString();
+    const t = canvasTex(64, 64, (g, w, h) => { g.fillStyle = hex; g.fillRect(0, 0, w, h); g.strokeStyle = dk; g.lineWidth = 2; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w / 2, 0); g.lineTo(w, h / 2); g.lineTo(w / 2, h); g.closePath(); g.stroke(); });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5);
+    m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 });
+  } else m = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+  _cabMat.set(k, m); return m;
+}
 export function buildCar(spec, opts = {}) {
   const L = spec.len, W = spec.wid, H = spec.hei, lod = !!opts.lod;
   const P = PROFILES[spec.body] || PROFILES.sedan;
@@ -694,49 +758,104 @@ export function buildCar(spec, opts = {}) {
   // 차체 윗면(베벨 포함)이 허리선보다 살짝 높아서, 실내 부품 높이를 그 위로 맞춤
   const topY = belt + 0.06;
   const cY = Math.max(hoodY, topY - 0.12);
+  const CB = !lod && CABIN[cabinOf(spec.id)];
   if (!lod) {
-    M.add(GEO.box, MAT.interior, mx(0, cY + 0.02, dashZ, 0, 0, 0, W * 0.82, 0.18, 0.42));
+    const mDash = CB ? cabMat(CB.dash) : MAT.interior, mTop = CB ? cabMat(CB.top) : MAT.black, mSeat = CB ? cabMat(CB.seat, { quilt: CB.quilt }) : MAT.seat;
+    M.add(GEO.box, CB ? mTop : mDash, mx(0, cY + 0.02, dashZ, 0, 0, 0, W * 0.82, 0.18, 0.42));
+    if (CB) M.add(GEO.box, mDash, mx(0, cY - 0.16, dashZ - 0.08, 0, 0, 0, W * 0.82, 0.2, 0.3)); // 무릎 쪽 아래 대시 (밝은 색 실내는 여기가 흰색 · 베이지)
     // 실내 덮개: 차체 윗면(허리선)이 실내에서 하얗게 보이지 않게 어두운 내장재로 덮음 (문 안쪽 · 대시보드 윗면)
-    M.add(GEO.box, MAT.interior, mx(0, topY + 0.004, (cab[0][0] - 0.05 + dashZ) / 2, 0, 0, 0, W - 0.1, 0.012, dashZ - cab[0][0] + 0.05));
-    // 대시보드 윗판 (어두운 색, 앞유리 아래를 가려 실제 차처럼) + 계기판 차양 + 가운데 화면 받침
-    M.add(GEO.box, MAT.black, mx(0, cY + 0.12, dashZ + 0.06, -0.08, 0, 0, W * 0.9, 0.07, 0.5));
-    M.add(GEO.box, MAT.black, mx(W * 0.22, cY + 0.31, dashZ - 0.1, -0.25, 0, 0, 0.46, 0.035, 0.2));
-    M.add(GEO.box, MAT.black, mx(W * 0.22, cY + 0.22, dashZ - 0.02, 0, 0, 0, 0.46, 0.18, 0.05));
-    for (const s of [1, -1]) {
-      M.add(GEO.box, MAT.seat, mx(s * W * 0.22, yb + 0.33, seatZ, 0, 0, 0, 0.5, 0.12, 0.5));
-      M.add(GEO.box, MAT.seat, mx(s * W * 0.22, yb + 0.7, seatZ - 0.27, -0.15, 0, 0, 0.5, 0.65, 0.12));
+    M.add(GEO.box, CB ? cabMat(CB.door) : MAT.interior, mx(0, topY + 0.004, (cab[0][0] - 0.05 + dashZ) / 2, 0, 0, 0, W - 0.1, 0.012, dashZ - cab[0][0] + 0.05));
+    // 대시보드 윗판 (앞유리 아래를 가려 실제 차처럼)
+    M.add(GEO.box, mTop, mx(0, cY + 0.12, dashZ + 0.06, -0.08, 0, 0, W * 0.9, 0.07, 0.5));
+    const lay = CB ? CB.layout : 'std';
+    if (lay === 'std' || lay === 'float') {
+      // 계기판 차양 + 받침 (두 눈 계기판 차들)
+      M.add(GEO.box, mTop, mx(W * 0.22, cY + 0.31, dashZ - 0.1, -0.25, 0, 0, 0.46, 0.035, 0.2));
+      M.add(GEO.box, mTop, mx(W * 0.22, cY + 0.22, dashZ - 0.02, 0, 0, 0, 0.46, 0.18, 0.05));
     }
-    if (L > 4) M.add(GEO.box, MAT.seat, mx(0, yb + 0.36, seatZ - 0.95, 0, 0, 0, W * 0.74, 0.14, 0.5));
-    M.add(GEO.box, MAT.interior, mx(0, yb + 0.25, seatZ + 0.1, 0, 0, 0, 0.22, 0.25, 0.9)); // 센터콘솔
+    if (CB) {
+      // 대시 앞면 띠 (나무 · 금속 · 카본 느낌) + 문짝 안쪽 판 + 무드등
+      M.add(GEO.box, cabMat(CB.band), mx(0, cY + 0.035, dashZ - 0.215, 0, 0, 0, W * 0.8, 0.045, 0.012));
+      for (const sx of [1, -1]) {
+        M.add(GEO.box, cabMat(CB.door), mx(sx * (W / 2 - 0.08), (yb + topY) / 2 + 0.05, (seatZ + dashZ) / 2 - 0.1, 0, 0, 0, 0.04, topY - yb - 0.1, dashZ - seatZ + 0.9));
+        M.add(GEO.box, cabMat(CB.band), mx(sx * (W / 2 - 0.105), topY - 0.12, (seatZ + dashZ) / 2 - 0.1, 0, 0, 0, 0.012, 0.02, dashZ - seatZ + 0.7));
+        if (CB.speakers) M.add(GEO.cyl8, cabMat(0x8f8370), mx(sx * (W / 2 - 0.105), yb + 0.42, dashZ - 0.45, 0, 0, Math.PI / 2, 0.11, 0.012, 0.11));
+      }
+      if (CB.amb) {
+        const am = cabMat(CB.amb, { basic: true });
+        M.add(GEO.box, am, mx(0, cY + 0.065, dashZ - 0.222, 0, 0, 0, W * 0.78, 0.008, 0.006));
+        for (const sx of [1, -1]) M.add(GEO.box, am, mx(sx * (W / 2 - 0.108), topY - 0.15, (seatZ + dashZ) / 2 - 0.1, 0, 0, 0, 0.006, 0.008, dashZ - seatZ + 0.6));
+      }
+      // 화면 받침 유리판 (휘어진 화면 · 긴 화면)
+      if (lay === 'curved') M.add(GEO.box, MAT.black, mx(W * 0.1, cY + 0.215, dashZ + 0.02, -0.22, 0, 0, 0.98, 0.2, 0.025));
+      if (lay === 'pano') M.add(GEO.box, MAT.black, mx(W * 0.09, cY + 0.215, dashZ - 0.02, -0.22, 0, 0, 1.02, 0.19, 0.02));
+      if (lay === 'float') M.add(GEO.box, MAT.black, mx(0, cY + 0.3, dashZ - 0.015, -0.18, 0, 0, 0.32, 0.18, 0.025));
+      if (lay === 'slim') { M.add(GEO.box, MAT.black, mx(W * 0.22, cY + 0.175, dashZ + 0.03, 0.3, 0, 0, 0.4, 0.075, 0.02)); M.add(GEO.box, MAT.black, mx(0, cY + 0.21, dashZ - 0.035, -0.16, 0, 0, 0.46, 0.27, 0.02)); }
+    }
+    for (const s of [1, -1]) {
+      M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.33, seatZ, 0, 0, 0, 0.5, 0.12, 0.5));
+      M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.7, seatZ - 0.27, -0.15, 0, 0, 0.5, 0.65, 0.12));
+      if (CB) M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 1.08, seatZ - 0.31, -0.15, 0, 0, 0.28, 0.16, 0.1)); // 머리받침
+    }
+    if (L > 4) M.add(GEO.box, mSeat, mx(0, yb + 0.36, seatZ - 0.95, 0, 0, 0, W * 0.74, 0.14, 0.5));
+    M.add(GEO.box, CB ? cabMat(CB.dash) : MAT.interior, mx(0, yb + 0.25, seatZ + 0.1, 0, 0, 0, 0.22, 0.25, 0.9)); // 센터콘솔
+    if (CB && (CB.wheel === 'zen2' || CB.wheel === 'zen4')) M.add(GEO.sphere || GEO.cyl8, MAT.chrome || MAT.black, mx(0, yb + 0.4, seatZ + 0.35, 0, 0, 0, 0.05, 0.05, 0.05)); // 크리스탈 변속 다이얼
   }
   M.build(body, { cast: true });
 
   // 운전대 (애니메이션)
   if (!lod) {
-    const sw = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.025, 10, 32), MAT.black);
+    const wt = CB ? CB.wheel : 'std', mRim = CB ? cabMat(CB.rim) : MAT.black, mPad = CB ? cabMat(CB.pad) : MAT.black, mCh = MAT.chrome || MAT.black;
+    const sw = new THREE.Mesh(new THREE.TorusGeometry(0.19, wt === 'bay' ? 0.031 : 0.025, 10, 32), mRim);
+    if (wt === 'pleos') sw.scale.set(1.05, 0.9, 1); // 아래위가 살짝 납작한 운전대
     const swg = new THREE.Group();
     swg.position.set(W * 0.22, cY + 0.07, wheelZ);
     swg.rotation.x = -0.45;
     swg.add(sw);
-    // 에어백 패드 + 스포크 3개 (운전대와 같이 돌아요)
-    const pad = new THREE.Mesh(GEO.box, MAT.black); pad.scale.set(0.13, 0.1, 0.05); pad.position.y = -0.01; sw.add(pad);
-    const emb = new THREE.Mesh(GEO.cyl8, MAT.chrome || MAT.black); emb.scale.set(0.02, 0.006, 0.02); emb.rotation.x = Math.PI / 2; emb.position.set(0, -0.005, 0.03); sw.add(emb);
-    for (const [x, y, rz, w] of [[-0.11, -0.02, 0.12, 0.15], [0.11, -0.02, -0.12, 0.15], [0, -0.11, 0, 0.04]]) {
-      const sp = new THREE.Mesh(GEO.box, MAT.black); sp.scale.set(w, x === 0 ? 0.13 : 0.035, 0.03); sp.position.set(x, y, 0); sp.rotation.z = rz; sw.add(sp);
+    // 에어백 패드 + 스포크 (운전대와 같이 돌아요) — 차종마다 모양이 달라요
+    const part = (m, sx, sy, sz, x, y, z = 0, rz = 0) => { const o = new THREE.Mesh(GEO.box, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.z = rz; sw.add(o); return o; };
+    if (wt === 'std') {
+      part(MAT.black, 0.13, 0.1, 0.05, 0, -0.01);
+      for (const [x, y, rz, w] of [[-0.11, -0.02, 0.12, 0.15], [0.11, -0.02, -0.12, 0.15], [0, -0.11, 0, 0.04]]) part(MAT.black, w, x === 0 ? 0.13 : 0.035, 0.03, x, y, 0, rz);
+    } else if (wt === 'bay') { // 굵은 테 · 아래 V 스포크 · 납작한 아래쪽
+      part(mPad, 0.12, 0.09, 0.05, 0, 0); part(mRim, 0.14, 0.03, 0.03, -0.11, 0.0); part(mRim, 0.14, 0.03, 0.03, 0.11, 0.0);
+      part(mCh, 0.02, 0.12, 0.025, -0.04, -0.1, 0, -0.35); part(mCh, 0.02, 0.12, 0.025, 0.04, -0.1, 0, 0.35); part(mRim, 0.16, 0.05, 0.05, 0, -0.18);
+    } else if (wt === 'zen2' || wt === 'ring1') { // 가로 두 스포크 + 넓은 패드 (GN7 은 가로 한 줄)
+      part(mPad, wt === 'ring1' ? 0.16 : 0.15, wt === 'ring1' ? 0.12 : 0.11, 0.055, 0, -0.005);
+      part(wt === 'ring1' ? mCh : mPad, 0.36, wt === 'ring1' ? 0.022 : 0.04, 0.03, 0, -0.02);
+      if (wt === 'zen2') part(mCh, 0.06, 0.01, 0.01, 0, -0.12);
+    } else if (wt === 'zen4') { // 4스포크
+      part(mPad, 0.13, 0.1, 0.05, 0, -0.01);
+      for (const [x, y, rz] of [[-0.11, 0, 0], [0.11, 0, 0], [-0.05, -0.11, -0.5], [0.05, -0.11, 0.5]]) part(MAT.black, x && !y ? 0.15 : 0.03, x && !y ? 0.035 : 0.13, 0.03, x, y, 0, rz);
+    } else if (wt === 'pleos') { // 둥근 네모 패드 + 가로 막대 스포크 (점 4개 엠블럼 대신 무늬 없음)
+      part(mPad, 0.15, 0.12, 0.06, 0, 0); part(mRim, 0.37, 0.035, 0.035, 0, -0.035); part(mCh, 0.05, 0.008, 0.012, 0, -0.08, 0.03);
     }
+    if (wt === 'std') { const emb = new THREE.Mesh(GEO.cyl8, mCh); emb.scale.set(0.02, 0.006, 0.02); emb.rotation.x = Math.PI / 2; emb.position.set(0, -0.005, 0.03); sw.add(emb); }
     body.add(swg);
     obj.steeringWheel = sw;
     // 계기판
-    const dash = makeDash(false);
+    const lay = CB ? CB.layout : 'std';
+    const dash = makeDash(false, !!(CB && CB.analog), lay === 'slim');
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
-    dm.scale.set(0.42, 0.21, 1);
-    dm.position.set(W * 0.22, cY + 0.215, dashZ - 0.05);
-    dm.rotation.y = Math.PI; dm.rotation.x = 0.22;
+    const cs = new THREE.Mesh(GEO.plane, centerScreenMat());
+    dm.scale.set(0.42, 0.21, 1); dm.position.set(W * 0.22, cY + 0.215, dashZ - 0.05); dm.rotation.y = Math.PI; dm.rotation.x = 0.22;
+    cs.scale.set(0.3, 0.17, 1); cs.position.set(0, cY + 0.2, dashZ - 0.06); cs.rotation.y = Math.PI; cs.rotation.x = 0.18;
+    if (lay === 'curved') { // 계기판과 가운데 화면이 하나로 이어져 운전석 쪽으로 휘어 있음
+      dm.scale.set(0.4, 0.18, 1); dm.position.set(W * 0.24, cY + 0.215, dashZ - 0.055); dm.rotation.set(0.22, Math.PI + 0.12, 0, 'YXZ');
+      cs.scale.set(0.42, 0.17, 1); cs.position.set(-W * 0.05, cY + 0.215, dashZ - 0.07); cs.rotation.set(0.22, Math.PI + 0.3, 0, 'YXZ');
+    } else if (lay === 'pano') { // 계기판~가운데까지 일자로 이어진 긴 화면
+      dm.scale.set(0.42, 0.17, 1); dm.position.set(W * 0.24, cY + 0.215, dashZ - 0.055); dm.rotation.set(0.22, Math.PI, 0, 'YXZ');
+      cs.scale.set(0.44, 0.17, 1); cs.position.set(-W * 0.06, cY + 0.215, dashZ - 0.055); cs.rotation.set(0.22, Math.PI, 0, 'YXZ');
+    } else if (lay === 'float') { // 대시 위로 솟은 가운데 화면
+      cs.scale.set(0.3, 0.16, 1); cs.position.set(0, cY + 0.3, dashZ - 0.04); cs.rotation.set(0.18, Math.PI, 0, 'YXZ');
+    } else if (lay === 'slim') { // 운전대 앞 얇은 띠 화면 + 가운데 큰 태블릿 화면 (16:9)
+      dm.scale.set(0.38, 0.065, 1); dm.position.set(W * 0.22, cY + 0.175, dashZ + 0.0); dm.rotation.set(-0.3, Math.PI, 0, 'YXZ');
+      cs.scale.set(0.44, 0.25, 1); cs.position.set(0, cY + 0.21, dashZ - 0.07); cs.rotation.set(0.16, Math.PI, 0, 'YXZ');
+    }
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
-    const cs = new THREE.Mesh(GEO.plane, centerScreenMat());
-    cs.scale.set(0.3, 0.17, 1); cs.position.set(0, cY + 0.2, dashZ - 0.06); cs.rotation.y = Math.PI; cs.rotation.x = 0.18;
     body.add(cs);
+    obj.cabin = CB ? cabinOf(spec.id) : null;
     obj.huMesh = cs; obj.cockpit = { cY, dashZ, W };
   }
 
