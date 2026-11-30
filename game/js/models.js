@@ -385,7 +385,9 @@ export function makeBusCluster(ev) {
       const gear = String(s.gear || 'N');
       const gl = gear[0];
       ['R', 'N', 'D'].forEach((k, i) => { const on = gl === k; g.fillStyle = on ? (k === 'R' ? '#ff6b5a' : '#7fe0ff') : '#2e3c48'; g.font = '800 22px sans-serif'; g.fillText(k, X0 + 32 + i * 32, Y0 + 34); });
-      g.fillStyle = gl === 'R' ? '#ff6b5a' : '#7fe0ff'; g.font = '900 64px sans-serif'; g.fillText(gear, X0 + LW - 62, Y0 + 72);
+      // 지금 단수 (D1 ~ D6) 를 계기판 가운데 크게
+      g.fillStyle = gl === 'R' ? '#ff6b5a' : '#7fe0ff'; g.font = '900 70px sans-serif'; g.textAlign = 'center';
+      g.save(); g.shadowColor = gl === 'R' ? 'rgba(255,90,70,.6)' : 'rgba(120,220,255,.55)'; g.shadowBlur = 14; g.fillText(gear, X0 + LW / 2 + 30, Y0 + 76); g.restore();
       g.fillStyle = '#5f7686'; g.font = '700 13px sans-serif'; g.textAlign = 'left';
       g.fillText(s.retarder ? T('리타더 작동') : ev ? 'EV' : 'AUTO', X0 + 18, Y0 + 62);
       g.textAlign = 'center';

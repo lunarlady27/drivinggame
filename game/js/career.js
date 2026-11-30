@@ -11,7 +11,7 @@ import { won } from './util.js';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let app = null, tab = 'home';
+let app = null, tab = 'home', crCity = 'gwangju';
 
 export const LEVELS = [
   { n: 1, name: '동네 마을버스', icon: '🚐', rep: 0, buses: 0, types: ['village'] },
@@ -76,7 +76,8 @@ function settle(C, silent) {
   const L = levelOf(C);
   let rev = 0, cost = 0, pax = 0;
   const lines = [];
-  for (const R of myRoutes(C)) {
+  for (const rid of C.routes) {
+    const R = W.routes.find((r) => r.id === rid) || { id: rid, type: (C.rtype || {})[rid] || 'branch' }; // 서울처럼 지금 안 불러온 도시 노선도 정산
     const T = RT[R.type] || RT.branch;
     const vs = C.buses.filter((v) => v.route === R.id && v.cond > 18 && C.drivers.some((d) => d.bus === v.id));
     if (!vs.length) { C.rep -= 2.5; lines.push(`❌ ${R.id}번: 운행할 버스·기사가 없어요 (평판 ↓)`); continue; }
@@ -198,7 +199,18 @@ function home(el, C) {
 }
 function routesTab(el, C) {
   const L = levelOf(C);
-  const all = W.routes.filter(routeOk);
+  // 도시 고르기: 광주 · 서울 (서울은 처음에 지도를 불러와요)
+  const defs = W.regionDefs || [];
+  const cityOf = (R) => R.region || 'gwangju';
+  const sl = defs.find((d) => d.id === 'seoul');
+  const cityBar = `<div class="cr-cities">${[['gwangju', '광주'], ['seoul', '서울'], ...defs.filter((d) => d.loaded && d.id !== 'seoul').map((d) => [d.id, d.name])].map(([k, n]) => `<button data-city="${k}" class="${crCity === k ? 'sel' : ''}">${esc(n)}</button>`).join('')}</div>`;
+  if (crCity !== 'gwangju' && !(defs.find((d) => d.id === crCity) || {}).loaded) {
+    el.innerHTML = cityBar + `<div class="cr-card" style="text-align:center"><p>🗺️ ${crCity === 'seoul' ? '서울' : crCity} 지도를 불러와야 노선이 보여요.</p><button id="cr-load" class="primary big">지도 불러오기</button></div>`;
+    $$('[data-city]', el).forEach((b) => b.onclick = () => { crCity = b.dataset.city; render(); });
+    $('#cr-load', el).onclick = async (e) => { e.target.disabled = true; e.target.textContent = '불러오는 중…'; await W.ensureRegion(crCity); syncWorld(); render(); };
+    void sl; return;
+  }
+  const all = W.routes.filter(routeOk).filter((R) => cityOf(R) === crCity);
   const mine = myRoutes(C);
   const avail = all.filter((R) => !C.routes.includes(R.id)).sort((a, b) => (L.types.includes(a.type) ? 0 : 1) - (L.types.includes(b.type) ? 0 : 1) || (RT[a.type]?.lic || 0) - (RT[b.type]?.lic || 0));
   const row = (R, own) => {
@@ -208,12 +220,13 @@ function routesTab(el, C) {
     return `<div class="cr-row ${lock ? 'lock' : ''}"><span class="tchip" style="background:${T.color}">${T.ko}</span><div class="grow"><b>${routeName(R)}</b><small>${R.stops.length}정류장 · 필요 버스 ${rt.need}대 · 버스 1대 하루 수입 약 ${won(rt.day)}${own ? ` · <b>배치 ${n}대</b>` : ''}</small></div>
       ${own ? `<button data-drive="${R.id}" class="primary">🧑‍✈️ 직접 운전</button><button data-sell="${R.id}" class="ghost">반납</button>` : lock ? `<span class="muted">🔒 Lv.${LEVELS.find((l) => l.types.includes(R.type)).n}부터</span>` : `<button data-buy="${R.id}" ${C.cash < rt.lic ? 'disabled' : ''}>면허 ${won(rt.lic)}</button>`}</div>`;
   };
-  el.innerHTML = `<h3>내 노선 (${mine.length})</h3>${mine.map((R) => row(R, true)).join('') || '<p class="muted">아직 노선이 없어요. 아래에서 면허를 받아요.</p>'}
+  el.innerHTML = cityBar + `<h3>내 노선 (${mine.length})</h3>${mine.map((R) => row(R, true)).join('') || '<p class="muted">아직 노선이 없어요. 아래에서 면허를 받아요.</p>'}
     <h3>면허 받을 수 있는 노선</h3><div class="cr-list">${avail.slice(0, 60).map((R) => row(R, false)).join('')}</div>`;
+  $$('[data-city]', el).forEach((b) => b.onclick = () => { crCity = b.dataset.city; render(); });
   $$('[data-buy]', el).forEach((b) => b.onclick = () => {
     const R = all.find((r) => r.id === b.dataset.buy), rt = RT[R.type] || RT.branch;
     if (C.cash < rt.lic) return;
-    C.cash -= rt.lic; C.routes.push(R.id); log(C, `🚏 ${R.id}번 노선 면허를 받았어요 (${won(rt.lic)})`, 'good'); syncWorld(); save(); render();
+    C.cash -= rt.lic; C.routes.push(R.id); (C.rtype || (C.rtype = {}))[R.id] = R.type; log(C, `🚏 ${R.id}번 노선 면허를 받았어요 (${won(rt.lic)})`, 'good'); syncWorld(); save(); render();
   });
   $$('[data-sell]', el).forEach((b) => b.onclick = () => {
     const id = b.dataset.sell, R = all.find((r) => r.id === id), back = Math.round((RT[R?.type]?.lic || 0) * 0.5);

@@ -169,11 +169,21 @@ export class GameAudio {
     src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
   }
   thunk(when = 0, gain = 0.35) { if (!this.ctx) return; const c = this.ctx; setTimeout(() => this.burst(0.18, 110, 'lowpass', gain, 1.2), when * 1000); this.tone(70, 0.15, 'sine', gain * 0.5, when); }
-  // 버스 문: 열릴 때 "치익~ 탁" / 닫힐 때 "삐삐삐 — 치익 — 쿵"
-  door(open = true) {
+  // 버스 문 (뉴 슈퍼 에어로시티 같은 시내버스 느낌)
+  //  앞문(접이식): 열림 "치익~ 탁" · 닫힘 "치익 — 쿵"
+  //  뒷문(하차문): 열리고 닫히는 동안 "삐— 삐—" 경고 부저가 이어지고, 공기 빠지는 "푸슉" + 문 끝 "철컥"
+  door(open = true, rear = false) {
     if (!this.ctx) return;
-    if (open) { this.hiss(0.9, 3400, 0.32); this.thunk(0.55, 0.28); }
-    else { for (let i = 0; i < 3; i++) this.tone(2150, 0.11, 'square', 0.045, i * 0.22); this.hiss(0.75, 2900, 0.28, 0.6); this.thunk(1.2, 0.4); }
+    if (!rear) {
+      if (open) { this.hiss(0.85, 3400, 0.3); this.thunk(0.5, 0.26); }
+      else { this.hiss(0.7, 3000, 0.26, 0.05); this.thunk(0.75, 0.38); }
+      return;
+    }
+    // 뒷문 부저: 1.8kHz 가까운 사각파 "삐—" 0.32초씩, 1.6초 동안
+    const beeps = open ? 4 : 5;
+    for (let i = 0; i < beeps; i++) { this.tone(1760, 0.32, 'square', 0.04, i * 0.48); this.tone(880, 0.32, 'sine', 0.025, i * 0.48); }
+    if (open) { this.hiss(0.6, 2600, 0.34, 0.08); this.burst(0.25, 900, 'bandpass', 0.12, 2); this.thunk(0.95, 0.22); }
+    else { this.hiss(0.9, 2400, 0.3, 0.9); this.thunk(1.85, 0.42); this.burst(0.08, 3200, 'highpass', 0.15); }
   }
   airBrake() { this.hiss(0.55, 4200, 0.22); } // 정차 후 브레이크 공기 빠지는 소리
   kneel(down) { this.hiss(down ? 1.3 : 1.0, down ? 1800 : 2400, 0.16); }

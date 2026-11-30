@@ -969,3 +969,57 @@ body:not([data-state="play"]) #hanpanHome { left: 16px !important; right: auto !
 .ed-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .ed-zoom button { width: 40px; height: 40px; border-radius: 10px; font-size: 20px; font-weight: 900; background: rgba(20,28,40,.85); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .ed-load { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); font-size: 20px; font-weight: 800; }
+
+/* ===== 쉬운 첫 화면 ===== */
+.t3-home { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); display: flex; gap: 22px; z-index: 5; }
+.t3-big { width: 230px; height: 230px; border-radius: 34px; border: none; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 2px 0 rgba(255,255,255,.25); transition: transform .12s; }
+.t3-big:active { transform: scale(.96); }
+.t3-big i { font-style: normal; font-size: 84px; line-height: 1; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
+.t3-big b { font-size: 30px; font-weight: 900; } .t3-big small { font-size: 14px; opacity: .9; }
+.t3-big.bus { background: linear-gradient(160deg, #2f8cff, #1650c8); }
+.t3-big.free { background: linear-gradient(160deg, #23c483, #0f8a58); }
+.t3-big.co { background: linear-gradient(160deg, #ffb52e, #e57a00); }
+.t3-more { position: absolute; right: 22px; bottom: 22px; z-index: 6; padding: 12px 20px; border-radius: 16px; border: 1px solid rgba(255,255,255,.25); background: rgba(10,14,22,.65); color: #fff; font-size: 17px; font-weight: 800; }
+body:not(.tfull) #s-title .t2-left > :not([data-go="settings"]):not(#t-mute),
+body:not(.tfull) #s-title .t2-quest, body:not(.tfull) #s-title .t2-bubble, body:not(.tfull) #s-title .t-arrow,
+body:not(.tfull) #s-title .t2-car, body:not(.tfull) #s-title .t2-player, body:not(.tfull) #s-title .t2-bar, body:not(.tfull) #s-title .t2-cart { display: none !important; }
+body.tfull #s-title .t3-home { display: none; }
+@media (max-width: 820px), (max-height: 520px) { .t3-big { width: 170px; height: 170px; border-radius: 26px; } .t3-big i { font-size: 60px; } .t3-big b { font-size: 22px; } .t3-big small { display: none; } .t3-home { gap: 14px; } }
+
+.bs-fuel { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; } .bs-fuel b { margin-right: 4px; }
+.bs-fuel button { padding: 8px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: inherit; font-weight: 700; }
+.bs-fuel button.sel { background: #2f8cff; border-color: #2f8cff; } .bs-fuel small { width: 100%; color: var(--muted); }
+
+/* ===== 버스 BIS 단말기 (오른쪽 위) — 앞차 · 그다음 앞차 · 뒷차 ===== */
+#bisdock { position: absolute; right: 12px; top: 96px; width: 270px; z-index: 7; pointer-events: none; font-family: 'Noto Sans KR', sans-serif;
+  background: linear-gradient(180deg, #0b1117, #05080b); border: 2px solid #2a3540; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.04); color: #dfeaf2; overflow: hidden; }
+#bisdock .bd-top { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #111a22; border-bottom: 1px solid #22303c; }
+#bisdock .bd-no { font-weight: 900; font-size: 18px; padding: 1px 9px; border-radius: 7px; color: #fff; }
+#bisdock .bd-clock { margin-left: auto; font: 800 18px/1 'Noto Sans Mono', monospace; color: #7fe0ff; letter-spacing: 1px; }
+#bisdock .bd-next { padding: 6px 10px 4px; font-size: 13px; color: #8ea3b3; } #bisdock .bd-next b { display: block; color: #ffd43b; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bisdock .bd-row { display: grid; grid-template-columns: 74px 1fr auto; align-items: baseline; gap: 6px; padding: 5px 10px; border-top: 1px solid #16212b; font-size: 13px; }
+#bisdock .bd-row i { font-style: normal; color: #8ea3b3; font-weight: 700; } #bisdock .bd-row b { font-size: 22px; font-weight: 900; font-family: 'Noto Sans Mono', monospace; } #bisdock .bd-row small { color: #8ea3b3; }
+#bisdock .bd-row.ok b { color: #2ee06a; } #bisdock .bd-row.close b { color: #ff6b5a; } #bisdock .bd-row.far b { color: #ffb21a; } #bisdock .bd-row.depot b { color: #8fb3ff; font-size: 16px; }
+#bisdock .bd-adv { padding: 7px 10px; font-weight: 800; font-size: 13px; background: #0f1f17; color: #8ff0c8; } #bisdock .bd-adv.slow { background: #2a1d0c; color: #ffcf7a; } #bisdock .bd-adv.hurry { background: #2a1212; color: #ff9a8a; }
+#bisdock .bd-real { font-size: 11px; color: #7fe0ff; }
+body.busroute #mission .m-gap { display: none; }
+body.compact #bisdock { transform: scale(var(--hz)); transform-origin: top right; }
+
+/* ===== 📢 방송 판 ===== */
+#bcpanel { position: absolute; right: 12px; top: 70px; width: min(420px, 94vw); max-height: calc(100vh - 90px); overflow: auto; z-index: 40; background: rgba(12,17,24,.96); border: 1px solid #2a3540; border-radius: 16px; padding: 12px; color: #e6eef5; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+#bcpanel.hidden { display: none; }
+#bcpanel .bc-head { display: flex; align-items: center; margin-bottom: 6px; } #bcpanel .bc-head b { font-size: 18px; } #bcpanel .bc-x { margin-left: auto; background: none; border: none; color: #fff; font-size: 20px; }
+#bcpanel .bc-sec { border-top: 1px solid #1f2a35; padding: 8px 0; } #bcpanel h4 { margin: 2px 0 6px; font-size: 14px; color: #7fe0ff; }
+#bcpanel .bc-ph { display: flex; flex-direction: column; gap: 5px; } #bcpanel .bc-ph button { text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid #2a3540; background: #17212b; color: inherit; font-size: 14px; }
+#bcpanel .bc-ph button:active { background: #2f8cff; }
+#bcpanel .bc-own { display: flex; gap: 6px; margin-top: 6px; } #bcpanel .bc-own input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #2a3540; background: #0d141b; color: #fff; }
+#bcpanel button { cursor: pointer; } #bcpanel .bc-own button, #bcpanel #bc-test, #bcpanel .bc-reset { padding: 8px 12px; border-radius: 8px; border: none; background: #2f8cff; color: #fff; font-weight: 800; }
+#bcpanel .bc-reset { background: #333d48; margin-top: 6px; }
+#bcpanel .bc-tg { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; font-size: 14px; }
+#bcpanel .bc-txt { display: flex; gap: 8px; align-items: center; margin: 6px 0 2px; font-size: 13px; } #bcpanel .bc-txt input:not([type=range]) { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid #2a3540; background: #0d141b; color: #fff; }
+#bcpanel small { color: #8ea3b3; font-size: 12px; }
+#bcpanel .bc-ch { display: flex; gap: 6px; margin: 6px 0; } #bcpanel .bc-ch button { flex: 1; padding: 8px; border-radius: 10px; border: 1px solid #2a3540; background: #17212b; color: inherit; } #bcpanel .bc-ch button.sel { background: #2f8cff; border-color: #2f8cff; }
+
+.panelab { position: absolute; z-index: 6; pointer-events: none; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 6px 6px 0 0; }
+.panelab.hidden { display: none; }
+.cr-cities { display: flex; gap: 8px; margin: 4px 0 10px; } .cr-cities button { padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: inherit; font-weight: 800; } .cr-cities button.sel { background: #ffb020; color: #222; border-color: #ffb020; }

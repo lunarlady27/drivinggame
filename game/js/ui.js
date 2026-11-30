@@ -172,6 +172,7 @@ const RENDER = {
 };
 
 // ===== 버스 운행 준비 =====
+export const openBusSetup = () => busSetup('bus');
 let busPick = { route: ROUTES[0].id, bus: 'company', type: 'all' };
 function busSetup(modeId) {
   current = 'bussetup';
@@ -199,7 +200,13 @@ function busSetup(modeId) {
     $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
   };
   draw();
-  $('#bs-start').onclick = () => app.startMode(modeId, { route: busPick.route, bus: busPick.bus });
+  // 연료 고르기 (디젤 · CNG) — 전기버스는 전기 그대로
+  { const fz = S.settings.busFuel || 'auto';
+    let box = $('#bs-fuel'); if (!box) { box = document.createElement('div'); box.id = 'bs-fuel'; box.className = 'bs-fuel'; $('#bs-start').before(box); }
+    box.innerHTML = `<b>⛽ 연료</b>${[['auto', '차 그대로'], ['diesel', '🛢️ 디젤'], ['cng', '🔵 CNG 천연가스']].map(([k, n]) => `<button data-fz="${k}" class="${fz === k ? 'sel' : ''}">${n}</button>`).join('')}<small>전기·수소 버스는 연료를 바꿀 수 없어요</small>`;
+    $$('#bs-fuel [data-fz]').forEach((b) => b.onclick = () => { S.settings.busFuel = b.dataset.fz; save(); $$('#bs-fuel [data-fz]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  }
+  $('#bs-start').onclick = () => app.startMode(modeId, { route: busPick.route, bus: busPick.bus, fuel: S.settings.busFuel || 'auto' });
 }
 
 // ===== 판매점 =====
@@ -362,8 +369,10 @@ function renderMap() {
   hr.value = S.world.hour;
   const lab = () => { const h = Number(hr.value); $('#map-hour-l').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')} ${h < 5 ? '밤' : h < 6.5 ? '새벽' : h < 11 ? '아침' : h < 17 ? '낮' : h < 19.5 ? '일몰' : '밤'}`; };
   lab();
-  hr.oninput = () => { S.world.hour = Number(hr.value); lab(); app.setTimeWeather(S.world.hour, S.world.weather); };
-  $$('#map-time-presets button').forEach((b) => b.onclick = () => { hr.value = b.dataset.h; S.world.hour = Number(b.dataset.h); lab(); app.setTimeWeather(S.world.hour, S.world.weather); save(); });
+  hr.oninput = () => { S.settings.realTime = false; S.world.hour = Number(hr.value); lab(); app.setTimeWeather(S.world.hour, S.world.weather); };
+  { const pr = $('#map-time-presets'); if (pr && !pr.querySelector('[data-now]')) { const b = document.createElement('button'); b.dataset.now = '1'; b.textContent = '🕒 지금 시각'; pr.prepend(b); }
+    const bn = pr && pr.querySelector('[data-now]'); if (bn) { bn.classList.toggle('sel', S.settings.realTime !== false); bn.onclick = () => { S.settings.realTime = true; const d = new Date(); S.world.hour = d.getHours() + d.getMinutes() / 60; hr.value = S.world.hour; lab(); app.setTimeWeather(S.world.hour, S.world.weather); save(); renderMap(); }; } }
+  $$('#map-time-presets button:not([data-now])').forEach((b) => b.onclick = () => { S.settings.realTime = false; hr.value = b.dataset.h; S.world.hour = Number(b.dataset.h); lab(); app.setTimeWeather(S.world.hour, S.world.weather); save(); });
   $('#map-weather').innerHTML = WEATHER_LIST.map((w) => `<button class="${S.world.weather === w.id ? 'sel' : ''}" data-w="${w.id}">${{ clear: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', snow: '❄️', fog: '🌫️' }[w.id]} ${w.name}</button>`).join('');
   $$('#map-weather button').forEach((b) => b.onclick = () => { S.world.weather = b.dataset.w; save(); app.setTimeWeather(S.world.hour, S.world.weather); renderMap(); });
   $('#map-go').textContent = app.inGame() ? '이 위치로 이동' : '확인';

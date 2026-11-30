@@ -103,9 +103,9 @@ export class BusRouteMission {
   announce(first) {
     const st = this.stop, nx = this.route.stops[(this.idx + 1) % this.route.stops.length];
     const msg = `이번 정류장은 ${st.name}입니다.${nx ? ' 다음 정류장은 ' + nx.name + '입니다.' : ''}`;
-    this.ctx.audio.speak(msg);
+    const viaBc = this.ctx.bc && this.ctx.bc.stopAnnounce(st, nx);
+    if (!viaBc && !(globalThis.__bcOff)) { this.ctx.audio.speak(msg); if (!first) this.ctx.audio.chime(); }
     if (this.ctx.P.obj.setInner) this.ctx.P.obj.setInner(`이번 정류장  ${st.name}`);
-    if (!first) this.ctx.audio.chime();
   }
   doorWorld(which) {
     const o = this.ctx.P.obj;

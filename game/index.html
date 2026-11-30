@@ -36,6 +36,7 @@
     <button id="btn-auto" class="adbtn" title="자율주행 (U)">🤖 자율주행</button>
     <button id="camname" title="카메라 바꾸기 (C)"></button>
     <button class="ico" id="btn-cam360" title="후방 카메라 · 서라운드뷰 (5)">📹</button>
+    <button class="ico" id="btn-bc" title="방송 · 라디오">📢</button>
     <button class="ico" id="btn-sky" title="시간 · 날씨 바로 바꾸기 (4)">🌦️</button>
     <button class="ico" id="btn-mute" title="소리 끄기/켜기 (0)">🔊</button>
     <button class="ico" id="btn-bis" title="버스 위치 · 노선 BIS (3)">🚏</button>
@@ -63,6 +64,7 @@
   <canvas id="minimap" width="260" height="260"></canvas>
   <canvas id="speedo" width="300" height="230"></canvas>
   <div id="status"></div>
+  <div id="bisdock" class="hidden"></div>
   <div id="bigmap" class="hidden"><canvas id="bigmap-canvas" width="1000" height="800"></canvas><p>Tab을 떼면 닫혀요 · N: 내비 목적지 설정</p></div>
   <div id="fps" class="hidden"></div>
   <div id="adas" class="hidden"></div>
@@ -135,6 +137,13 @@
     <button id="t-pick"><i>🚗</i><span>차 선택</span></button>
     <button data-go="modes" class="play"><span>플레이</span><em>▶</em></button>
   </div>
+  <!-- 쉬운 첫 화면: 큰 버튼 3개 (나머지는 ☰ 더보기) -->
+  <div class="t3-home">
+    <button id="t3-bus" class="t3-big bus"><i>🚌</i><b>버스 운전</b><small>노선 고르고 바로 출발</small></button>
+    <button id="t3-free" class="t3-big free"><i>🚗</i><b>자유 운전</b><small>내 차로 동네 한 바퀴</small></button>
+    <button id="t3-co" class="t3-big co"><i>🏢</i><b>내 회사</b><small>버스회사 키우기</small></button>
+  </div>
+  <button id="t3-more" class="t3-more">☰ 더보기</button>
   <small class="t-credit">지도 데이터 © OpenStreetMap contributors (ODbL) · 타일 © OpenMapTiles / OpenFreeMap</small>
 </section>
 
