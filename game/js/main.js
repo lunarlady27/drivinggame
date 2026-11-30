@@ -243,12 +243,14 @@ function layoutMirrors() {
   const spots = bus ? [[innerWidth * 0.06 + w / 2, innerHeight * 0.47, 0], [innerWidth * 0.06 + w * 1.5 + 6, innerHeight * 0.47, 1]] : [[innerWidth * 0.18, innerHeight * 0.44, 0], [innerWidth * 0.84, innerHeight * 0.56, 1]];
   // 작은 어라운드뷰: 미니맵 오른쪽 · 문 카메라: 거울 옆
   const az = Math.min(170, innerHeight * 0.22), mm = document.getElementById('minimap'), mr = mm ? mm.getBoundingClientRect() : { right: 280, bottom: innerHeight - 20 };
-  const ax = Math.max(mr.right, 200) + 10 + az / 2, ay = innerHeight - (mr.bottom || innerHeight - 20) + az / 2;
+  const mmTop = mr.width && mr.top < innerHeight * 0.4; // 패드: 미니맵이 위쪽 → 어라운드뷰는 미니맵 왼쪽, 같은 높이
+  const ax = mmTop ? mr.left - 10 - az / 2 : Math.max(mr.right, 200) + 10 + az / 2, ay = mmTop ? innerHeight - mr.top - az / 2 : innerHeight - (mr.bottom || innerHeight - 20) + az / 2;
   paneQuads.around.scale.set(az, az, 1); paneQuads.around.position.set(ax, ay, 0); paneFrames.around.scale.set(az + 6, az + 6, 1); paneFrames.around.position.set(ax, ay, -0.5);
   aroundMe.scale.set(az * 0.08, az * 0.2, 1); aroundMe.position.set(ax, ay, 0.1);
   // 문 카메라: 오른쪽 BIS 단말기 아래
-  const dw = Math.min(innerWidth * 0.2, 270), dh = dw * 0.62, dx = innerWidth - 12 - dw / 2, dy = innerHeight - 360 - dh / 2;
-  for (const [id, t, x, y] of [['pl-door', '🚪 문 카메라 · 승하차', dx - dw / 2, dy + dh / 2], ['pl-around', '🔲 어라운드뷰', ax - az / 2, ay + az / 2], ['pl-mir', bus ? '🪞 왼쪽 · 오른쪽(문쪽) 거울' : '', spots[0][0] - w / 2, spots[0][1] + h / 2]]) {
+  const dw = Math.min(innerWidth * 0.2, 270), dh = dw * 0.62, dx = innerWidth - 12 - dw / 2, nvE = document.getElementById('navui'), nvR = nvE && nvE.offsetParent && !nvE.classList.contains('hidden') ? nvE.getBoundingClientRect() : null,
+    dTop = Math.min(innerHeight - dh - 10, Math.max(360, nvR && nvR.height ? nvR.bottom + 26 : 0)), dy = innerHeight - dTop - dh / 2;
+  for (const [id, t, x, y] of [['pl-door', '🚪 문 카메라 · 승하차', dx - dw / 2, dy + dh / 2], ['pl-around', '🔲 어라운드뷰', ax - az / 2, mmTop ? ay - az / 2 - 22 : ay + az / 2], ['pl-mir', bus ? '🪞 왼쪽 · 오른쪽(문쪽) 거울' : '', spots[0][0] - w / 2, spots[0][1] + h / 2]]) {
     let e = document.getElementById(id); if (!e) { e = document.createElement('div'); e.id = id; e.className = 'panelab hidden'; document.body.appendChild(e); }
     e.textContent = t; e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(innerHeight - y - 18) + 'px';
   }
@@ -1756,6 +1758,16 @@ function syncPlayerModel(dt, blinkOn = false) {
       const rr = ref && ref.getBoundingClientRect(), hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1, t = rr && rr.height ? Math.round((rr.bottom + 8) / hz) + 'px' : '110px';
       if (nv.style.top !== t) nv.style.top = t;
     } else if (nv && nv.style.top) nv.style.top = '';
+    // 패드(터치) 화면: 미니맵이 오른쪽 위라 BIS 단말기 · 내비 카드에 가려짐 → 단말기 왼쪽으로 비켜 줌
+    const mmE = document.getElementById('minimap'), bdE = document.getElementById('bisdock');
+    if (mmE) {
+      let mr = '';
+      if (document.body.classList.contains('pads') && bdE && !bdE.classList.contains('hidden') && bdE.offsetParent) {
+        const z = parseFloat(getComputedStyle(mmE.parentElement).zoom) || 1, br = bdE.getBoundingClientRect();
+        if (br.width) mr = Math.round((innerWidth - br.left + 10) / z) + 'px';
+      }
+      if (mmE.style.right !== mr) { mmE.style.right = mr; requestAnimationFrame(() => { try { layoutMirrors(); } catch (e) { /* */ } }); }
+    }
     if (mc && drvM) {
       const tl = document.getElementById('money'), box = tl && (tl.closest('.panel') || tl.parentElement), r = box && box.getBoundingClientRect();
       const t = r && r.height ? Math.round(r.bottom + 8) + 'px' : '150px';
