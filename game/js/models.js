@@ -246,6 +246,7 @@ export function makeDash(isBus, analog = false, slim = false) {
     draw(s) {
       const g = tex.userData.ctx;
       g.setTransform(SC, 0, 0, SC, 0, 0);
+      if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
       if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       if (!analog) { digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       g.fillStyle = '#07090b'; g.fillRect(0, 0, W, H);
@@ -396,6 +397,7 @@ export function makeBusCluster(ev) {
     mat, tex,
     draw(s) {
       const now = performance.now(), dt = Math.min(0.5, (now - st.last) / 1000); st.last = now;
+      if (s.airReset) { st.air1 = 4.6; st.air2 = 4.4; }
       const kmh = Math.abs(s.kmh);
       st.odo += (kmh * dt) / 3600; st.trip += (kmh * dt) / 3600;
       st.used += dt * (0.4 + Math.max(0, s.power || 0) * 2.2) * (kmh > 1 || (s.rpm || 0) > 300 ? 1 : 0.3) / 3600 * 40;
@@ -406,8 +408,9 @@ export function makeBusCluster(ev) {
       // 바늘은 실제 계기처럼 약간 늦게 따라가요
       const k = (sp) => Math.min(1, dt * sp);
       st.spdN += (kmh - st.spdN) * k(6);
-      const rv = ev ? (s.power || 0) * 100 - (s.brake || 0) * 40 : (s.rpm || 0) / 100;
+      const rv = s.off ? (ev ? 0 : 0) : ev ? (s.power || 0) * 100 - (s.brake || 0) * 40 : (s.rpm || 0) / 100;
       st.rpmN += (rv - st.rpmN) * k(5);
+      if (s.sweep > 0) { st.spdN = 120 * s.sweep; st.rpmN = (ev ? 100 : 30) * s.sweep; st.fN = 100 * s.sweep; st.tN = 40 + 80 * s.sweep; } // 시동: 바늘이 끝까지 한 번
       st.a1N += (st.air1 - st.a1N) * k(3); st.a2N += (st.air2 - st.a2N) * k(3);
       st.fN += ((s.fuel || 0) - st.fN) * k(1); st.tN += (st.temp - st.tN) * k(1);
       st.pageT += dt; if (st.pageT > 8) { st.pageT = 0; st.page = (st.page + 1) % (s.gap ? 4 : 3); }
@@ -426,13 +429,14 @@ export function makeBusCluster(ev) {
       needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a');
       // ── 가운데 LCD (흑백 TFT: 흰 글씨)
       const X0 = 392, Y0 = 148, LW = 240;
+      if (s.off) { if (!s.noTex) tex.needsUpdate = true; return; } // 시동 꺼짐: 화면 · 경고등 꺼짐
       const gear = String(s.gear || 'N'), gl = gear[0];
       g.textBaseline = 'alphabetic';
       ['R', 'N', 'D'].forEach((kk, i) => { g.fillStyle = gl === kk ? '#ffffff' : '#3b4146'; g.font = '800 18px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(kk, X0 + 22 + i * 24, Y0 + 26); });
       g.fillStyle = gl === 'R' ? '#ffb4a8' : '#ffffff'; g.font = '900 58px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(gear, X0 + LW / 2 + 6, Y0 + 72);
       g.textAlign = 'right'; g.fillStyle = s.limit && kmh > s.limit + 3 ? '#ffb4a8' : '#e8eaec'; g.font = '800 22px "Noto Sans KR", sans-serif'; g.fillText(String(Math.round(kmh)), X0 + LW - 14, Y0 + 26);
       g.fillStyle = '#8b9298'; g.font = '700 10px sans-serif'; g.fillText('km/h', X0 + LW - 14, Y0 + 38);
-      g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.fillText(s.retarder ? T('리타더') : ev ? 'EV' : 'AUTO', X0 + 14, Y0 + 60);
+      g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.fillText(s.ret ? `${T('리타더')} ${s.ret}` : s.retarder ? T('리타더') : ev ? 'EV' : /^\d$/.test(gear) ? 'MANUAL' : 'AUTO', X0 + 14, Y0 + 60);
       g.strokeStyle = '#2a2f33'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X0 + 10, Y0 + 86); g.lineTo(X0 + LW - 10, Y0 + 86); g.stroke();
       const lx = X0 + 14, rx = X0 + LW - 14;
       const row = (y, a, b, col = '#eef0f2') => { g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 13px "Noto Sans KR", sans-serif'; g.fillText(T(a), lx, y); g.textAlign = 'right'; g.fillStyle = col; g.font = '800 15px "Noto Sans KR", sans-serif'; g.fillText(b, rx, y); };
@@ -463,7 +467,7 @@ export function makeBusCluster(ev) {
       lamp(g, 360, 380, s.park, '#ff3b30', '(P)'); lamp(g, 410, 380, st.air1 < 6.5 || st.air2 < 6.5, '#ff3b30', 'AIR');
       lamp(g, 460, 380, s.doorF || s.doorR, '#ffb000', '문'); lamp(g, 510, 380, s.bell, '#ff3b30', '정차');
       lamp(g, 560, 380, s.fuel < 15, '#ffb000', '연료'); lamp(g, 610, 380, !!s.kneel, '#ffb000', '닐링'); lamp(g, 660, 380, !!s.cruise, '#33d65c', '정속');
-      lamp(g, 40, 380, s.kmh > 2 && !s.belt, '#ff3b30', '벨트'); lamp(g, 984, 380, (s.brake || 0) > 0.15 && kmh > 8, '#33d65c', 'RET');
+      lamp(g, 40, 380, s.kmh > 2 && !s.belt, '#ff3b30', '벨트'); lamp(g, 984, 380, !!s.ret || ((s.brake || 0) > 0.15 && kmh > 8), '#33d65c', 'RET');
       // 유리 반사 (살짝)
       const gl2 = g.createLinearGradient(0, 0, W * 0.6, H); gl2.addColorStop(0, 'rgba(255,255,255,.07)'); gl2.addColorStop(0.5, 'rgba(255,255,255,0)'); gl2.addColorStop(1, 'rgba(255,255,255,.02)');
       g.fillStyle = gl2; g.fillRect(0, 0, W, H);
@@ -974,7 +978,7 @@ export function buildBus(spec, opts = {}) {
   const wsBot = country ? 1.15 : coach ? 1.42 : spec.style === 'nd' ? 0.95 : 1.02;
   const M = new Merger();
   const pxm = 80;
-  const dFloor = coach ? floorY - 0.5 : floorY; // 우등·리무진: 운전석은 객석보다 낮아요
+  const dFloor = coach ? floorY - 0.5 : !low && !dd ? floorY - 0.42 : floorY; // 우등·리무진 · 고상버스: 운전석은 객석보다 낮아요 (안 그러면 눈이 앞유리 윗선에 걸려요)
   const sideL = L - crF - crR, sideZ = (crR - crF) / 2;
 
   // ---- 옆면 데칼 (유리창/문/휠하우스는 투명) ----

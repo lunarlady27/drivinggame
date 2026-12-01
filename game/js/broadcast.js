@@ -61,7 +61,13 @@ export class Broadcast {
   // 정류장 안내 (missions 에서 불러요)
   stopAnnounce(st, nx, arrive) {
     const B = bcSet(); if (!B.stop) return false;
-    const t = (arrive ? B.arriveText : B.stopText).replace(/\{정류장\}/g, st ? st.name : '').replace(/\{다음\}/g, nx ? nx.name : '종점');
+    let t = (arrive ? B.arriveText : B.stopText).replace(/\{정류장\}/g, st ? st.name : '').replace(/\{다음\}/g, nx ? nx.name : '종점');
+    // 🚇 환승 안내 (정류장 이름으로 짐작)
+    const nm = st && st.name ? st.name : '';
+    if (/역(\s|$|\.|·|,|\(|앞|입구|광장)/.test(nm + ' ')) t += ' 지하철로 갈아타실 승객께서는 이번 정류장에서 내리시기 바랍니다.';
+    else if (/터미널/.test(nm)) t += ' 시외버스와 고속버스로 갈아타실 수 있습니다.';
+    else if (/공항/.test(nm)) t += ' 공항으로 가실 승객께서는 이번 정류장에서 내리시기 바랍니다.';
+    else if (/병원/.test(nm)) t += ' 병원에 가실 승객께서는 이번 정류장에서 내리시기 바랍니다.';
     if (B.chime) this.dingdong();
     setTimeout(() => this.voice(t), B.chime ? 1100 : 0);
     return true;

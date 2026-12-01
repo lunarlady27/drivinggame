@@ -445,8 +445,8 @@ function setPlayer(own) {
   setupWear(G.P);
   if (old) { sim.reset(old.sim.x, old.sim.z, old.sim.heading); }
   syncPlayerModel(0);
-  mShiftUI();
-  if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 1단으로 넣고 출발하세요 — R: 윗단 · F: 아랫단 (화면 ▲▼) · N에서 한 번 더 내리면 후진 R', 'info', 5200), 1200);
+  mShiftUI(); retUI();
+  if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 클러치(왼쪽 페달 · 왼쪽 Shift)를 밟고 → 기어 1단 → 클러치를 천천히 떼면서 엑셀. 변속도 클러치를 밟고 (R 윗단 · F 아랫단 · 화면 기어판)', 'info', 6500), 1200);
 }
 function placeAt(sp) { placePlayer(sp.x, sp.z, sp.heading, sp.level); }
 function placePlayer(x, z, h, level = 'surface') {
@@ -500,14 +500,15 @@ function action(code) {
     case 'KeyX': case 'Period': P.hazard = false; P.blink = P.blink === 1 ? 0 : 1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === 1) { autod.requestLane(1); toast('↗ 오른쪽 차로로 바꿀게요', 'info', 1200); } break;
     case 'KeyY': if (autod.on) { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도 자동 맞춤 켜짐 (구간마다 속도를 바꿔요)' : '제한속도 자동 맞춤 꺼짐 — +/-로 속도를 정해요', 'info', 1800); } break;
     case 'KeyV': P.hazard = !P.hazard; break;
-    case 'KeyK': P.wiper = (P.wiper + 1) % 3; toast(['와이퍼 끔', '와이퍼 느리게', '와이퍼 빠르게'][P.wiper], 'info', 1000); break;
+    case 'KeyK': P.wiper = (P.wiper + 1) % 4; toast(['와이퍼 끔', '와이퍼 간헐 (INT)', '와이퍼 1단 (LO)', '와이퍼 2단 (HI)'][P.wiper], 'info', 1000); break;
+    case 'KeyQ': if (P.spec.type === 'bus' && !P.spec.ev) { P.retarder = ((P.retarder || 0) + 1) % 5; toast(P.retarder ? `🛑 리타더 ${P.retarder}단 — 발을 떼면 엔진 쪽에서 감속해요` : '리타더 끔', 'info', 1200); retUI(); } break;
     case 'KeyH': audio.horn(true, P.spec.type === 'bus'); break;
     case 'Digit1': case 'Numpad1': door(0); break;
     case 'Digit2': case 'Numpad2': door(1); break;
     case 'KeyE': interact(); break;
     case 'KeyR': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(1); break;
     case 'KeyF': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(-1); break;
-    case 'KeyI': P.engine = !P.engine; if (P.engine) { audio.init(); audio.burst(0.6, 300, 'lowpass', 0.5); audio.tone(90, 0.5, 'sawtooth', 0.08); } toast(P.engine ? '🔑 시동 켜짐' : '🔑 시동 꺼짐', 'info', 1200); break;
+    case 'KeyI': engineButton(); break;
     case 'KeyB': P.park = !P.park; toast(P.park ? '🅿️ 사이드브레이크 채움' : '사이드브레이크 풂', 'info', 1000); break;
     case 'KeyJ': P.cabin = !P.cabin; toast(P.cabin ? '🔆 실내등 켜짐' : '실내등 꺼짐', 'info', 1000); break;
     case 'KeyG': { const order = ['auto', 'P', 'R', 'N', 'D']; setGear(order[(order.indexOf(P.gearMode) + 1) % order.length]); break; }
@@ -724,7 +725,7 @@ function dashOverlay() {
   const isBusD = P.spec.type === 'bus', shortScr = h < 620 || isBusD;
   if (shortScr) {
     const Hc = Math.abs(b * LW) + Math.abs(d * LH), Wc = Math.abs(a * LW) + Math.abs(c * LH);
-    const maxH = h * (isBusD ? (h < 620 ? 0.3 : 0.27) : 0.34), maxW = w * (isBusD ? 0.44 : 1);
+    const maxH = h * (isBusD ? (h < 620 ? 0.24 : 0.21) : 0.34), maxW = w * (isBusD ? 0.36 : 1); // 버스: 앞이 더 잘 보이게 계기판을 작게
     const f = Math.min(1, maxH / Math.max(1, Hc), maxW / Math.max(1, Wc));
     const cbar = document.getElementById('ctrlbar'), cr = cbar && cbar.offsetParent ? cbar.getBoundingClientRect() : null;
     const limit = cr && cr.height ? cr.top - 4 : h - 6;
@@ -813,9 +814,11 @@ document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => {
 });
 document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.addEventListener('click', () => { if (G.state === 'play') setGear(b.dataset.g); }));
 // 수동 변속 (뉴 슈퍼 에어로시티 고상급): R 윗단 · F 아랫단 / 화면 ▲▼
-function mShift(d) {
+function mShift(d, direct) {
   const P = G.P; if (!P || !P.sim.manual || P.onFoot) return;
-  const r = P.sim.shift(d);
+  // 클러치를 밟아야 기어가 들어가요 (안 밟으면 "끼긱")
+  if (!autod.on && (G.clutch || 0) < 0.6) { audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast('🦶 클러치(왼쪽 페달 · 키보드 왼쪽 Shift)를 끝까지 밟고 기어를 바꿔요', 'warn', 2000); return; }
+  const r = P.sim.shift(d, direct);
   if (r === 'ok') { audio.thunk(0, 0.25); audio.tone(180, 0.05, 'square', 0.04); }
   else if (r === 'grind') { audio.burst && audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast(P.sim.mg >= 0 && d < 0 && P.sim.vl * 3.6 > 3 && P.sim.mg === 0 ? '⚠️ 앞으로 가는 중엔 R(후진)이 안 들어가요 — 먼저 멈춰요' : '⚠️ 끼긱! 속도에 비해 너무 낮은 단이에요', 'warn', 1500); }
   mShiftUI();
@@ -824,9 +827,39 @@ function mShiftUI() {
   const P = G.P, el = $('#mshift'); if (!el) return;
   const on = !!(P && P.sim.manual && !P.onFoot);
   el.classList.toggle('hidden', !on); document.body.classList.toggle('manual', on);
-  if (on) { const g = P.sim.mg; el.querySelector('b').textContent = g === -1 ? 'R' : g === 0 ? 'N' : String(g); }
+  if (on) { const g = String(P.sim.mg === -1 ? 'R' : P.sim.mg === 0 ? 'N' : P.sim.mg); el.querySelectorAll('[data-hg]').forEach((b) => b.classList.toggle('sel', b.dataset.hg === g)); }
 }
-$('#mshift').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-sh]'); if (b) { e.preventDefault(); mShift(+b.dataset.sh); } });
+$('#mshift').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-hg]'); if (b) { e.preventDefault(); const g = b.dataset.hg; mShift(0, g === 'R' ? -1 : g === 'N' ? 0 : +g); } });
+// 🔑 시동 버튼: 브레이크를 밟은 채로 눌러야 걸려요 · 걸리면 계기판 바늘이 끝까지 한 번 올라갔다 내려와요
+// 버스는 공기압이 찰 때까지 몇 초 기다려야 출발 (AIR 경고등)
+function retUI() {
+  const P = G.P, el = $('#retlever'); if (!el) return;
+  const on = !!(P && !P.onFoot && P.spec.type === 'bus' && !P.spec.ev);
+  el.classList.toggle('hidden', !on);
+  if (on) { el.querySelector('b').textContent = P.retarder ? String(P.retarder) : 'OFF'; el.classList.toggle('on', !!P.retarder); }
+}
+$('#retlever').addEventListener('pointerdown', (e) => { e.preventDefault(); const P = G.P; if (!P) return; P.retarder = ((P.retarder || 0) + 1) % 5; audio.tone(900, 0.03, 'square', 0.03); retUI(); });
+function engineButton() {
+  const P = G.P; if (!P || P.onFoot) return;
+  audio.init();
+  if (P.engine) {
+    if (P.sim.kmh > 5) return toast('달리는 중엔 시동을 끌 수 없어요', 'warn', 1400);
+    P.engine = false; audio.tone(60, 0.4, 'sine', 0.06); toast('🔑 시동 꺼짐', 'info', 1200); return;
+  }
+  const brk = key('KeyS', 'ArrowDown') || (G.brkIn || 0) > 0.2 || P.park || (P.sim.manual && (P.sim.mg === 0 || (G.clutch || 0) > 0.6));
+  if (!brk) return toast('🦶 브레이크(S)를 밟은 채로 시동 버튼(I)을 눌러 주세요', 'warn', 2200);
+  if (P.sim.manual && P.sim.mg !== 0 && (G.clutch || 0) < 0.6) return toast('⚙️ 기어가 들어가 있어요 — 클러치를 밟거나 N(중립)에서 시동을 걸어요', 'warn', 2200);
+  P.engine = true; G.sweepT = 1.6;
+  if (P.spec.ev) { audio.tone(523, 0.15, 'sine', 0.1); audio.tone(784, 0.3, 'sine', 0.1, 0.15); toast('⚡ READY — 전기차 준비 완료', 'good', 1500); }
+  else {
+    // 스타터 "그르르릉" → 엔진 "부릉"
+    for (let k = 0; k < 6; k++) audio.burst(0.07, 160 + k * 8, 'lowpass', 0.35, 2, k * 0.09);
+    setTimeout(() => { audio.burst(0.6, 300, 'lowpass', 0.5); audio.tone(90, 0.5, 'sawtooth', 0.08); }, 560);
+    toast('🔑 시동 켜짐', 'info', 1200);
+  }
+  if (P.spec.type === 'bus' && !P.spec.ev) { G.airT = 7; G.airReset = true; setTimeout(() => toast('💨 공기압 충전 중… 빨간 AIR 경고등이 꺼지면 출발할 수 있어요', 'info', 3000), 700); }
+  else if (P.spec.type === 'bus') { G.airT = 3; G.airReset = true; }
+}
 function setGear(g) {
   const P = G.P;
   if ((g === 'R' && P.sim.vl > 1) || (g === 'D' && P.sim.vl < -1) || (g === 'P' && P.sim.kmh > 3)) return toast('먼저 차를 멈추고 기어를 바꿔요', 'warn', 1500);
@@ -1343,6 +1376,8 @@ function playerAgent() {
 function camInfo() { const d = new THREE.Vector3(); camera.getWorldDirection(d); return { x: camera.position.x, z: camera.position.z, fx: d.x, fz: d.z }; }
 
 // 통행료: 개방식(요금소마다), 폐쇄식(들어올 때 통행권, 나갈 때 거리만큼: 1종 900원 + km당 44.3원, 2종 45.2원, 경차 50%)
+// 하이패스 단말기: "띵" + "통행료 ○○원입니다"
+function hipassSay(fee) { audio.tone(1568, 0.12, 'sine', 0.12); audio.tone(2093, 0.25, 'sine', 0.1, 0.12); if (audio.speakTerm) setTimeout(() => audio.speakTerm(`통행료 ${fee.toLocaleString()}원입니다`), 300); }
 function tollFor(km) {
   const P = G.P, bus = P.spec.type === 'bus';
   let f = (bus ? 900 : 900) + km * (bus ? 45.2 : 44.3);
@@ -1355,7 +1390,7 @@ function payToll(t) {
   if (t.kind === 'open') {
     const fee = Math.round((t.fee * (bus ? 1.3 : light ? 0.5 : 1)) / 100) * 100;
     S.money = Math.max(0, S.money - fee);
-    toast(`🛣️ ${t.name} 하이패스 통과 <b>-${fee.toLocaleString()}원</b>`, 'money', 2200);
+    toast(`🛣️ ${t.name} 하이패스 통과 <b>-${fee.toLocaleString()}원</b>`, 'money', 2200); hipassSay(fee);
     return;
   }
   if (t.kind === 'closed') {
@@ -1369,7 +1404,7 @@ function payToll(t) {
     const fee = tollFor(km);
     S.money = Math.max(0, S.money - fee);
     G.hwTicket = null;
-    toast(`🛣️ ${tk.name} → ${t.name} ${km.toFixed(0)}km · 하이패스 <b>-${fee.toLocaleString()}원</b>`, 'money', 3200);
+    toast(`🛣️ ${tk.name} → ${t.name} ${km.toFixed(0)}km · 하이패스 <b>-${fee.toLocaleString()}원</b>`, 'money', 3200); hipassSay(fee);
     return;
   }
   toast(`🛣️ ${t.name} 하이패스 통과`, '', 1500);
@@ -1525,14 +1560,24 @@ function updatePlay(dt) {
   }
   G.thrIn += clamp(thrT - G.thrIn, -4 * dt, (P.spec.type === 'bus' ? 1.6 : 3) * dt);
   G.brkIn += clamp(brkT - G.brkIn, -6 * dt, 4 * dt);
-  const handbrake = (control && key('Space')) || !control || P.park || !!(ad && ad.hold && !uThr);
+  // ⏱️ 공회전 제한: 버스가 시동 켠 채로 오래 서 있으면 경고 (정류장 정차 중은 빼고)
+  if (P.spec.type === 'bus' && !P.spec.ev && P.engine && !P.onFoot && sim.kmh < 0.5 && !(G.mission && G.mission.state === 'stopped')) {
+    G.idleT = (G.idleT || 0) + dt;
+    if (G.idleT > 150 && !G.idleWarn) { G.idleWarn = true; toast('⏱️ 공회전 제한 — 오래 서 있을 땐 시동을 꺼 주세요 (I) · 매연과 기름이 아까워요', 'warn', 4000); }
+  } else { G.idleT = 0; G.idleWarn = false; }
+  // 🦶 클러치: 누르면 바로 끊기고, 떼면 살살 붙어요 (패드는 손가락을 위로 밀수록 깊게 · 반클러치 가능)
+  { const want = P.sim.manual && !P.onFoot ? (key('ShiftLeft') ? 1 : G.touch.Clutch ? (G.pedalAmt && G.pedalAmt.Clutch) || 1 : 0) : 0;
+    G.clutch = want > (G.clutch || 0) ? want : Math.max(want, (G.clutch || 0) - dt * 1.4); }
+  if (P.sim.stalled) { P.sim.stalled = false; P.engine = false; audio.burst(0.4, 120, 'lowpass', 0.5); toast('💥 털털… 시동 꺼짐(엔진 스톨)! 높은 단에서 너무 느려요 — 클러치 밟고 N → 시동(I) → 1단으로 출발', 'warn', 4500); }
+  if (G.airT > 0) { G.airT -= dt; if (G.airT <= 0) toast('✅ 공기압 정상 — 출발해도 돼요', 'good', 1400); }
+  const handbrake = (control && key('Space')) || !control || P.park || !!(ad && ad.hold && !uThr) || G.airT > 0;
   const noFuel = P.own.fuel <= 0;
 
   // ---- 물리 ----
   let impact = 0;
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
-    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on }, { grip: env.grip, noFuel }));
+    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
     // AI 차량과 충돌
     for (const a of traffic.cars) {
       if (!a.active) continue;
@@ -1617,7 +1662,11 @@ function updatePlay(dt) {
   if ((P.blink || P.hazard) && blinkOn !== P.lastBlinkOn) audio.tick(blinkOn);
   P.lastBlinkOn = blinkOn;
   if (P.blink && !P.hazard) { P.blinkAcc += sim.yawRate * dt; if (Math.abs(P.blinkAcc) > 1.1 && Math.abs(G.steerIn) < 0.1) { P.blink = 0; } }
-  if (P.wiper) P.wiperPh += dt * (P.wiper === 1 ? 2.6 : 5);
+  if (P.wiper === 1) { // 간헐: 한 번 닦고 잠깐 쉬어요
+    const before = Math.floor(P.wiperPh / (2 * Math.PI));
+    if (!(G.wipeRest > 0)) P.wiperPh += dt * 3.2; else G.wipeRest -= dt;
+    if (Math.floor(P.wiperPh / (2 * Math.PI)) > before) G.wipeRest = 2.2;
+  } else if (P.wiper) P.wiperPh += dt * (P.wiper === 2 ? 3.2 : 5.5);
   else P.wiperPh = 0;
   // ---- 과속방지턱 · 포트홀 · 싱크홀 ----
   const hz = sim.level === 'hwy' ? null : hazards.check(sim.x, sim.z, sim.kmh);
@@ -1837,7 +1886,8 @@ function syncPlayerModel(dt, blinkOn = false) {
   for (const w of o.wipers) w.rotation.z = P.wiper ? -1.45 + (0.5 - 0.5 * Math.cos(P.wiperPh)) * 1.35 : lerp(w.rotation.z, -1.45, 0.2);
   const dashHiOn = dashHi.style.display === 'block';
   if (o.dash && G.frame % (dashHiOn ? 2 : Q === 'low' ? 10 : 5) === 0) {
-    o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn });
+    o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
+    if (G.sweepT > 0) G.sweepT -= dt;
   }
   // 작은 화면: 왼쪽 내비 카드가 미션 카드를 가리면 미션 카드를 내비 카드 오른쪽으로
   if (G.frame % 15 === 7) {
@@ -2137,7 +2187,7 @@ function updateHud(dt) {
     const blinkOn = (G.simT % 0.75) < 0.4;
     st.push(`<i class="${(P.blink === -1 || P.hazard) && blinkOn ? 'on g' : ''}">◀</i>`);
     st.push(`<i class="${P.lights ? 'on b' : ''}">💡</i>`);
-    st.push(`<i class="${P.wiper ? 'on' : ''}">🌧️${P.wiper === 2 ? '²' : ''}</i>`);
+    st.push(`<i class="${P.wiper ? 'on' : ''}">🌧️${['', 'ⁱ', '¹', '²'][P.wiper]}</i>`);
     if (P.obj.doors.length) { st.push(`<i class="${P.obj.doors[0].t > 0.05 ? 'on o' : ''}">앞문</i>`); if (P.obj.doors[1]) st.push(`<i class="${P.obj.doors[1].t > 0.05 ? 'on o' : ''}">뒷문</i>`); }
     st.push(`<i class="${key('Space') ? 'on r' : ''}">P</i>`);
     st.push(`<i class="${P.hazard ? 'on r' : ''}">▲</i>`);
@@ -2161,7 +2211,8 @@ function updateHud(dt) {
   sg.font = '600 22px "Noto Sans KR", sans-serif'; sg.fillStyle = '#9fb3c0'; sg.fillText('km/h', cx, cy + 40);
   const gear = !P.engine ? 'OFF' : sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : sim.mg + '단') : P.gearMode !== 'auto' ? P.gearMode : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? (key('Space') || P.park ? 'P' : 'N') : P.spec.ev ? 'D' : 'D' + sim.gearN;
   const camN = CAMS[G.camMode][0];
-  const hs = $('#hudspeed'), showHs = !P.onFoot && (showPads || camN === 'driver' || camN === 'interior');
+  // 운전석 시점엔 계기판이 보이니까 앞유리 가운데 큰 속도 글씨는 빼요 (앞을 가려서)
+  const hs = $('#hudspeed'), showHs = !P.onFoot && showPads && camN !== 'driver' && camN !== 'interior' && camN !== 'svm';
   hs.classList.toggle('hidden', !showHs);
   if (showHs) { hs.firstChild.textContent = Math.round(kmh); $('#hudgear').textContent = gear; }
   if (G.frame % 10 === 0) {
@@ -2244,7 +2295,7 @@ const _hp = new THREE.Vector3();
 function updateHudProj(info) {
   const P = G.P, el = $('#hudproj');
   const camName = CAMS[G.camMode][0];
-  const on = !P.onFoot && hasOpt(P.own, 'hud') && camName === 'driver' && !(transit && transit.riding);
+  const on = !P.onFoot && P.spec.type !== 'bus' && hasOpt(P.own, 'hud') && camName === 'driver' && !(transit && transit.riding); // 시내버스엔 HUD가 없어요
   const rec = !P.onFoot && P.spec.type !== 'bus' && hasOpt(P.own, 'bcam');
   const re = $('#recdot'); if (re.classList.contains('hidden') === rec) re.classList.toggle('hidden', !rec);
   if (document.body.classList.contains('hudproj-on') !== on) document.body.classList.toggle('hudproj-on', on);

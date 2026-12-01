@@ -177,12 +177,12 @@ export class GameAudio {
     this.h1.frequency.value = isBus ? 330 : 415; this.h2.frequency.value = isBus ? 392 : 523;
     this.set(this.hornG.gain, on ? (isBus ? 0.18 : 0.12) : 0, 0.01);
   }
-  burst(dur, freq, type, gain, q = 1) {
+  burst(dur, freq, type, gain, q = 1, when = 0) {
     if (!this.ctx) return;
-    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.noiseBuf;
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.noiseBuf; const t0 = c.currentTime + when;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-    const g = c.createGain(); g.gain.setValueAtTime(gain, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
-    src.connect(f); f.connect(g); g.connect(this.master); src.start(); src.stop(c.currentTime + dur + 0.05);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
   }
   tone(freq, dur, type = 'sine', gain = 0.15, when = 0) {
     if (!this.ctx) return;

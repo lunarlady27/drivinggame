@@ -61,6 +61,7 @@ const STORIES = [
   { icon: '🧳', who: '여행객', text: '큰 가방을 든 여행객이 타요', wait: 4, thanks: '"짐이 많아서 걱정했는데, 고마워요!"' },
 ];
 
+const lerpN = (a, b, t) => a + (b - a) * t;
 export class BusRouteMission {
   constructor(route, opts = {}) {
     this.route = route; this.opts = opts;
@@ -263,6 +264,12 @@ export class BusRouteMission {
       const list = this.waitPeds.get(st.id) || [];
       const signOk = !this.signMode || this.signMode === 'route' || this.signMode === 'turn';
       if (!signOk && front.t > 0.9 && st.waiting > 0 && this.signWarn !== this.idx) { this.signWarn = this.idx; ctx.toast(`🙅 손님: "이 버스 운행 안 해요?" — 행선지판이 '${this.signMode === 'end' ? '운행종료' : this.signMode === 'depot' ? '회송' : this.signMode === 'charter' ? '전세' : '시운전'}'이라 안 타요. 🎛 스위치판에서 노선으로 바꿔 주세요`, 'warn', 3600); }
+      // 🚫 만차: 정원(앉은 자리 + 서서 가는 손님)이 차면 더 못 태워요 → 기다리는 손님은 다음 차를 타요
+      const capN = obj.spec.cap || (obj.spec.low ? 60 : 48);
+      if (front.t > 0.9 && st.waiting > 0 && this.onboard.length >= capN) {
+        if (this.fullWarn !== this.idx) { this.fullWarn = this.idx; ctx.toast(`🚫 만차예요! (${capN}명) — 기다리던 손님 ${st.waiting}명은 다음 차를 타요`, 'warn', 3000); if (obj.setInner) obj.setInner('만차입니다 · 다음 차를 이용해 주세요'); this.stats.full = (this.stats.full || 0) + 1; }
+        this.cleanupStop(st); st.waiting = 0;
+      }
       if (signOk && front.t > 0.9 && st.waiting > 0 && this.boardT <= 0) {
         this.boardT = 1.0;
         st.waiting--;
@@ -270,6 +277,9 @@ export class BusRouteMission {
         const dest = Math.min(this.idx + 1 + Math.floor(Math.random() * 5), this.maxStops - 1);
         const rider = { dest, mesh: null, spot: null };
         if (dest > this.idx) { this.onboard.push(dest); this.riders.push(rider); }
+        // 서서 가는 손님이 많아지면 기사님이 "안쪽으로 들어가 주세요"
+        const seatsN = (obj.seatSpots || []).length || 25;
+        if (this.onboard.length > seatsN + 4 && (!this.innerT || this.t - this.innerT > 60)) { this.innerT = this.t; if (ctx.bc && ctx.bc.driver) ctx.bc.driver('승객 여러분, 뒤쪽 안쪽으로 조금씩 들어가 주세요. 손잡이를 꼭 잡아 주세요.'); else ctx.audio.speak('안쪽으로 들어가 주세요', true); }
         if (ped) this.walkers.push({ mesh: ped.mesh, target: fd.clone(), phase: 0, mode: 'board', rider: dest > this.idx ? rider : null });
         this.stats.board++;
         if (ctx.quest) ctx.quest('pax', 1);
@@ -346,6 +356,11 @@ export class BusRouteMission {
     for (const list of this.waitPeds.values()) for (const p of list) { p.phase += dt; p.mesh.rotation.y += Math.sin(p.phase * 0.5) * 0.002; }
 
     // 승객 만족도 (급가속/급제동)
+    // 🧍 서서 가는 손님: 가속 · 감속 · 커브에 따라 몸이 흔들려요 (급정거면 크게 휘청)
+    if (this.riders.length) {
+      const fwd = clamp(-(sim.accel || 0) * 0.035, -0.32, 0.32), side = clamp((sim.yawRate || 0) * (sim.vl || 0) * 0.02, -0.2, 0.2), wob = Math.sin(this.t * 2.3) * 0.015 * Math.min(1, sim.kmh / 30);
+      for (const r of this.riders) { if (!r.mesh || !r.spot || !r.spot.stand || r.mesh.parent !== obj.body) continue; const ry = r.mesh.rotation.y, c = Math.cos(ry), s2 = Math.sin(ry); r.mesh.rotation.x = lerpN(r.mesh.rotation.x, (fwd * c - side * s2) + wob, Math.min(1, dt * 6)); r.mesh.rotation.z = lerpN(r.mesh.rotation.z, (fwd * s2 + side * c) * 0.8, Math.min(1, dt * 6)); }
+    }
     // 😣 급가속·급정거: 순간 튀는 값(충돌·요철)은 무시하고 부드럽게 거른 가속도로 판단, 한 번에 조금씩만 깎아요
     this.accS = (this.accS || 0) + (Math.abs(sim.accel) - (this.accS || 0)) * Math.min(1, dt * 4);
     const autoOn = !!(ctx.autod && ctx.autod.active);

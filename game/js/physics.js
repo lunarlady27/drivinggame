@@ -55,16 +55,17 @@ export class VehicleSim {
     return (lv === 'both' && this.level !== 'hwy') || lv === this.level;
   }
   // 수동 변속: d = +1 윗단 / -1 아랫단. 돌려줌: 'ok' | 'grind'(못 들어감) | 'none'
-  shift(d) {
+  shift(d, direct) {
     if (!this.manual) return 'none';
     const kmh = this.vl * 3.6;
-    let n = this.mg + d;
+    let n = direct !== undefined ? direct : this.mg + d;
+    if (n === this.mg) return 'none';
     if (n > this.manual) return 'none';
     if (n < -1) return 'none';
     if (n === -1 && kmh > 3) return 'grind'; // 앞으로 가는 중엔 R 이 안 들어가요
     if (n >= 1 && kmh < -2) return 'grind';
     if (n >= 1 && this.mTop[n] < Math.abs(kmh) * 0.95) return 'grind'; // 너무 낮은 단 (엔진 과회전)
-    this.mg = n; this.shiftT = 0.35;
+    this.mg = n; this.shiftT = 0.12;
     return 'ok';
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
@@ -93,10 +94,19 @@ export class VehicleSim {
       // 수동: 기어가 들어가 있어야 차가 나가요 (N = 공회전) · 변속하는 동안(클러치)은 힘이 끊겨요
       this.gear = this.mg === -1 ? 'R' : 'D';
       if (brk > 0) brake = brk;
-      if (this.shiftT <= 0) {
-        if (this.mg >= 1) drive = thr;
-        else if (this.mg === -1) { if (vl > 0.3) brake = Math.max(brake, thr); else drive = -thr; }
+      const eng = 1 - clamp(inp.clutch || 0, 0, 1); // 클러치를 밟을수록 힘이 끊겨요 (반클러치 = 중간)
+      this.engage = eng;
+      if (this.shiftT <= 0 && eng > 0.05 && !inp.engineOff) {
+        // 1단 · 후진은 엑셀 안 밟아도 공회전 힘으로 살살 나가요 (디젤 버스)
+        const creep = (this.mg === 1 || this.mg === -1) && Math.abs(vl) < 2 ? 0.1 : 0;
+        if (this.mg >= 1) drive = Math.max(thr, creep) * eng;
+        else if (this.mg === -1) { if (vl > 0.3) brake = Math.max(brake, thr); else drive = -Math.max(thr, creep) * eng; }
       }
+      // 시동 꺼짐(엔진 스톨): 높은 단에서 클러치를 다 떼고 너무 느리면
+      if (!inp.engineOff && eng > 0.8 && this.mg >= 2) {
+        const rs = (Math.abs(vl) * 3.6 / this.mTop[this.mg]) * this.redline;
+        if (rs < 330 && thr < 0.6) { this.stallT = (this.stallT || 0) + dt; if (this.stallT > 0.35) { this.stalled = true; this.stallT = 0; } } else this.stallT = 0;
+      } else this.stallT = 0;
       this.reverseHold = 0;
     } else if (gm !== 'auto') {
       // 수동 기어 레버 (P·R·N·D)
@@ -136,6 +146,8 @@ export class VehicleSim {
     const sgn = Math.sign(vl);
     a -= sgn * (this.roll + this.drag * vl * vl) / this.mass;
     if (drive === 0 && Math.abs(vl) > 0.1) a -= sgn * (this.isBus ? 0.6 : 0.35) * (this.ev ? 1.4 : 1) * (man ? (this.mg === 0 || this.shiftT > 0 ? 0.4 : 1 + (this.manual - Math.max(1, this.mg)) * 0.22) : 1); // 엔진/회생 제동 (수동은 낮은 단일수록 엔진 브레이크가 세요)
+    // 리타더 (버스): 발을 떼면 단수만큼 엔진·변속기 쪽에서 감속 (브레이크 패드를 아껴요)
+    if (inp.retarder && drive === 0 && Math.abs(vl) > 1) a -= sgn * inp.retarder * 0.38 * Math.min(1, Math.abs(vl) / 4);
     let decel = brake * this.brakeDecel * Math.min(1, grip + 0.2);
     if (inp.handbrake) decel += 5.5 * grip;
     if (decel > 0) {
@@ -180,7 +192,7 @@ export class VehicleSim {
     else if (this.manual) {
       const idle = 600, kmhN = spd * 3.6;
       let target;
-      if (this.mg === 0 || this.shiftT > 0) target = idle + thr * (this.redline - idle) * 0.9; // 기어 빠짐: 밟으면 헛돌아요
+      if (this.mg === 0 || this.shiftT > 0 || (this.engage ?? 1) < 0.15) target = idle + thr * (this.redline - idle) * 0.9; // 기어 빠짐 · 클러치 밟음: 밟으면 헛돌아요
       else {
         const g = Math.max(1, this.mg), rs = (kmhN / this.mTop[g]) * this.redline;
         target = Math.max(rs, kmhN < this.mTop[g] * 0.3 ? idle + thr * 900 : idle * 0.9); // 출발할 땐 반클러치

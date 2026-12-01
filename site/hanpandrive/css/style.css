@@ -1059,12 +1059,19 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 #btn-gap small { font-size: 10px; margin-left: 2px; }
 #btn-gap.ping { animation: gapPing .8s ease infinite; }
 @keyframes gapPing { 50% { box-shadow: 0 0 0 3px #ffc93c; } }
-/* 수동 변속 레버 (고상 버스) */
-#mshift { position: absolute; left: 70.5%; bottom: 8vh; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: auto; z-index: 6; }
-#mshift button { width: 64px; height: 52px; border-radius: 12px; border: 2px solid #59626b; background: linear-gradient(#3a4148, #22272c); color: #fff; font: 800 20px sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
-#mshift button small { font-size: 10px; color: #b5c0ca; font-weight: 700; margin-top: 2px; }
-#mshift button:active { transform: translateY(2px); background: #1b1f23; }
-#mshift b { font: 900 34px sans-serif; color: #ffd257; text-shadow: 0 2px 6px #000; }
+/* 수동 변속: H자 기어판 (고상 버스) + 클러치 페달 */
+#mshift { position: absolute; right: 2.5vw; bottom: 30vh; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: auto; z-index: 6; }
+#mshift > small { font: 700 10px sans-serif; color: #c9d3dc; text-shadow: 0 1px 3px #000; }
+#mshift .hg { position: relative; display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: 44px 30px 44px; gap: 4px; padding: 8px; border-radius: 14px; background: radial-gradient(circle at 50% 40%, #3b4249, #1b1f23); border: 2px solid #59626b; box-shadow: inset 0 2px 8px rgba(0,0,0,.6); }
+#mshift .hg button { border-radius: 10px; border: 1px solid #0d0f11; background: linear-gradient(#4a525a, #2a3036); color: #e9eef2; font: 900 18px sans-serif; }
+#mshift .hg button.sel { background: linear-gradient(#ffd257, #e0a923); color: #1b1b1b; box-shadow: 0 0 10px rgba(255,210,87,.7); }
+#mshift .hg button.n { grid-column: 2; grid-row: 2; font-size: 13px; } #mshift .hg button.r { color: #ff9a8a; }
+#mshift .hg .hbar { grid-column: 1 / 4; grid-row: 2; align-self: center; height: 4px; border-radius: 2px; background: #59626b; }
+#mshift .hg button:active { transform: scale(.94); }
+#pedal-clutch { display: none; width: 7vw; height: 14vh; transform: perspective(300px) rotateX(18deg); }
+body.manual #pedal-clutch { display: block; }
+body.manual #retlever { left: auto; right: calc(2.5vw + 178px); bottom: 30vh; }
+#retlever { left: auto; right: 2.5vw; bottom: 30vh; }
 body.manual #gearsel { display: none; }
 /* 🎵 음악 플레이어 */
 #musicp { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); width: 340px; z-index: 31; background: linear-gradient(#20252b, #14171b); border: 1px solid #39414a; border-radius: 16px; padding: 10px 12px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55); pointer-events: auto; color: #e9eef2; }
@@ -1088,3 +1095,19 @@ body.manual #gearsel { display: none; }
 #np-pill .np-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #np-pill button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: #2b3239; color: #fff; font-size: 12px; }
 body.short #np-pill { top: 46px; transform: translateX(-50%) scale(.85); }
+/* 리타더 레버 */
+#retlever { position: absolute; left: 64%; bottom: 8vh; width: 62px; height: 92px; border-radius: 12px; border: 2px solid #59626b; background: linear-gradient(#3a4148, #22272c); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; pointer-events: auto; z-index: 6; }
+#retlever small { font-size: 10px; color: #b5c0ca; font-weight: 700; } #retlever b { font: 900 22px sans-serif; color: #9aa4ae; }
+#retlever.on b { color: #33d65c; } #retlever.on { border-color: #33d65c; }
+/* HUD 다시 디자인: 실제 차 HUD처럼 — 배경 없이 앞유리에 맺힌 흰 글씨 · 작고 얇게 · 화살표만 하늘색 */
+#hudproj { background: none; padding: 4px 16px; gap: 3px; transform: translate(-50%, -50%) perspective(900px) rotateX(10deg) scale(.74); color: #f2f8fb; text-shadow: 0 0 5px rgba(210,240,255,.5), 0 0 1px rgba(0,0,0,.55); opacity: .9; -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+#hudproj .hp-row { gap: 20px; align-items: center; }
+#hudproj .hp-spd { min-width: 64px; } #hudproj .hp-spd b { font-size: 44px; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; } #hudproj .hp-spd small { font-size: 10px; opacity: .65; letter-spacing: 1.5px; }
+#hudproj .hp-spd.over { color: #ff9a8a; text-shadow: 0 0 6px rgba(255,90,60,.6); }
+#hudproj .hp-lim { width: 32px; height: 32px; border-width: 3.5px; font-size: 13px; color: #111; background: rgba(255,255,255,.88); box-shadow: none; }
+#hudproj .hp-nav { gap: 8px; } #hudproj .hp-nav svg { width: 38px; height: 38px; filter: drop-shadow(0 0 4px rgba(100,200,255,.6)); } #hudproj .hp-nav svg path { fill: #79d6ff; }
+#hudproj .hp-nav.soon svg { filter: drop-shadow(0 0 5px rgba(255,200,90,.7)); } #hudproj .hp-nav.soon svg path { fill: #ffd27a; }
+#hudproj .hp-nt { min-width: 70px; } #hudproj .hp-nt b { font-size: 22px; font-weight: 600; } #hudproj .hp-nt b small { font-size: 11px; opacity: .75; } #hudproj .hp-nt i { font-size: 10px; opacity: .75; max-width: 130px; }
+#hudproj .hp-nt u { height: 2px; margin-top: 3px; background: #79d6ff; box-shadow: none; }
+#hudproj .hp-lanes span { font-size: 13px; border: 0; opacity: .3; min-width: 18px; } #hudproj .hp-lanes span.on { opacity: 1; color: #79d6ff; background: none; }
+#hudproj .hp-ad { border: 0; padding: 0; font-size: 13px; color: #6dffa8; text-shadow: 0 0 5px rgba(80,255,160,.5); }
