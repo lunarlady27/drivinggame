@@ -8,6 +8,7 @@ import { buildVehicle, buildAvatar, AVATAR_OPTS } from './models.js';
 import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
+import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick } from './firebase.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WEATHER_LIST } from './env.js';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -128,6 +129,8 @@ const RENDER = {
     const own = ownedBy(S.current); const spec = own && BY_ID[own.id];
     $('#t-money').textContent = won(S.money);
     $('#t-name').textContent = S.mp.name;
+    $('#t-acct').textContent = !fbConfigured() ? '' : FB.user ? '☁️' : '로그인';
+    $('#t-acct').classList.toggle('in', !!FB.user);
     $('#t-car').textContent = spec ? vehTitle(spec) : '-';
     $('#t-kind').textContent = spec ? `${spec.cls} · ${S.owned.indexOf(own) + 1} / ${S.owned.length}대 보유` : '';
     $('#t-plate').textContent = own ? own.plate : '';
@@ -166,6 +169,7 @@ const RENDER = {
   pause() { refreshMoney(); },
   exit() { save(); },
   mp() { renderMp(); },
+  acct() { renderAcct(); },
   char() { renderChar(); },
   quest() { renderQuest(); },
   help() {},
@@ -510,15 +514,85 @@ function renderQuest() {
   $$('#q-list button[data-i]').forEach((b) => b.onclick = () => { const q = Q.list[Number(b.dataset.i)]; if (!q.done || q.claimed) return; q.claimed = true; S.money += q.reward * 3; save(); app.audio?.coin(); renderQuest(); });
 }
 
+// ===== 계정 (로그인 · 회원가입) =====
+let acctTab = 'in';
+const toast = (...a) => app && app.toast && app.toast(...a);
+function renderAcct() {
+  const box = $('#acct-body');
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  if (!fbConfigured()) {
+    box.innerHTML = '<p>로그인 서버가 아직 연결되지 않았어요. 지금은 이 기기에만 저장돼요.</p><p class="muted">저장 코드(설정 → 저장 옮기기)로 다른 기기에 옮길 수 있어요.</p>';
+    return;
+  }
+  if (FB.status === 'off' || FB.status === 'loading') {
+    box.innerHTML = '<p>서버에 연결하는 중…</p>';
+    fbInit().then(() => { if (current === 'acct') renderAcct(); });
+    return;
+  }
+  if (FB.status === 'error') {
+    box.innerHTML = `<p>⚠️ ${esc(FB.err || '서버에 연결할 수 없어요')}</p><p class="muted">인터넷 연결을 확인해 주세요. 혼자 하기는 그대로 돼요.</p>`;
+    return;
+  }
+  if (FB.user) {
+    box.innerHTML = `<div class="me"><span style="font-size:34px">🧑‍✈️</span><div><b></b><small>아이디: <span id="ac-id"></span></small><small>☁️ 돈 · 차고 · 기록이 계정에 저장돼요</small></div></div>
+      <label>닉네임 바꾸기</label><input id="ac-nick" maxlength="12">
+      <button id="ac-save" style="width:100%;margin-top:8px">닉네임 저장</button>
+      <button id="ac-mp" class="primary big" style="width:100%;margin-top:14px">👥 멀티플레이 하러 가기</button>
+      <button id="ac-out" style="width:100%;margin-top:8px">로그아웃</button>`;
+    $('.me b', box).textContent = FB.nick || FB.id;
+    $('#ac-id').textContent = FB.id;
+    $('#ac-nick').value = FB.nick || '';
+    $('#ac-save').onclick = async () => { await setNick($('#ac-nick').value); toast('닉네임을 바꿨어요', 'good'); renderAcct(); };
+    $('#ac-mp').onclick = () => show('mp');
+    $('#ac-out').onclick = async () => { if (app.mp && app.mp.active) { await app.mp.leave(); $('#mpbox').textContent = ''; $('#qchat').classList.add('hidden'); } await signOut(); toast('로그아웃했어요'); renderAcct(); };
+    return;
+  }
+  const up = acctTab === 'up';
+  box.innerHTML = `<div class="tabs"><button data-t="in" class="${up ? '' : 'sel'}">로그인</button><button data-t="up" class="${up ? 'sel' : ''}">회원가입</button></div>
+    <label>아이디 (영어 소문자 · 숫자, 3~16자)</label><input id="ac-id" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16">
+    <label>비밀번호 (6자 이상)</label><input id="ac-pw" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" maxlength="64">
+    ${up ? '<label>비밀번호 한 번 더</label><input id="ac-pw2" type="password" autocomplete="new-password" maxlength="64"><label>닉네임 (게임에서 보이는 이름)</label><input id="ac-nick" maxlength="12">' : ''}
+    <div class="err" id="ac-err"></div>
+    <button id="ac-go" class="primary big" style="width:100%">${up ? '가입하고 시작하기' : '로그인'}</button>
+    <p class="muted" style="font-size:12px;margin-top:10px">${up ? '이메일은 필요 없어요. 비밀번호는 잊지 않게 따로 적어 두세요. 지금 이 기기의 돈 · 차고가 새 계정으로 옮겨져요.' : '로그인하면 다른 기기에서도 내 차고 · 돈 그대로 이어서 할 수 있어요.'}</p>`;
+  $$('.tabs button', box).forEach((b) => b.onclick = () => { acctTab = b.dataset.t; renderAcct(); });
+  if (up) $('#ac-nick').value = S.mp.name;
+  const go = async () => {
+    const err = $('#ac-err'), btn = $('#ac-go');
+    err.textContent = ''; btn.disabled = true;
+    try {
+      if (up) {
+        if ($('#ac-pw').value !== $('#ac-pw2').value) throw new Error('비밀번호 두 개가 달라요.');
+        await signUp($('#ac-id').value, $('#ac-pw').value, $('#ac-nick').value);
+        acctTab = 'in'; toast('🎉 가입했어요! 이제 계정에 저장돼요', 'good', 3000);
+      } else {
+        await signIn($('#ac-id').value, $('#ac-pw').value);
+        toast('☁️ 로그인했어요', 'good');
+      }
+      renderAcct();
+    } catch (e) { err.textContent = e.message; }
+    btn.disabled = false;
+  };
+  $('#ac-go').onclick = go;
+  $$('input', box).forEach((i) => i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+}
+FB.onChange.add(() => { if (current === 'acct') renderAcct(); if (current === 'title') RENDER.title(); if (current === 'mp') renderMp(); });
+
 // ===== 멀티플레이 =====
 function renderMp() {
   const mp = app.mp;
   $('#mp-name').value = S.mp.name;
-  $('#mp-name').onchange = (e) => { S.mp.name = e.target.value.trim().slice(0, 12) || S.mp.name; save(); };
+  $('#mp-name').onchange = (e) => { S.mp.name = e.target.value.trim().slice(0, 12) || S.mp.name; save(); if (FB.user) setNick(S.mp.name); };
   const draw = () => {
     $('#mp-ch').innerHTML = [1, 2, 3, 4].map((c) => `<button class="${S.mp.ch === c ? 'sel' : ''}" data-c="${c}">채널 ${c}</button>`).join('');
     $$('#mp-ch button').forEach((b) => b.onclick = async () => { S.mp.ch = Number(b.dataset.c); save(); draw(); await mp.join(S.mp.ch); draw(); });
-    const st = { off: '연결 준비 중…', connecting: '서버에 연결하는 중…', ready: '연결됐어요. 채널을 골라 들어가세요.', joined: `✅ 채널 ${mp.channel}에 접속했어요!`, unavailable: '⚠️ 지금 이 화면에서는 멀티플레이 서버에 연결할 수 없어요. Claude에 로그인한 상태로 이 게임 페이지를 직접 열어 주세요.' }[mp.status] || '';
+    const acc = $('#mp-acct');
+    if (fbConfigured()) {
+      acc.innerHTML = FB.user ? `☁️ <b></b> (으)로 로그인됨` : '🔐 멀티플레이는 <b>로그인</b>해야 할 수 있어요. <button id="mp-login" class="primary" style="margin-left:6px">로그인 · 회원가입</button>';
+      if (FB.user) $('b', acc).textContent = FB.nick || FB.id; else $('#mp-login').onclick = () => show('acct');
+      $('#mp-name').disabled = !!FB.user;
+    } else acc.innerHTML = '';
+    const st = { off: '연결 준비 중…', connecting: '서버에 연결하는 중…', login: '로그인하면 채널에 들어갈 수 있어요.', ready: '연결됐어요. 채널을 골라 들어가세요.', joined: `✅ 채널 ${mp.channel}에 접속했어요!`, unavailable: '⚠️ 지금 이 화면에서는 멀티플레이 서버에 연결할 수 없어요. Claude에 로그인한 상태로 이 게임 페이지를 직접 열어 주세요.' }[mp.status] || '';
     $('#mp-status').textContent = st;
     const list = mp.list();
     $('#mp-list').innerHTML = list.length ? list.map((p) => `<div class="route-row"><span class="rno" style="background:${p.me ? '#22bfb0' : '#c2185b'}">${p.me ? '나' : '친구'}</span><span><b class="${p.me ? 'mp-me' : ''}"></b><small>${p.veh}${p.guest ? ' · 초대 손님' : ''}</small></span></div>`).join('') : '<p class="muted">아직 아무도 없어요. 채널에 들어가 보세요!</p>';
@@ -530,10 +604,11 @@ function renderMp() {
   $('#mp-go').onclick = async () => {
     S.mp.name = $('#mp-name').value.trim().slice(0, 12) || S.mp.name; save();
     if (!mp.active) await mp.join(S.mp.ch);
+    if (!mp.active && mp.status === 'login') { show('acct'); return; }
     if (!mp.active) return modal('<h3>연결할 수 없어요</h3><p>멀티플레이는 Claude에 로그인한 상태로 이 게임 페이지를 열었을 때만 쓸 수 있어요. 혼자서 자유 주행은 그대로 할 수 있어요!</p>');
     app.startMode('free', {});
   };
-  $('#mp-leave').onclick = async () => { await mp.leave(); $('#mpbox').textContent = ''; draw(); };
+  $('#mp-leave').onclick = async () => { await mp.leave(); $('#mpbox').textContent = ''; $('#qchat').classList.add('hidden'); draw(); };
 }
 
 // ===== 설정 =====

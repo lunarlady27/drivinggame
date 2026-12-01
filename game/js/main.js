@@ -8,6 +8,7 @@ const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
 import { Multiplayer } from './mp.js';
+import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied } from './firebase.js';
 import { ensureQuests, questAdd } from './quests.js';
 import { VehicleSim } from './physics.js';
 import { Traffic } from './traffic.js';
@@ -308,9 +309,12 @@ async function boot() {
     if (app.refreshMenu) app.refreshMenu();
   };
   initCloud(onSaveLoaded);
+  // Firebase 계정 (설정돼 있을 때만): 로그인돼 있으면 계정 저장을 불러옴
+  setOnRemoteApplied(() => onSaveLoaded(false, '☁️ ' + (FB.nick || '내') + ' 계정의 기록을 불러왔어요'));
+  if (fbConfigured()) fbInit();
   // 자동 저장: 15초마다 · 앱을 닫거나 다른 앱으로 갈 때
   setInterval(() => { if (G.state === 'play' || G.state === 'pause') save(); }, 15000);
-  const saveNow = () => { save(); flushCloud(); };
+  const saveNow = () => { save(); flushCloud(); flushUp(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
   window.addEventListener('pagehide', saveNow);
   try {
@@ -1729,7 +1733,7 @@ function updatePlay(dt) {
     mp.update(dt, (G.simT % 0.75) < 0.4);
     const o = P.obj;
     mp.publish(dt, { name: S.mp.name, v: P.own.id, c: P.own.color, l: P.own.livery, rt: G.routeForSign ? G.routeForSign.id : null, x: P.onFoot ? P.px : sim.x, z: P.onFoot ? P.pz : sim.z, h: sim.heading, y: P.y, s: sim.kmh, d: (o.doors[0]?.target ? 1 : 0) | (o.doors[1]?.target ? 2 : 0), lt: P.lights, b: (P.blink === -1 || P.hazard ? 1 : 0) | (P.blink === 1 || P.hazard ? 2 : 0) });
-    if (G.frame % 30 === 0) { const n = mp.list().length; $('#mpbox').textContent = `👥 채널 ${mp.channel} · ${n}명 · Enter 채팅`; }
+    if (G.frame % 30 === 0) { const n = mp.list().length; $('#mpbox').textContent = `👥 채널 ${mp.channel} · ${n}명`; $('#qchat').classList.remove('hidden'); }
   }
   if (!S.settings.peds) for (const p of traffic.peds) { p.active = false; p.mesh.visible = false; }
 
@@ -2427,6 +2431,19 @@ function chatLine(name, msg) {
   while (box.children.length > 6) box.firstChild.remove();
   setTimeout(() => d.classList.add('old'), 12000);
 }
+// 빠른 채팅 (패드: 버튼으로 고르는 말)
+const QCHAT = ['안녕하세요 👋', '같이 달려요! 🚗', '따라와요!', '잠깐만요 ✋', '먼저 가세요 🙂', '고마워요 🙏', '최고예요 👍', '잘 가요 👋'];
+$('#qchat-btn').onclick = () => {
+  const L = $('#qchat-list');
+  if (!L.classList.contains('hidden')) { L.classList.add('hidden'); return; }
+  L.innerHTML = QCHAT.map((t, i) => `<button data-q="${i}">${t}</button>`).join('') + (document.body.classList.contains('pads') ? '' : '<button data-q="kb">⌨️ 직접 쓰기</button>');
+  L.querySelectorAll('button').forEach((b) => b.onclick = () => {
+    L.classList.add('hidden');
+    if (b.dataset.q === 'kb') { openChat(); return; }
+    const t = QCHAT[+b.dataset.q]; if (mp && mp.active) { mp.say(t); chatLine(S.mp.name + ' (나)', t); }
+  });
+  L.classList.remove('hidden');
+};
 function openChat() {
   const inp = $('#chatin');
   inp.classList.remove('hidden'); inp.value = ''; inp.focus();

@@ -190,12 +190,21 @@ export async function flushCloud() {
   cloud.busy = false;
   if (cloud.pending && !cloud.timer) cloud.timer = setTimeout(flushCloud, 6000);
 }
+// 바깥 저장소(Firebase 등)가 붙을 자리
+export const saveHooks = [];
+export function applyRemote(d) {
+  applySave(d); fixup(); localFresh = false;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 무시 */ }
+  idbQueue();
+}
+export const isLocalFresh = () => localFresh;
 export function save() {
   // 새 기기에서 클라우드 저장을 아직 못 읽었으면 시각을 찍지 않음 (빈 새 게임이 클라우드 저장을 덮지 않게)
   if (!localFresh) S.savedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 무시 */ }
   idbQueue();
   queueCloud();
+  for (const f of saveHooks) { try { f(); } catch (e) { /* 무시 */ } }
 }
 export const ownedBy = (uid) => S.owned.find((o) => o.uid === uid);
 export function resetSave() { try { localStorage.removeItem(KEY); } catch (e) { /* 무시 */ } }

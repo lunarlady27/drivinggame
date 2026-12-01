@@ -66,6 +66,7 @@
   <div id="flash"></div>
   <div id="toasts"></div>
   <div id="mpbox"></div>
+  <div id="qchat" class="hidden"><button id="qchat-btn" title="빠른 채팅">💬</button><div id="qchat-list" class="hidden"></div></div>
   <div id="chatlog"></div>
   <input id="chatin" class="hidden" maxlength="120" placeholder="메시지를 입력하고 Enter">
   <div id="hint" class="hidden"></div>
@@ -141,7 +142,7 @@
   <button class="t-arrow left" id="t-prev" title="이전 차">◀</button>
   <button class="t-arrow right" id="t-next" title="다음 차">▶</button>
   <div class="t2-car"><b id="t-car"></b><small id="t-kind"></small><span id="t-plate"></span><button id="t-garage">🔧 꾸미기</button></div>
-  <div class="t2-player"><span class="t-ava">🧍</span><b id="t-name"></b></div>
+  <div class="t2-player" data-go="acct" role="button" title="로그인 · 회원가입"><span class="t-ava">🧍</span><b id="t-name"></b><small id="t-acct">로그인</small></div>
   <div class="t2-bar">
     <button data-go="quest"><i>🏁</i><span>퀘스트</span></button>
     <button data-go="shop"><i>🚘</i><span>상점</span></button>
@@ -230,11 +231,19 @@
   </div>
 </section>
 
+<section id="s-acct" class="screen">
+  <div class="sheet narrow">
+    <header><button data-go="back" class="back">←</button><h1>🔐 내 계정</h1></header>
+    <div id="acct-body"></div>
+  </div>
+</section>
+
 <section id="s-mp" class="screen">
   <div class="sheet">
     <header><button data-go="back" class="back">←</button><h1>👥 멀티플레이</h1></header>
     <div class="cols2">
       <div>
+        <div id="mp-acct" class="tip"></div>
         <h3>내 닉네임</h3>
         <input id="mp-name" maxlength="12" style="width:100%">
         <h3>채널</h3>
@@ -246,7 +255,7 @@
       <div>
         <h3>이 채널에 있는 사람</h3>
         <div id="mp-list" class="rows"></div>
-        <div class="tip">친구와 같이 하려면: 이 게임 페이지 오른쪽 위의 <b>공유</b>로 친구를 초대하세요. 같은 링크를 열고 <b>같은 채널</b>에 들어오면 서로의 차가 보이고, 게임 중 <kbd>Enter</kbd>로 채팅할 수 있어요.<br>(Claude에 로그인한 사람만 접속할 수 있어요)</div>
+        <div class="tip" id="mp-howto">친구와 같이 하려면: 같은 게임 주소를 열고 로그인한 뒤 <b>같은 채널</b>에 들어오세요. 서로의 차가 보이고, 게임 중 💬 버튼(또는 <kbd>Enter</kbd>)으로 채팅할 수 있어요.</div>
       </div>
     </div>
   </div>

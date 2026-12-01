@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildVehicle } from './models.js';
 import { BY_ID, ROUTES, ROUTE_COLORS } from './data.js';
 import { canvasTex, lerp } from './util.js';
+import { FB, fbConfigured, fbInit, fbLobby } from './firebase.js';
 
 // 멀티플레이: 같은 채널에 들어온 사람들의 위치를 presence로 주고받음
 export class Multiplayer {
@@ -15,6 +16,17 @@ export class Multiplayer {
   }
   get active() { return !!this.room; }
   async connect() {
+    // 1) Firebase (설정돼 있으면): 로그인해야 들어갈 수 있음
+    if (fbConfigured()) {
+      if (this.lobby && this.lobby.kind === 'fb' && FB.user) return this.lobby;
+      this.status = 'connecting';
+      if (await fbInit()) {
+        this.lobby = fbLobby();
+        this.status = this.lobby ? 'ready' : 'login';
+        return this.lobby;
+      }
+      this.lobby = null;
+    }
     if (this.lobby) return this.lobby;
     this.status = 'connecting';
     for (let i = 0; i < 50 && !(window.claude && window.claude.use); i++) await new Promise((r) => setTimeout(r, 100));
@@ -25,16 +37,18 @@ export class Multiplayer {
   async join(ch) {
     const lobby = await this.connect();
     if (!lobby) return false;
+    this.kind = lobby.kind || 'claude';
     try {
       if (this.room) { await this.room.leave(); this.clearRemotes(); }
       this.room = await lobby.join('gwangju-ch' + ch);
       this.channel = ch;
       this.room.onPeers((c) => this.handlePeers(c), () => { this.status = 'unavailable'; });
+      this.sendT = 0;
       this.status = 'joined';
       return true;
     } catch (e) { this.status = 'unavailable'; this.room = null; return false; }
   }
-  async leave() { if (this.room) { try { await this.room.leave(); } catch (e) { /* 무시 */ } } this.room = null; this.channel = null; this.clearRemotes(); this.status = this.lobby ? 'ready' : 'off'; }
+  async leave() { if (this.lobby && this.lobby.kind === 'fb' && !FB.user) this.lobby = null; if (this.room) { try { await this.room.leave(); } catch (e) { /* 무시 */ } } this.room = null; this.channel = null; this.clearRemotes(); this.status = this.lobby ? 'ready' : 'off'; }
   clearRemotes() { for (const r of this.remotes.values()) this.dropRemote(r); this.remotes.clear(); }
   dropRemote(r) { if (r.obj) this.scene.remove(r.obj.group); if (r.tag) this.scene.remove(r.tag); }
   list() {
@@ -84,7 +98,7 @@ export class Multiplayer {
     if (!this.room) return;
     this.sendT -= dt;
     if (this.sendT > 0) return;
-    this.sendT = 0.1;
+    this.sendT = this.kind === 'fb' ? 0.15 : 0.1;
     const patch = { n: st.name, v: st.v, c: st.c, l: st.l, rt: st.rt || null, p: [+st.x.toFixed(2), +st.z.toFixed(2), +st.h.toFixed(3), +st.y.toFixed(2)], s: +st.s.toFixed(1), d: st.d, lt: st.lt ? 1 : 0, b: st.b };
     if (this.lastMsg) { patch.m = this.lastMsg.m; patch.mt = this.lastMsg.t; }
     this.room.presence(patch).catch(() => {});
