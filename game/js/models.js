@@ -178,36 +178,53 @@ export function makeLED(w, h, opts = {}) {
 }
 
 // ===== 계기판 (실시간 캔버스) =====
-export function makeDash(isBus, analog = false, slim = false) {
+// acc: 계기판 포인트 색 (차마다 · 고른 디자인마다 달라요)
+export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
   const W = 512, H = slim ? 88 : 256, SC = 3;
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 });
+  // 아날로그 게이지 (실제 계기처럼: 크롬 링 · 인쇄된 눈금 · 끝이 뾰족한 바늘 · 포인트 색 띠)
   function gauge(g, cx, cy, r, val, max, label, unit, color) {
-    g.strokeStyle = '#333'; g.lineWidth = 10; g.beginPath(); g.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
-    g.strokeStyle = color; g.beginPath(); g.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * clamp(val / max, 0, 1)); g.stroke();
-    g.fillStyle = '#9aa'; g.font = '600 13px sans-serif'; g.textAlign = 'center';
-    for (let i = 0; i <= 6; i++) {
-      const a = Math.PI * 0.75 + (Math.PI * 1.5 * i) / 6;
-      g.fillText(String(Math.round((max * i) / 6)), cx + Math.cos(a) * (r - 22), cy + Math.sin(a) * (r - 22) + 4);
+    const A0 = Math.PI * 0.75, SW = Math.PI * 1.5, k = clamp(val / max, 0, 1);
+    const rg = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    rg.addColorStop(0, '#e9edf0'); rg.addColorStop(0.4, '#7e868d'); rg.addColorStop(0.7, '#30353a'); rg.addColorStop(1, '#c5cacf');
+    g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r + 6, 0, Math.PI * 2); g.fill();
+    const fg = g.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r);
+    fg.addColorStop(0, '#1f2226'); fg.addColorStop(1, '#08090a');
+    g.fillStyle = fg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    // 포인트 색 띠 (지금 값까지 은은하게)
+    g.strokeStyle = color; g.globalAlpha = 0.85; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r * 0.93, A0, A0 + SW * k); g.stroke(); g.globalAlpha = 1;
+    // 눈금
+    for (let i = 0; i <= 30; i++) {
+      const a = A0 + (SW * i) / 30, big = i % 5 === 0;
+      g.strokeStyle = big ? '#f1f1ec' : '#8d9298'; g.lineWidth = big ? 2.4 : 1.1;
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.86, cy + Math.sin(a) * r * 0.86); g.lineTo(cx + Math.cos(a) * r * (big ? 0.74 : 0.8), cy + Math.sin(a) * r * (big ? 0.74 : 0.8)); g.stroke();
     }
-    const a = Math.PI * 0.75 + Math.PI * 1.5 * clamp(val / max, 0, 1);
-    g.strokeStyle = '#ff4d3d'; g.lineWidth = 4; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8)); g.stroke();
-    g.fillStyle = '#fff'; g.font = '800 26px sans-serif'; g.fillText(label, cx, cy + r * 0.62);
-    g.fillStyle = '#8aa'; g.font = '600 12px sans-serif'; g.fillText(unit, cx, cy + r * 0.62 + 16);
+    g.fillStyle = '#eeeeea'; g.font = '600 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const nl = max <= 10 ? max : 6; // 숫자는 딱 떨어지게 (0 40 80 … / 0 1 2 …)
+    for (let i = 0; i <= nl; i++) { const a = A0 + (SW * i) / nl; g.fillText(String(Math.round((max * i) / nl)), cx + Math.cos(a) * r * 0.6, cy + Math.sin(a) * r * 0.6); }
+    g.textBaseline = 'alphabetic';
+    // 바늘
+    const a = A0 + SW * k, c = Math.cos(a), sn = Math.sin(a), px = -sn, py = c, L1 = r * 0.84, L0 = r * 0.16, w = 4;
+    g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.moveTo(cx - c * L0 + px * w + 2, cy - sn * L0 + py * w + 3); g.lineTo(cx + c * L1 + 2, cy + sn * L1 + 3); g.lineTo(cx - c * L0 - px * w + 2, cy - sn * L0 - py * w + 3); g.fill();
+    g.fillStyle = color; g.beginPath(); g.moveTo(cx - c * L0 + px * w, cy - sn * L0 + py * w); g.lineTo(cx + c * L1, cy + sn * L1); g.lineTo(cx - c * L0 - px * w, cy - sn * L0 - py * w); g.fill();
+    g.fillStyle = '#16181b'; g.beginPath(); g.arc(cx, cy, r * 0.09, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#6a7178'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = '#fff'; g.font = '800 22px sans-serif'; g.fillText(label, cx, cy + r * 0.58);
+    g.fillStyle = '#8f979e'; g.font = '600 10px sans-serif'; g.fillText(unit, cx, cy + r * 0.58 + 14);
   }
   // 디지털 클러스터 (슈퍼 에어로시티를 뺀 모든 차)
   function digital(g, s) {
     // 낮에는 밝은 화면 (전기차 실제 계기판처럼 흰 바탕) · 밤 · 전조등 켜면 어두운 화면
     const day = !isBus && s.hour >= 7 && s.hour < 18 && !s.lights;
     const C = day ? { bg0: '#f1f4f5', bg1: '#d8dfe3', bar: '#c5cfd5', tick: '#8a97a1', big: '#16202a', sub: '#5d6c78', gear: '#0f8f86', fuel: '#24313c', off: '#c3ccd2' }
-      : { bg0: '#0b1420', bg1: '#03060a', bar: '#16212c', tick: '#5d6f80', big: '#fff', sub: '#7fa0b4', gear: '#36d1c4', fuel: '#cfe', off: '#18222c' };
+      : { bg0: '#0b1420', bg1: '#03060a', bar: '#16212c', tick: '#5d6f80', big: '#fff', sub: '#7fa0b4', gear: acc, fuel: '#cfe', off: '#18222c' };
     const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, C.bg0); bg.addColorStop(1, C.bg1);
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
     const max = isBus ? 100 : 240, v = clamp(s.kmh / max, 0, 1);
     // 가로 속도 막대
     g.fillStyle = C.bar; g.fillRect(40, 196, 432, 14);
-    const gr = g.createLinearGradient(40, 0, 472, 0); gr.addColorStop(0, '#36d1c4'); gr.addColorStop(0.7, '#4aa3ff'); gr.addColorStop(1, '#ff4d3d');
+    const gr = g.createLinearGradient(40, 0, 472, 0); gr.addColorStop(0, acc); gr.addColorStop(0.7, '#4aa3ff'); gr.addColorStop(1, '#ff4d3d');
     g.fillStyle = gr; g.fillRect(40, 196, 432 * v, 14);
     for (let i = 0; i <= 10; i++) { g.fillStyle = C.tick; g.fillRect(40 + 43.2 * i, 212, 2, 6); }
     g.textAlign = 'center';
@@ -218,7 +235,7 @@ export function makeDash(isBus, analog = false, slim = false) {
     g.fillStyle = C.sub; g.font = '700 15px sans-serif'; g.fillText(s.ev ? '출력 ' + Math.round(Math.max(0, s.power) * 100) + '%' : (s.rpm / 1000).toFixed(1) + 'k rpm', 40, 150);
     g.textAlign = 'right'; g.fillStyle = s.fuel < 15 ? '#ff4d3d' : C.fuel; g.font = '800 24px sans-serif'; g.fillText(Math.round(s.fuel) + '%', 472, 110);
     g.fillStyle = C.sub; g.font = '700 15px sans-serif'; g.fillText(s.ev ? '배터리' : '연료', 472, 132);
-    g.fillStyle = C.bar; g.fillRect(392, 140, 80, 7); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#36d1c4'; g.fillRect(392, 140, 0.8 * s.fuel, 7);
+    g.fillStyle = C.bar; g.fillRect(392, 140, 80, 7); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : acc; g.fillRect(392, 140, 0.8 * s.fuel, 7);
     g.textAlign = 'center';
     const icon = (x, y, on, col, txt) => { g.fillStyle = on ? col : C.off; g.font = '800 18px sans-serif'; g.fillText(txt, x, y); };
     icon(150, 36, s.blinkL, '#2ee06a', '◀'); icon(362, 36, s.blinkR, '#2ee06a', '▶');
@@ -235,7 +252,7 @@ export function makeDash(isBus, analog = false, slim = false) {
     g.fillStyle = '#8fa4b4'; g.font = '700 13px sans-serif'; g.fillText('km/h', W / 2 + 70, H / 2 + 18);
     if (s.limit) { g.strokeStyle = '#e53a2f'; g.lineWidth = 4; g.beginPath(); g.arc(W / 2 - 96, H / 2, 22, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#fff'; g.font = '800 18px sans-serif'; g.fillText(String(s.limit), W / 2 - 96, H / 2 + 1); }
     g.textAlign = 'right'; g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#d9e6ee'; g.font = '800 22px sans-serif'; g.fillText(Math.round(s.fuel) + '%', W - 22, H / 2 - 8);
-    g.fillStyle = '#26323c'; g.fillRect(W - 110, H / 2 + 12, 88, 6); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#36d1c4'; g.fillRect(W - 110, H / 2 + 12, 0.88 * s.fuel, 6);
+    g.fillStyle = '#26323c'; g.fillRect(W - 110, H / 2 + 12, 88, 6); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : acc; g.fillRect(W - 110, H / 2 + 12, 0.88 * s.fuel, 6);
     g.textAlign = 'center'; g.font = '800 18px sans-serif';
     g.fillStyle = s.blinkL ? '#2ee06a' : '#1a242c'; g.fillText('◀', 110, H / 2);
     g.fillStyle = s.blinkR ? '#2ee06a' : '#1a242c'; g.fillText('▶', W - 150, H / 2);
@@ -249,14 +266,14 @@ export function makeDash(isBus, analog = false, slim = false) {
       if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
       if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       if (!analog) { digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
-      g.fillStyle = '#07090b'; g.fillRect(0, 0, W, H);
-      gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 260, String(Math.round(s.kmh)), 'km/h', '#36d1c4');
-      if (s.ev) gauge(g, 394, 128, 96, Math.max(0, s.power) * 100, 100, Math.round(Math.max(0, s.power) * 100) + '%', '출력', '#4aa3ff');
-      else gauge(g, 394, 128, 96, s.rpm / 1000, isBus ? 3 : 8, (s.rpm / 1000).toFixed(1), 'x1000 rpm', '#ffb21a');
+      { const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0c0d0f'); hb.addColorStop(1, '#17191c'); g.fillStyle = hb; g.fillRect(0, 0, W, H); }
+      gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 240, String(Math.round(s.kmh)), 'km/h', acc);
+      if (s.ev) gauge(g, 394, 128, 96, Math.max(0, s.power) * 100, 100, Math.round(Math.max(0, s.power) * 100) + '%', '출력', acc);
+      else gauge(g, 394, 128, 96, s.rpm / 1000, isBus ? 3 : 8, (s.rpm / 1000).toFixed(1), 'x1000 rpm', acc);
       g.textAlign = 'center';
       g.fillStyle = '#fff'; g.font = '900 44px sans-serif'; g.fillText(s.gear, 256, 110);
       g.font = '600 13px sans-serif'; g.fillStyle = '#8aa'; g.fillText((s.ev ? '배터리 ' : '연료 ') + Math.round(s.fuel) + '%', 256, 140);
-      g.fillStyle = '#222'; g.fillRect(206, 148, 100, 8); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#36d1c4'; g.fillRect(206, 148, s.fuel, 8);
+      g.fillStyle = '#222'; g.fillRect(206, 148, 100, 8); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : acc; g.fillRect(206, 148, s.fuel, 8);
       const icon = (x, y, on, col, txt) => { g.fillStyle = on ? col : '#1b1f22'; g.font = '800 16px sans-serif'; g.fillText(txt, x, y); };
       icon(214, 40, s.blinkL, '#2ee06a', '◀'); icon(298, 40, s.blinkR, '#2ee06a', '▶');
       icon(256, 40, s.lights, '#4aa3ff', '◉');
@@ -844,7 +861,12 @@ export function buildCar(spec, opts = {}) {
     obj.steeringWheel = sw;
     // 계기판
     const lay = CB ? CB.layout : 'std';
-    const dash = makeDash(false, !!(CB && CB.analog), lay === 'slim');
+    // 계기판 디자인: 산 사람이 고른 것 → 없으면 차종 기본 (브랜드 색)
+    const CLU = opts.cluster || {};
+    const BRAND_ACC = { bayern: '#4aa3ff', zenith: '#e0b25a', stern: '#e8eef2', sora: '#ff5a4a', hanbit: '#36d1c4' };
+    const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : 'digital';
+    const cAcc = CLU.color && CLU.color !== 'auto' ? CLU.color : BRAND_ACC[spec.brand] || '#36d1c4';
+    const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cAcc);
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
     const cs = new THREE.Mesh(GEO.plane, centerScreenMat());
     dm.scale.set(0.42, 0.21, 1); dm.position.set(W * 0.22, cY + 0.215, dashZ - 0.05); dm.rotation.y = Math.PI; dm.rotation.x = 0.22;

@@ -1060,7 +1060,7 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 #btn-gap.ping { animation: gapPing .8s ease infinite; }
 @keyframes gapPing { 50% { box-shadow: 0 0 0 3px #ffc93c; } }
 /* 수동 변속: H자 기어판 (고상 버스) + 클러치 페달 */
-#mshift { position: absolute; right: 2.5vw; bottom: 30vh; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: auto; z-index: 6; }
+#mshift { position: absolute; left: 1.5vw; top: 31vh; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: auto; z-index: 6; }
 #mshift > small { font: 700 10px sans-serif; color: #c9d3dc; text-shadow: 0 1px 3px #000; }
 #mshift .hg { position: relative; display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: 44px 30px 44px; gap: 4px; padding: 8px; border-radius: 14px; background: radial-gradient(circle at 50% 40%, #3b4249, #1b1f23); border: 2px solid #59626b; box-shadow: inset 0 2px 8px rgba(0,0,0,.6); }
 #mshift .hg button { border-radius: 10px; border: 1px solid #0d0f11; background: linear-gradient(#4a525a, #2a3036); color: #e9eef2; font: 900 18px sans-serif; }
@@ -1070,8 +1070,8 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 #mshift .hg button:active { transform: scale(.94); }
 #pedal-clutch { display: none; width: 7vw; height: 14vh; transform: perspective(300px) rotateX(18deg); }
 body.manual #pedal-clutch { display: block; }
-body.manual #retlever { left: auto; right: calc(2.5vw + 178px); bottom: 30vh; }
-#retlever { left: auto; right: 2.5vw; bottom: 30vh; }
+body.manual #retlever { left: calc(1.5vw + 182px); right: auto; top: 31vh; bottom: auto; }
+#retlever { left: 1.5vw; right: auto; top: 31vh; bottom: auto; }
 body.manual #gearsel { display: none; }
 /* 🎵 음악 플레이어 */
 #musicp { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); width: 340px; z-index: 31; background: linear-gradient(#20252b, #14171b); border: 1px solid #39414a; border-radius: 16px; padding: 10px 12px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55); pointer-events: auto; color: #e9eef2; }
@@ -1111,3 +1111,17 @@ body.short #np-pill { top: 46px; transform: translateX(-50%) scale(.85); }
 #hudproj .hp-nt u { height: 2px; margin-top: 3px; background: #79d6ff; box-shadow: none; }
 #hudproj .hp-lanes span { font-size: 13px; border: 0; opacity: .3; min-width: 18px; } #hudproj .hp-lanes span.on { opacity: 1; color: #79d6ff; background: none; }
 #hudproj .hp-ad { border: 0; padding: 0; font-size: 13px; color: #6dffa8; text-shadow: 0 0 5px rgba(80,255,160,.5); }
+/* 위쪽 버튼 줄 정리: 자주 안 쓰는 버튼은 ⋯ 안으로 */
+#tr-more:not(.hidden) { display: contents; }
+#btn-more.ping { animation: gapPing .8s ease infinite; }
+/* 버스 운행 + 운전석 시점: 운행 카드 · 내비 카드 대신 앞유리 HUD 한 곳에 */
+body.bushud #mission, body.bushud #navui, body.bushud #hint { display: none !important; }
+#hudproj .hp-bus { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+#hudproj .hp-bus span { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+#hudproj .hp-bus b { color: #79d6ff; font-weight: 700; }
+#hudproj .hp-bus em { font-style: normal; font-size: 13px; }
+#hudproj .hp-bus em.ok { color: #6dffa8; } #hudproj .hp-bus em.w { color: #ffd27a; } #hudproj .hp-bus em.bell { color: #ff9a8a; }
+
+#hudproj .hp-hint { font-size: 12px; font-weight: 600; color: #ffe7a0; max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.bushud #nav-bar { display: none !important; }
+body.bushud #hudproj { transform: translate(-50%, -50%) perspective(900px) rotateX(10deg) scale(.92); }

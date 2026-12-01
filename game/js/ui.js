@@ -287,6 +287,15 @@ function renderShop() {
 }
 
 // 차고: 지금 시트 · 바꾸기
+// 차고: 계기판 디자인 (모양 · 포인트 색) — 공짜로 바꿀 수 있어요
+const CLU_STYLES = [['auto', '자동 (차종 기본)'], ['digital', '디지털'], ['analog', '아날로그 바늘'], ['slim', '얇은 띠 화면']];
+const CLU_COLORS = [['auto', '자동', '#888'], ['#36d1c4', '청록', '#36d1c4'], ['#4aa3ff', '파랑', '#4aa3ff'], ['#ff5a4a', '빨강 (스포츠)', '#ff5a4a'], ['#e0b25a', '금색 (고급)', '#e0b25a'], ['#e8eef2', '흰색', '#e8eef2'], ['#a78bfa', '보라', '#a78bfa']];
+function clusterBox(sel) {
+  const c = sel.cluster || {};
+  return `<div class="seatbox"><div class="tb-h">🕹️ 계기판 디자인 <small>(공짜 · 운전석 시점에서 보여요)</small></div>
+    <div class="trims seats">${CLU_STYLES.map(([id, n]) => `<button class="${(c.style || 'auto') === id ? 'sel' : ''}" data-cst="${id}"><b>${n}</b></button>`).join('')}</div>
+    <div class="scols">${CLU_COLORS.map(([id, n, col]) => `<button class="scol ${(c.color || 'auto') === id ? 'sel' : ''}" data-ccol="${id}"><i style="background:${col}"></i>${n}</button>`).join('')}</div></div>`;
+}
 function seatBox(spec, sel) {
   const it = sel.interior || { seat: seatChoices(spec)[0], color: 'black' };
   const cur = SEAT_BY_ID[it.seat], col = SEAT_COLORS.find((c) => c.id === it.color) || SEAT_COLORS[0];
@@ -344,7 +353,9 @@ function renderGarage(type) {
     };
   } else if (garageTab === 'opt') {
     const std = trimStd(spec, sel.trim || 0);
-    body.innerHTML = `${spec.type !== 'bus' ? seatBox(spec, sel) : ''}<div class="optlist">${OPTIONS.filter((o) => optFits(o, spec)).map((o) => { const inc = std.includes(o.id), on = hasOpt(sel, o.id); return `<div class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><span class="oi">${o.icon}</span><span><b>${optName(o, spec)}</b><small>${o.desc}</small></span>${on ? `<em>${inc ? '트림 기본' : '장착됨'}</em>${!inc ? `<button data-rm="${o.id}">떼기</button>` : ''}` : `<button class="primary" data-add="${o.id}">달기 ${won(Math.round(optPrice(o, spec) * 1.2))}</button>`}</div>`; }).join('')}</div><p class="muted">구매 후에 다는 옵션은 출고 때보다 20% 비싸요 (공임 포함). 떼어도 환불은 없어요.</p>`;
+    body.innerHTML = `${spec.type !== 'bus' ? clusterBox(sel) + seatBox(spec, sel) : ''}<div class="optlist">${OPTIONS.filter((o) => optFits(o, spec)).map((o) => { const inc = std.includes(o.id), on = hasOpt(sel, o.id); return `<div class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><span class="oi">${o.icon}</span><span><b>${optName(o, spec)}</b><small>${o.desc}</small></span>${on ? `<em>${inc ? '트림 기본' : '장착됨'}</em>${!inc ? `<button data-rm="${o.id}">떼기</button>` : ''}` : `<button class="primary" data-add="${o.id}">달기 ${won(Math.round(optPrice(o, spec) * 1.2))}</button>`}</div>`; }).join('')}</div><p class="muted">구매 후에 다는 옵션은 출고 때보다 20% 비싸요 (공임 포함). 떼어도 환불은 없어요.</p>`;
+    $$('[data-cst]', body).forEach((b) => b.onclick = () => pay(0, '계기판 모양 바꾸기', () => { sel.cluster = { ...(sel.cluster || {}), style: b.dataset.cst }; }));
+    $$('[data-ccol]', body).forEach((b) => b.onclick = () => pay(0, '계기판 색 바꾸기', () => { sel.cluster = { ...(sel.cluster || {}), color: b.dataset.ccol }; }));
     $$('[data-gseat]', body).forEach((b) => b.onclick = () => { const id = b.dataset.gseat, cols = seatColors(id), cur = (sel.interior || {}).color; const col = cols.includes(cur) ? cur : cols[0]; pay(Math.round(seatPrice(spec, id) * 1.3 + 300000), SEAT_BY_ID[id].name + ' 시트로 교체', () => { sel.interior = { seat: id, color: col }; }); });
     $$('[data-gscol]', body).forEach((b) => b.onclick = () => { pay(300000, '시트 색 바꾸기', () => { sel.interior = { ...(sel.interior || { seat: seatChoices(spec)[0] }), color: b.dataset.gscol }; }); });
     $$('[data-add]', body).forEach((b) => b.onclick = () => { const o = OPT_BY_ID[b.dataset.add]; pay(Math.round(optPrice(o, spec) * 1.2), optName(o, spec) + ' 장착', () => { sel.opts = [...(sel.opts || []), o.id]; }); });
