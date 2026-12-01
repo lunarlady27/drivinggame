@@ -308,7 +308,7 @@ export const BUSES = [
   B('hb_ecity_low', 'hanbitbus', 'E-시티 저상 (전기)', '일렉시티 저상급', '저상 전기 시내버스', 'hb', true, true, false, 450000000, 10.99, 2.49, 3.32, 5.85, 12500, 322, 85, 17, 10.2, 'teal'),
   B('hb_ecity_high', 'hanbitbus', 'E-시티 고상 (전기)', '일렉시티 고상급', '고상 전기 시내버스', 'hb', false, true, false, 420000000, 10.99, 2.49, 3.42, 5.85, 12300, 322, 85, 17, 10.2, 'green'),
   B('hb_super_low', 'hanbitbus', '슈퍼시티 저상 (CNG)', '뉴 슈퍼 에어로시티 저상급', '저상 CNG 시내버스', 'hb', true, false, true, 300000000, 10.99, 2.49, 3.24, 5.85, 11800, 290, 90, 20, 10.3, 'blue'),
-  B('hb_super_high', 'hanbitbus', '슈퍼시티 고상 (CNG)', '뉴 슈퍼 에어로시티 고상급', '고상 CNG 시내버스', 'hb', false, false, true, 230000000, 10.99, 2.49, 3.36, 5.85, 11200, 290, 90, 19, 10.3, 'red'),
+  B('hb_super_high', 'hanbitbus', '슈퍼시티 고상 (CNG)', '뉴 슈퍼 에어로시티 고상급', '고상 CNG 시내버스', 'hb', false, false, true, 230000000, 10.99, 2.49, 3.36, 5.85, 11200, 290, 90, 19, 10.3, 'red', { manual: 5, name2: '수동 5단' }),
   B('hb_country', 'hanbitbus', '컨트리 (중형)', '카운티급', '중형 마을버스', 'country', false, false, false, 90000000, 7.1, 2.035, 2.75, 4.08, 5800, 170, 110, 14, 7.0, 'purple'),
   B('km_low', 'kmobil', '스마트시티 저상', 'KGM 저상버스급', '저상 시내버스', 'km', true, false, true, 330000000, 11.0, 2.49, 3.25, 5.9, 11900, 300, 90, 19, 10.4, 'green'),
   B('km_high', 'kmobil', '스마트시티 고상', 'KGM 고상버스급', '고상 시내버스', 'km', false, false, false, 250000000, 11.0, 2.49, 3.38, 5.9, 11400, 300, 95, 18, 10.4, 'yellow'),

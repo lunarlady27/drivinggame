@@ -346,7 +346,15 @@ export class BusRouteMission {
     for (const list of this.waitPeds.values()) for (const p of list) { p.phase += dt; p.mesh.rotation.y += Math.sin(p.phase * 0.5) * 0.002; }
 
     // 승객 만족도 (급가속/급제동)
-    if (this.onboard.length && Math.abs(sim.accel) > 3.2) { this.stats.sat -= dt * 12; if (!this.jerkT || this.t - this.jerkT > 4) { this.jerkT = this.t; ctx.toast('😣 승객들이 휘청였어요! 부드럽게 운전해 주세요', 'warn'); } }
+    // 😣 급가속·급정거: 순간 튀는 값(충돌·요철)은 무시하고 부드럽게 거른 가속도로 판단, 한 번에 조금씩만 깎아요
+    this.accS = (this.accS || 0) + (Math.abs(sim.accel) - (this.accS || 0)) * Math.min(1, dt * 4);
+    const autoOn = !!(ctx.autod && ctx.autod.active);
+    if (this.onboard.length && !autoOn && this.accS > 3.6 && (!this.jerkT || this.t - this.jerkT > 5)) {
+      this.jerkT = this.t; this.stats.sat -= 3;
+      ctx.toast('😣 승객들이 휘청였어요! 부드럽게 운전해 주세요', 'warn');
+    }
+    // 부드럽게 달리면 만족도가 천천히 회복돼요
+    if (this.accS < 2 && this.state === 'drive') this.stats.sat += dt * 0.25;
     this.stats.sat = clamp(this.stats.sat, 0, 100);
 
     // HUD

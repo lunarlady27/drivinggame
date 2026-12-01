@@ -1056,3 +1056,35 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 .scols .scol i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); }
 .scols .scol.sel { border-color: #3fd1c0; background: rgba(63,209,192,.14); font-weight: 800; }
 .seatbox { margin-bottom: 12px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04); }
+#btn-gap small { font-size: 10px; margin-left: 2px; }
+#btn-gap.ping { animation: gapPing .8s ease infinite; }
+@keyframes gapPing { 50% { box-shadow: 0 0 0 3px #ffc93c; } }
+/* 수동 변속 레버 (고상 버스) */
+#mshift { position: absolute; left: 70.5%; bottom: 8vh; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: auto; z-index: 6; }
+#mshift button { width: 64px; height: 52px; border-radius: 12px; border: 2px solid #59626b; background: linear-gradient(#3a4148, #22272c); color: #fff; font: 800 20px sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+#mshift button small { font-size: 10px; color: #b5c0ca; font-weight: 700; margin-top: 2px; }
+#mshift button:active { transform: translateY(2px); background: #1b1f23; }
+#mshift b { font: 900 34px sans-serif; color: #ffd257; text-shadow: 0 2px 6px #000; }
+body.manual #gearsel { display: none; }
+/* 🎵 음악 플레이어 */
+#musicp { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); width: 340px; z-index: 31; background: linear-gradient(#20252b, #14171b); border: 1px solid #39414a; border-radius: 16px; padding: 10px 12px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55); pointer-events: auto; color: #e9eef2; }
+#musicp .sw-head { display: flex; justify-content: space-between; align-items: center; font: 800 14px sans-serif; }
+#musicp .sw-head small { color: #8f9aa5; font-weight: 600; margin-left: 6px; margin-right: auto; }
+#musicp .mp-x { background: none; border: 0; color: #9aa4ae; font-size: 16px; }
+#musicp .mp-now { display: flex; gap: 10px; align-items: center; margin: 10px 0 8px; }
+#musicp .mp-art { width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center; font-size: 26px; background: linear-gradient(135deg, hsl(var(--h) 70% 55%), hsl(calc(var(--h) + 60) 70% 35%)); }
+#musicp .mp-now b { display: block; font-size: 15px; } #musicp .mp-now span { color: #9fb0c0; font-size: 12px; }
+#musicp .mp-bar { height: 4px; background: #2d343b; border-radius: 2px; overflow: hidden; } #musicp .mp-bar i { display: block; height: 100%; width: 0; background: #3fd1c0; }
+#musicp .mp-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+#musicp .mp-row button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: #2b3239; color: #fff; font-size: 15px; }
+#musicp .mp-row button.big { width: 46px; height: 46px; background: #3fd1c0; color: #062a26; font-size: 18px; }
+#musicp .mp-time { font: 600 11px monospace; color: #9fb0c0; width: 78px; }
+#musicp .mp-vol { flex: 1; accent-color: #3fd1c0; }
+#musicp .mp-list { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow: auto; }
+#musicp .mp-list button { display: grid; grid-template-columns: 26px 1fr; text-align: left; background: none; border: 0; color: inherit; padding: 6px; border-radius: 8px; }
+#musicp .mp-list button i { grid-row: span 2; font-style: normal; color: #8f9aa5; align-self: center; }
+#musicp .mp-list button span { color: #8f9aa5; font-size: 11px; } #musicp .mp-list button.cur { background: rgba(63,209,192,.12); }
+#np-pill { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-radius: 20px; background: rgba(15,18,22,.78); border: 1px solid rgba(255,255,255,.12); color: #e9eef2; font: 700 12px sans-serif; pointer-events: auto; max-width: 60vw; }
+#np-pill .np-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#np-pill button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: #2b3239; color: #fff; font-size: 12px; }
+body.short #np-pill { top: 46px; transform: translateX(-50%) scale(.85); }

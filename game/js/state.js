@@ -6,7 +6,7 @@ export const S = {
   money: 50000000,
   owned: [],
   current: null,
-  settings: { traffic: 'normal', peds: true, quality: 'high', mirrors: true, timeSpeed: 30, volume: 0.7, voice: true, pads: !globalThis.HP_STORE, navAuto: true, navVoice: true, nav3D: true, busFare: 1250 },
+  settings: { traffic: 'normal', peds: true, quality: 'high', mirrors: false, timeSpeed: 30, volume: 0.7, voice: true, pads: !globalThis.HP_STORE, navAuto: true, navVoice: true, nav3D: true, busFare: 1250 },
   nav: { fav: {}, recent: [] },
   admin: null,
   world: { hour: 13, weather: 'clear', spawn: 'city' },

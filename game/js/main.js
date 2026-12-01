@@ -19,6 +19,7 @@ import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind } from './d
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
 import { Broadcast } from './broadcast.js';
+import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
 import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, customRoutesForRegion, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
 import { drawCityMap, mapView, basemap, cityAt, cityBox } from './mapdraw.js';
@@ -265,6 +266,8 @@ function layoutMirrors() {
 layoutMirrors();
 
 // ===================== 상태 =====================
+// 화면 정리(2026-12): 거울 · 어라운드뷰는 기본으로 끄고 🪞 버튼으로 켜요 (예전 저장값도 한 번 꺼 줌)
+if (!S.settings.uiClean1) { S.settings.uiClean1 = 1; S.settings.mirrors = false; }
 const G = {
   state: 'loading', mission: null, P: null, camMode: 0, simT: 0, keys: {}, touch: {},
   steerIn: 0, thrIn: 0, brkIn: 0, lookYaw: 0, lookPitch: 0, zoom: 1, lastLook: 0, camHeading: 0,
@@ -442,6 +445,8 @@ function setPlayer(own) {
   setupWear(G.P);
   if (old) { sim.reset(old.sim.x, old.sim.z, old.sim.heading); }
   syncPlayerModel(0);
+  mShiftUI();
+  if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 1단으로 넣고 출발하세요 — R: 윗단 · F: 아랫단 (화면 ▲▼) · N에서 한 번 더 내리면 후진 R', 'info', 5200), 1200);
 }
 function placeAt(sp) { placePlayer(sp.x, sp.z, sp.heading, sp.level); }
 function placePlayer(x, z, h, level = 'surface') {
@@ -500,6 +505,8 @@ function action(code) {
     case 'Digit1': case 'Numpad1': door(0); break;
     case 'Digit2': case 'Numpad2': door(1); break;
     case 'KeyE': interact(); break;
+    case 'KeyR': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(1); break;
+    case 'KeyF': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(-1); break;
     case 'KeyI': P.engine = !P.engine; if (P.engine) { audio.init(); audio.burst(0.6, 300, 'lowpass', 0.5); audio.tone(90, 0.5, 'sawtooth', 0.08); } toast(P.engine ? '🔑 시동 켜짐' : '🔑 시동 꺼짐', 'info', 1200); break;
     case 'KeyB': P.park = !P.park; toast(P.park ? '🅿️ 사이드브레이크 채움' : '사이드브레이크 풂', 'info', 1000); break;
     case 'KeyJ': P.cabin = !P.cabin; toast(P.cabin ? '🔆 실내등 켜짐' : '실내등 꺼짐', 'info', 1000); break;
@@ -508,7 +515,7 @@ function action(code) {
     case 'Digit3': toggleBis(); break;
     case 'Digit4': toggleSky(); break;
     case 'Digit5': toggleCamv(); break;
-    case 'KeyM': G.mirrorsOn = !G.mirrorsOn; toast(G.mirrorsOn ? '사이드미러 화면 켜짐' : '사이드미러 화면 꺼짐', 'info', 1000); break;
+    case 'KeyM': G.mirrorsOn = !G.mirrorsOn; S.settings.mirrors = G.mirrorsOn; save(); toast(G.mirrorsOn ? '🪞 거울 · 어라운드뷰 켜짐' : '🪞 거울 · 어라운드뷰 꺼짐 — 앞이 넓게 보여요', 'info', 1200); break;
     case 'Tab': toggleBigMap(true); break;
     case 'KeyN': openNav(); break;
     case 'F1': case 'Slash': pause(); show('help'); break;
@@ -634,6 +641,34 @@ function swPress(id) {
   else if (id === 'ann') { if (m && m.announce) m.announce(false); }
   swRender();
 }
+// 🎵 음악 플레이어
+const mp3 = new MusicPlayer(audio);
+const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function mpRender() {
+  const el = $('#musicp'), s = mp3.song;
+  $('#np-pill').classList.toggle('hidden', !mp3.playing && !mp3.pausedAt);
+  $('#np-pill .np-t').textContent = `${s.t} · ${s.a}`;
+  $('#np-pill [data-mp=toggle]').textContent = mp3.playing ? '⏸' : '▶';
+  $('#btn-music').classList.toggle('on', mp3.playing);
+  if (el.classList.contains('hidden')) return;
+  el.querySelector('.mp-now').innerHTML = `<div class="mp-art" style="--h:${(mp3.i * 57) % 360}">♪</div><div><b>${s.t}</b><span>${s.a} · ${s.mood}</span></div>`;
+  el.querySelector('[data-mp=toggle]').textContent = mp3.playing ? '⏸' : '▶';
+  el.querySelector('.mp-list').innerHTML = SONGS.map((x, i) => `<button data-song="${i}" class="${i === mp3.i ? 'cur' : ''}"><i>${i === mp3.i && mp3.playing ? '🔊' : i + 1}</i><b>${x.t}</b><span>${x.a}</span></button>`).join('');
+  mpTick();
+}
+function mpTick() {
+  const el = $('#musicp'); if (el.classList.contains('hidden')) return;
+  const p = mp3.pos, d = mp3.dur;
+  el.querySelector('.mp-bar i').style.width = (100 * p / d).toFixed(1) + '%';
+  el.querySelector('.mp-time').textContent = `${fmtT(p)} / ${fmtT(d)}`;
+}
+mp3.onChange = mpRender; mp3.onTick = () => { if (G.frame % 2 === 0) mpTick(); };
+function mpCmd(c) { if (c === 'toggle') { if (!mp3.playing) { try { BC().stopMusic(); } catch (e) { /* */ } } mp3.toggle(); } else if (c === 'next') mp3.next(); else if (c === 'prev') mp3.prev(); mpRender(); }
+$('#btn-music').onclick = () => { audio.init(); $('#musicp').classList.toggle('hidden'); mpRender(); };
+$('#musicp').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'), sg = e.target.closest('[data-song]'); if (e.target.closest('.mp-x')) { $('#musicp').classList.add('hidden'); return; } if (b) mpCmd(b.dataset.mp); if (sg) { try { BC().stopMusic(); } catch (er) { /* */ } mp3.pausedAt = 0; mp3.play(+sg.dataset.song); } });
+$('#musicp .mp-vol').oninput = (e) => mp3.setVol(+e.target.value);
+$('#np-pill').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'); if (b) mpCmd(b.dataset.mp); else { $('#musicp').classList.remove('hidden'); mpRender(); } });
+$('#btn-gap').onclick = () => { G.gapOn = !G.gapOn; $('#btn-gap').classList.toggle('on', G.gapOn); if (!G.gapOn) $('#bisdock').classList.add('hidden'); };
 $('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hidden'); $('#btn-sw').classList.toggle('on', !el.classList.contains('hidden')); swRender(); };
 $('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
 $('#t3-more').onclick = () => { S.settings.tfull = !S.settings.tfull; document.body.classList.toggle('tfull', S.settings.tfull); $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기'; save(); };
@@ -777,6 +812,21 @@ document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => {
   else b.addEventListener('click', () => { if (G.state === 'play') action(ACT[a]); });
 });
 document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.addEventListener('click', () => { if (G.state === 'play') setGear(b.dataset.g); }));
+// 수동 변속 (뉴 슈퍼 에어로시티 고상급): R 윗단 · F 아랫단 / 화면 ▲▼
+function mShift(d) {
+  const P = G.P; if (!P || !P.sim.manual || P.onFoot) return;
+  const r = P.sim.shift(d);
+  if (r === 'ok') { audio.thunk(0, 0.25); audio.tone(180, 0.05, 'square', 0.04); }
+  else if (r === 'grind') { audio.burst && audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast(P.sim.mg >= 0 && d < 0 && P.sim.vl * 3.6 > 3 && P.sim.mg === 0 ? '⚠️ 앞으로 가는 중엔 R(후진)이 안 들어가요 — 먼저 멈춰요' : '⚠️ 끼긱! 속도에 비해 너무 낮은 단이에요', 'warn', 1500); }
+  mShiftUI();
+}
+function mShiftUI() {
+  const P = G.P, el = $('#mshift'); if (!el) return;
+  const on = !!(P && P.sim.manual && !P.onFoot);
+  el.classList.toggle('hidden', !on); document.body.classList.toggle('manual', on);
+  if (on) { const g = P.sim.mg; el.querySelector('b').textContent = g === -1 ? 'R' : g === 0 ? 'N' : String(g); }
+}
+$('#mshift').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-sh]'); if (b) { e.preventDefault(); mShift(+b.dataset.sh); } });
 function setGear(g) {
   const P = G.P;
   if ((g === 'R' && P.sim.vl > 1) || (g === 'D' && P.sim.vl < -1) || (g === 'P' && P.sim.kmh > 3)) return toast('먼저 차를 멈추고 기어를 바꿔요', 'warn', 1500);
@@ -940,6 +990,7 @@ function toggleAssist(mode) {
   if (mode === 2 && !hasOpt(P.own, 'hda2')) return toast("🤖 자율주행은 '고속도로 주행 보조 2' 옵션이 있어야 해요 — 차고 → 옵션에서 달 수 있어요 (스마트 크루즈 O는 그냥 돼요)", 'warn', 4000);
   if (mode === 2 && !road) return toast('도로 위에서만 자율주행을 켤 수 있어요', 'warn');
   autod.engage(mode, P.sim, road);
+  if (mode === 2 && !(mp3 && mp3.playing)) setTimeout(() => toast('🎵 자율주행 중엔 위쪽 🎵 버튼으로 노래를 들어 보세요', 'info', 3500), 5000);
   if (mode === 2) toast(`🤖 자율주행 시작! ${nav.active ? '내비 경로를 따라가요' : '길을 따라가요 (내비 목적지를 정하면 거기까지 가요)'} · 제한속도 자동 · 깜빡이(Z/X)로 차로 변경 · 느린 차는 알아서 추월 · 브레이크(S)나 U로 끄기`, 'good', 4500);
   else toast(`🚗 스마트 크루즈 켜짐 · ${autod.set}km/h${autod.autoSpd ? ' (제한속도 자동)' : ''} · +/-: 속도 · Y: 제한속도 자동 · T: 차간거리 · S: 끄기${autod.onHwy ? '' : ' · 고속도로에선 구간 속도를 자동 유지'}`, 'good', 3500);
   audio.beep();
@@ -1033,6 +1084,7 @@ function quest(id, n) { questAdd(S, id, n, (q) => { toast(`📋 일일 퀘스트
 const ctx = {
   scene, audio, toast, hint, addMoney, fine, save: S, quest, bc: { stopAnnounce: (a, b, c) => BC().stopAnnounce(a, b, c) }, careerFare: (f) => { if (!G.careerDrive) return false; careerDriveFare(f); return true; }, careerKind: () => { if (G.careerDrive && S.career) S.career.rep = Math.min(100, S.career.rep + 0.3); },
   get P() { return G.P; },
+  get autod() { return { active: !!autod.on }; },
   get road() { return G.road; },
   get traffic() { return traffic; },
   get input() { return { handbrake: key('Space') || (G.P && G.P.park) }; },
@@ -1368,7 +1420,10 @@ function updatePlay(dt) {
   if (G.frame % 12 === 0) swRender();
   // 🚏 BIS 단말기: 앞차 · 그다음 앞차 · 뒷차 · 지금 시각 (오른쪽 위)
   { const gp = G.mission && G.mission.gap, el = $('#bisdock');
-    if (gp && gp.info && !P.onFoot) {
+    // 배차 간격 단말기는 🚌 배차 버튼을 눌러야 보여요 (앞이 잘 보이게) · 배차실 문자가 오면 잠깐 버튼이 깜빡여요
+    $('#btn-gap').classList.toggle('hidden', !(gp && gp.info && !P.onFoot));
+    if (G.mission && G.mission.disp && G.mission.t - G.mission.disp.t < 8) $('#btn-gap').classList.add('ping'); else $('#btn-gap').classList.remove('ping');
+    if (gp && gp.info && !P.onFoot && G.gapOn) {
       if (el.classList.contains('hidden')) el.classList.remove('hidden');
       G.bdT = (G.bdT || 0) - dt;
       if (G.bdT <= 0) {
@@ -1477,7 +1532,7 @@ function updatePlay(dt) {
   let impact = 0;
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
-    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine }, { grip: env.grip, noFuel }));
+    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on }, { grip: env.grip, noFuel }));
     // AI 차량과 충돌
     for (const a of traffic.cars) {
       if (!a.active) continue;
@@ -1782,7 +1837,7 @@ function syncPlayerModel(dt, blinkOn = false) {
   for (const w of o.wipers) w.rotation.z = P.wiper ? -1.45 + (0.5 - 0.5 * Math.cos(P.wiperPh)) * 1.35 : lerp(w.rotation.z, -1.45, 0.2);
   const dashHiOn = dashHi.style.display === 'block';
   if (o.dash && G.frame % (dashHiOn ? 2 : Q === 'low' ? 10 : 5) === 0) {
-    o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn });
+    o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn });
   }
   // 작은 화면: 왼쪽 내비 카드가 미션 카드를 가리면 미션 카드를 내비 카드 오른쪽으로
   if (G.frame % 15 === 7) {
@@ -1992,7 +2047,7 @@ function render() {
   }
   // ---- 작은 어라운드뷰 · 문 카메라 ----
   const inVeh = G.state === 'play' && P && !P.onFoot && !G.photo && !G.demo;
-  const showAround = inVeh && S.settings.aroundMini !== false && !camv.on && cam !== 'free' && cam !== 'svm';
+  const showAround = inVeh && G.mirrorsOn && S.settings.aroundMini !== false && !camv.on && cam !== 'free' && cam !== 'svm'; // 🪞 화면 보조 버튼 하나로 거울 · 어라운드뷰를 같이 켜고 꺼요
   const isBus = inVeh && P.spec.type === 'bus';
   const dOpen = isBus && P.obj.doors && P.obj.doors.some((d) => d.t > 0.05);
   const showDoor = dOpen && (cam === 'driver' || cam === 'interior');
@@ -2104,7 +2159,7 @@ function updateHud(dt) {
   sg.fillStyle = '#fff'; sg.textAlign = 'center'; sg.font = '800 76px "Noto Sans KR", sans-serif';
   sg.fillText(Math.round(kmh), cx, cy + 8);
   sg.font = '600 22px "Noto Sans KR", sans-serif'; sg.fillStyle = '#9fb3c0'; sg.fillText('km/h', cx, cy + 40);
-  const gear = !P.engine ? 'OFF' : P.gearMode !== 'auto' ? P.gearMode : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? (key('Space') || P.park ? 'P' : 'N') : P.spec.ev ? 'D' : 'D' + sim.gearN;
+  const gear = !P.engine ? 'OFF' : sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : sim.mg + '단') : P.gearMode !== 'auto' ? P.gearMode : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? (key('Space') || P.park ? 'P' : 'N') : P.spec.ev ? 'D' : 'D' + sim.gearN;
   const camN = CAMS[G.camMode][0];
   const hs = $('#hudspeed'), showHs = !P.onFoot && (showPads || camN === 'driver' || camN === 'interior');
   hs.classList.toggle('hidden', !showHs);

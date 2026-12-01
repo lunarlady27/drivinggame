@@ -31,6 +31,10 @@ export class VehicleSim {
     this.gripBase = (isBus ? 0.78 : 1.0) * (1 + 0.06 * tune.handling) * bigWheel * (opt('awd') ? 1.05 : 1);
     this.ev = !!spec.ev;
     this.gears = isBus ? 6 : 7;
+    // 수동 변속 (뉴 슈퍼 에어로시티 고상급: 1~5단 + R) — 단마다 엔진이 최고 회전수에 닿는 속도(km/h)
+    this.manual = spec.manual || 0;
+    this.mTop = this.manual ? [0, 17, 30, 47, 66, 92] : null;
+    this.mg = 0; this.shiftT = 0;
     this.redline = isBus ? 2600 : spec.hp > 400 ? 7200 : 6500;
     this.reset(0, 0, 0);
   }
@@ -38,7 +42,7 @@ export class VehicleSim {
     this.x = x; this.z = z; this.heading = heading;
     this.vx = 0; this.vz = 0; this.vl = 0; this.vs = 0;
     this.steer = 0; this.yawRate = 0;
-    this.gear = 'D'; this.gearN = 1; this.rpm = 800;
+    this.gear = 'D'; this.gearN = 1; this.rpm = 800; this.mg = 0; this.shiftT = 0;
     this.pitch = 0; this.rollA = 0; this.accel = 0;
     this.reverseHold = 0; this.slip = 0; this.throttle = 0; this.brakeIn = 0;
     this.odo = 0; this.lastImpact = 0; this.level = 'surface';
@@ -49,6 +53,19 @@ export class VehicleSim {
     if (k.y !== undefined && this.py !== undefined && Math.abs(k.y - this.py) > 3) return false; // 다른 높이의 고가 방호벽
     const lv = k.lvl || 'surface';
     return (lv === 'both' && this.level !== 'hwy') || lv === this.level;
+  }
+  // 수동 변속: d = +1 윗단 / -1 아랫단. 돌려줌: 'ok' | 'grind'(못 들어감) | 'none'
+  shift(d) {
+    if (!this.manual) return 'none';
+    const kmh = this.vl * 3.6;
+    let n = this.mg + d;
+    if (n > this.manual) return 'none';
+    if (n < -1) return 'none';
+    if (n === -1 && kmh > 3) return 'grind'; // 앞으로 가는 중엔 R 이 안 들어가요
+    if (n >= 1 && kmh < -2) return 'grind';
+    if (n >= 1 && this.mTop[n] < Math.abs(kmh) * 0.95) return 'grind'; // 너무 낮은 단 (엔진 과회전)
+    this.mg = n; this.shiftT = 0.35;
+    return 'ok';
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get kmh() { return Math.abs(this.vl) * 3.6; }
@@ -63,7 +80,25 @@ export class VehicleSim {
     let drive = 0, brake = 0;
 
     const gm = inp.gearMode || 'auto';
-    if (gm !== 'auto') {
+    const man = this.manual && !inp.autoShift;
+    if (this.manual && inp.autoShift) {
+      // 자율주행 중엔 기사님 대신 알아서 변속 (자동화 수동)
+      const kmhA = Math.abs(vl) * 3.6;
+      if (this.mg <= 0 && thr > 0) this.mg = 1;
+      while (this.mg >= 1 && this.mg < this.manual && kmhA > this.mTop[this.mg] * 0.8) this.mg++;
+      while (this.mg > 1 && kmhA < this.mTop[this.mg - 1] * 0.45) this.mg--;
+    }
+    this.shiftT = Math.max(0, this.shiftT - dt);
+    if (man) {
+      // 수동: 기어가 들어가 있어야 차가 나가요 (N = 공회전) · 변속하는 동안(클러치)은 힘이 끊겨요
+      this.gear = this.mg === -1 ? 'R' : 'D';
+      if (brk > 0) brake = brk;
+      if (this.shiftT <= 0) {
+        if (this.mg >= 1) drive = thr;
+        else if (this.mg === -1) { if (vl > 0.3) brake = Math.max(brake, thr); else drive = -thr; }
+      }
+      this.reverseHold = 0;
+    } else if (gm !== 'auto') {
       // 수동 기어 레버 (P·R·N·D)
       this.gear = gm === 'R' ? 'R' : 'D';
       if (gm === 'D') { drive = thr; if (brk > 0) brake = brk; }
@@ -87,6 +122,12 @@ export class VehicleSim {
     if (drive > 0) {
       F = drive * Math.min(traction, this.power / Math.max(Math.abs(vl), 2.2));
       if (vl >= this.vmax) F = 0;
+      if (man && this.mg >= 1) {
+        const top = this.mTop[this.mg] / 3.6, lo = this.mg >= 2 ? this.mTop[this.mg - 1] / 3.6 * 0.45 : 0;
+        if (vl >= top) F = 0; // 회전 제한 (이 단에선 더 못 올라가요 → 윗단으로)
+        else if (vl < lo) F *= clamp(0.18 + (vl / Math.max(lo, 0.1)) * 0.82, 0.18, 1); // 높은 단 저속: 힘이 없어요 (덜덜)
+        F *= 1 + (this.manual - this.mg) * 0.06; // 낮은 단일수록 힘이 세요
+      }
     } else if (drive < 0) {
       F = drive * Math.min(traction, this.mass * 3.2);
       if (vl < -(this.isBus ? 4 : 6)) F = 0;
@@ -94,7 +135,7 @@ export class VehicleSim {
     let a = F / this.mass;
     const sgn = Math.sign(vl);
     a -= sgn * (this.roll + this.drag * vl * vl) / this.mass;
-    if (drive === 0 && Math.abs(vl) > 0.1) a -= sgn * (this.isBus ? 0.6 : 0.35) * (this.ev ? 1.4 : 1); // 엔진/회생 제동
+    if (drive === 0 && Math.abs(vl) > 0.1) a -= sgn * (this.isBus ? 0.6 : 0.35) * (this.ev ? 1.4 : 1) * (man ? (this.mg === 0 || this.shiftT > 0 ? 0.4 : 1 + (this.manual - Math.max(1, this.mg)) * 0.22) : 1); // 엔진/회생 제동 (수동은 낮은 단일수록 엔진 브레이크가 세요)
     let decel = brake * this.brakeDecel * Math.min(1, grip + 0.2);
     if (inp.handbrake) decel += 5.5 * grip;
     if (decel > 0) {
@@ -136,7 +177,17 @@ export class VehicleSim {
 
     // 기어 / rpm (표시용)
     if (this.ev) { this.gearN = 1; this.rpm = 0; }
-    else {
+    else if (this.manual) {
+      const idle = 600, kmhN = spd * 3.6;
+      let target;
+      if (this.mg === 0 || this.shiftT > 0) target = idle + thr * (this.redline - idle) * 0.9; // 기어 빠짐: 밟으면 헛돌아요
+      else {
+        const g = Math.max(1, this.mg), rs = (kmhN / this.mTop[g]) * this.redline;
+        target = Math.max(rs, kmhN < this.mTop[g] * 0.3 ? idle + thr * 900 : idle * 0.9); // 출발할 땐 반클러치
+      }
+      this.rpm = lerp(this.rpm, Math.min(this.redline * 1.03, target), this.mg === 0 ? 0.08 : 0.2);
+      this.gearN = this.mg;
+    } else {
       const top = this.vmax;
       const ratios = [0.16, 0.3, 0.45, 0.6, 0.75, 0.88, 1.0].slice(-this.gears);
       let g = 0;
