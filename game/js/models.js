@@ -557,7 +557,7 @@ const PROFILES = {
 // zen70: G70급 — 검은 대시 · 아날로그 두 눈 계기판 · 위로 솟은 화면 · 4스포크 · 밝은 회색 퀼팅
 // grn7: 그랜저(GN7) 캘리그래피 — 흰 운전대(가로 한 줄 스포크) · 긴 화면 · 구릿빛 띠 · 주황 무드등
 // pleosR: 더 뉴 그랜저 — 붉은 갈색 가죽 · 운전대 앞 얇은 띠 화면 · 가운데 큰 태블릿 화면 · 주황 무드등
-// pleosB: 아이오닉 3급 — 베이지 실내 · 띠 화면 + 큰 태블릿 화면 · 문짝 둥근 스피커 · 흰 무드등
+// pleosB: 디 올 뉴 아반떼 — 베이지 실내 · 띠 화면 + 큰 태블릿 화면 · 문짝 둥근 스피커 · 흰 무드등
 const CABIN = {
   bay: { dash: 0x222326, top: 0x18191b, seat: 0x5a3d2f, door: 0x2b2c2f, band: 0x6f7377, amb: 0x2f86ff, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'bay', layout: 'curved' },
   zenW: { dash: 0xe7e3db, top: 0x343f4b, seat: 0xece8df, door: 0xe9e5dd, band: 0x2b333c, amb: 0x9b6dff, rim: 0xe9e6df, pad: 0xe9e6df, wheel: 'zen2', layout: 'pano', quilt: true },
@@ -570,7 +570,7 @@ export function cabinOf(id) {
   if (!id) return null;
   if (id === 'hb_grandia') return 'pleosR';
   if (id === 'hb_grandia_c') return 'grn7';
-  if (id === 'hb_ionix3') return 'pleosB';
+  if (id === 'hb_adel' || id === 'hb_ionix3') return 'pleosB'; // 디 올 뉴 아반떼
   if (id === 'zn_70' || id === 'zn_gt') return 'zen70';
   if (id.startsWith('zn_')) return 'zenW';
   if (id.startsWith('bm_')) return 'bay';
@@ -758,7 +758,12 @@ export function buildCar(spec, opts = {}) {
   // 차체 윗면(베벨 포함)이 허리선보다 살짝 높아서, 실내 부품 높이를 그 위로 맞춤
   const topY = belt + 0.06;
   const cY = Math.max(hoodY, topY - 0.12);
-  const CB = !lod && CABIN[cabinOf(spec.id)];
+  let CB = !lod && CABIN[cabinOf(spec.id)];
+  // 산 차에서 고른 시트(가죽 종류 · 색)를 실내에 반영
+  if (!lod && opts.interior && opts.interior.color) {
+    const SC = { black: 0x1e1e20, gray: 0x7d8085, beige: 0xcdb894, brown: 0x6b4a35, white: 0xe9e5dd, red: 0x7f2f26, navy: 0x27324a }[opts.interior.color];
+    if (SC !== undefined) CB = { ...(CB || { dash: 0x2a2b2e, top: 0x18191b, door: 0x2a2b2e, band: 0x55595e, amb: null, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'std', layout: 'std' }), seat: SC, quilt: opts.interior.seat === 'quilt' || (CB && CB.quilt && opts.interior.seat === 'nappa') };
+  }
   if (!lod) {
     const mDash = CB ? cabMat(CB.dash) : MAT.interior, mTop = CB ? cabMat(CB.top) : MAT.black, mSeat = CB ? cabMat(CB.seat, { quilt: CB.quilt }) : MAT.seat;
     M.add(GEO.box, CB ? mTop : mDash, mx(0, cY + 0.02, dashZ, 0, 0, 0, W * 0.82, 0.18, 0.42));

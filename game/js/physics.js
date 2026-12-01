@@ -1,4 +1,5 @@
 import { hasOpt } from './state.js';
+import { ptPerf } from './data.js';
 import { clamp, lerp } from './util.js';
 import { queryColliders, blocked, obNearest } from './world.js';
 
@@ -12,21 +13,22 @@ export class VehicleSim {
     const tune = own.tune || { engine: 0, brake: 0, handling: 0 };
     const opt = (id) => spec.type !== 'bus' && hasOpt(own, id);
     const perf = opt('perf') ? 1.08 : 1, bigWheel = opt('wheel19') ? 1.02 : 1;
+    const ptm = spec.type !== 'bus' && spec.trims ? ptPerf(spec, own.trim || 0).mult : 1; // 고른 엔진의 힘
     const isBus = spec.type === 'bus';
     this.isBus = isBus;
     this.mass = spec.mass;
     this.len = spec.len; this.wid = spec.wid;
     this.wb = isBus ? spec.wb : spec.len * ({ hatch: 0.67, boxy: 0.7, cuv: 0.64, coupe: 0.6, suv: 0.6, suv_l: 0.6, mpv: 0.6, gwagon: 0.59, pickup: 0.62 }[spec.body] || 0.585);
     // 버스: 시원하게 달리도록 힘 · 최고속도를 높임 (시내버스도 최고 약 120km/h)
-    this.power = (spec.mass * 385.8 / spec.acc) * 1.18 * (1 + 0.08 * tune.engine) * (isBus ? 1.35 : 1) * perf;
-    this.vmax = ((isBus ? Math.min(Math.max(spec.vmax, 100) * 1.2, 130) : spec.vmax) / 3.6) * (1 + 0.03 * tune.engine);
+    this.power = (spec.mass * 385.8 / spec.acc) * 1.18 * (1 + 0.08 * tune.engine) * (isBus ? 1.35 : 1) * perf * ptm;
+    this.vmax = ((isBus ? Math.min(Math.max(spec.vmax, 100) * 1.2, 130) : spec.vmax) / 3.6) * (1 + 0.03 * tune.engine) * Math.min(1.1, Math.pow(ptm, 0.2));
     this.roll = spec.mass * G * 0.012;
     this.drag = Math.max(0.15, (this.power / this.vmax - this.roll) / (this.vmax * this.vmax));
     this.brakeDecel = (isBus ? 5.0 : 8.6) * (1 + 0.1 * tune.brake) * (perf > 1 ? 1.1 : 1);
-    this.maxSteer = Math.asin(clamp(this.wb / spec.turnR, 0.05, 0.95));
+    this.maxSteer = Math.asin(clamp(this.wb / (spec.turnR * (opt('rearwheel') ? 0.92 : 1)), 0.05, 0.95));
     this.steerRate = isBus ? 0.75 : 1.7;
     this.v0 = isBus ? 11 : 17;
-    this.gripBase = (isBus ? 0.78 : 1.0) * (1 + 0.06 * tune.handling) * bigWheel;
+    this.gripBase = (isBus ? 0.78 : 1.0) * (1 + 0.06 * tune.handling) * bigWheel * (opt('awd') ? 1.05 : 1);
     this.ev = !!spec.ev;
     this.gears = isBus ? 6 : 7;
     this.redline = isBus ? 2600 : spec.hp > 400 ? 7200 : 6500;

@@ -407,7 +407,7 @@ function setPlayer(own) {
   if (old) { disposeObj(old.obj); if (old.person) scene.remove(old.person); }
   const route = G.routeForSign;
   const obj = buildVehicle(spec, {
-    color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company,
+    color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company, interior: own.interior,
     route: route ? route.id : '회송', dest: route ? route.dest : '차고지', routeColor: route ? ROUTE_COLORS[route.type] : '#555',
   });
   scene.add(obj.group);

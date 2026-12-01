@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { drawCityMap, mapView, cityBox } from './mapdraw.js';
 import { SUBWAY, nextArrivals } from './subway.js';
-import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits } from './data.js';
+import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf } from './data.js';
 import { huTheme, huName } from './headunit.js';
 import { S, save, newOwned, ownedBy, hasOpt, trimName, exportCode, importCode, cloudStatus } from './state.js';
 import { buildVehicle, buildAvatar, AVATAR_OPTS } from './models.js';
@@ -210,45 +210,58 @@ function busSetup(modeId) {
 }
 
 // ===== 판매점 =====
-let shopBrand = 'hanbit', shopSel = null, compare = [], shopCfg = { trim: 0, opts: [] };
+let shopBrand = 'hanbit', shopSel = null, compare = [], shopCfg = { trim: 0, opts: [], seat: null, scol: null };
 function renderShop() {
   refreshMoney();
   $('#shop-brands').innerHTML = `<div class="sec">승용차 전시장</div>` + BRANDS.filter((b) => b.kind === 'car').map(brandBtn).join('') + `<div class="sec">버스 전시장</div>` + BRANDS.filter((b) => b.kind === 'bus').map(brandBtn).join('');
   function brandBtn(b) { return `<button class="brand ${shopBrand === b.id ? 'sel' : ''}" data-b="${b.id}"><i style="background:${b.color}">${b.en[0]}</i><span><b>${b.name}</b><small>${b.note}</small></span></button>`; }
   $$('#shop-brands .brand').forEach((x) => x.onclick = () => { shopBrand = x.dataset.b; shopSel = null; renderShop(); });
   const list = ALL.filter((v) => v.brand === shopBrand && !v.hidden);
-  if (!shopSel || shopSel.brand !== shopBrand) { shopSel = list[0]; shopCfg = { trim: 0, opts: [] }; }
+  if (!shopSel || shopSel.brand !== shopBrand) { shopSel = list[0]; shopCfg = { trim: 0, opts: [], seat: null, scol: null }; }
   $('#shop-list').innerHTML = list.map((v) => {
     const owned = S.owned.some((o) => o.id === v.id);
     return `<button class="vcard ${shopSel.id === v.id ? 'sel' : ''}" data-v="${v.id}"><b>${v.name}</b><small>${v.cls}${v.ev ? ' · ⚡전기' : ''}</small><small class="ref">${v.trims ? `트림 ${v.trims.length}개${v.hasHybrid ? ' · <span class="ptag k-hev">하이브리드</span>' : ''}${v.kinds && v.kinds.includes('diesel') ? ' · 디젤' : ''}` : (v.ref ? '모티브: ' + v.ref : v.cls)}</small><em>${won(v.price)}${v.trims && v.trims.length > 1 ? '~' : ''}</em>${owned ? '<span class="badge">보유</span>' : ''}</button>`;
   }).join('');
-  $$('#shop-list .vcard').forEach((x) => x.onclick = () => { shopSel = BY_ID[x.dataset.v]; shopCfg = { trim: 0, opts: [] }; renderShop(); });
+  $$('#shop-list .vcard').forEach((x) => x.onclick = () => { shopSel = BY_ID[x.dataset.v]; shopCfg = { trim: 0, opts: [], seat: null, scol: null }; renderShop(); });
   const v = shopSel;
   const isCar = v.type === 'car' && v.trims;
   const std = isCar ? trimStd(v, shopCfg.trim) : [];
-  shopCfg.opts = shopCfg.opts.filter((o) => !std.includes(o));
-  const total = isCar ? v.trims[shopCfg.trim].p + shopCfg.opts.reduce((a, o) => a + OPT_BY_ID[o].price, 0) : v.price;
+  shopCfg.opts = shopCfg.opts.filter((o) => !std.includes(o) && optFits(OPT_BY_ID[o], v));
+  // 시트: 이 차에서 고를 수 있는 것만 · 색도 시트 종류에 맞게
+  const trP = isCar ? v.trims[shopCfg.trim].p : 0, sch = isCar ? seatChoices(v, trP) : [];
+  if (isCar && !sch.includes(shopCfg.seat)) shopCfg.seat = sch[0];
+  const scs = isCar ? seatColors(shopCfg.seat) : [];
+  if (isCar && !scs.includes(shopCfg.scol)) shopCfg.scol = scs[0];
+  const seatP = isCar ? seatPrice(v, shopCfg.seat, trP) : 0;
+  const optSum = shopCfg.opts.reduce((a, o) => a + optPrice(OPT_BY_ID[o], v), 0);
+  const total = isCar ? v.trims[shopCfg.trim].p + optSum + seatP : v.price;
+  const pf = isCar ? ptPerf(v, shopCfg.trim) : null;
   $('#shop-detail').innerHTML = `
     <div class="pv" id="shop-pv"></div>
     <div class="dt-head"><div><h2>${vehTitle(v)}</h2><p>${v.cls}${v.ref ? (isCar ? ' · ' + v.ref : ' · 모티브: ' + v.ref) : ''}${v.type === 'bus' ? (v.low ? ' · 저상(바닥 낮음)' : ' · 고상(계단 있음)') : ' · 📺 ' + huName(huTheme(v))}</p></div><div class="price">${won(total)}</div></div>
-    ${isCar ? `<div class="trimbox"><div class="tb-h">① 트림 고르기</div>${[...new Set(v.trims.map((t) => t.pt))].map((pt) => { const k = v.trims.find((t) => t.pt === pt).kind; return `<div class="ptrow"><span class="ptag k-${k}">${PT_NAME[k] || pt}</span><small>${pt}</small></div><div class="trims">${v.trims.map((t, i) => (t.pt !== pt ? '' : `<button class="${shopCfg.trim === i ? 'sel' : ''}" data-ti="${i}"><b>${t.n}</b><small>${won(t.p)}</small></button>`)).join('')}</div>`; }).join('')}
-      <div class="tb-h">② 옵션 고르기 <small>(✔ 기본 포함은 이 트림에 이미 들어 있어요 · 옵션 가격은 게임용)</small></div>
-      <div class="optlist">${OPTIONS.filter((o) => optFits(o, v)).map((o) => { const inc = std.includes(o.id), on = inc || shopCfg.opts.includes(o.id); return `<label class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><input type="checkbox" data-o="${o.id}" ${on ? 'checked' : ''} ${inc ? 'disabled' : ''}><span class="oi">${o.icon}</span><span><b>${o.name}</b><small>${o.desc}</small></span><em>${inc ? '기본 포함' : '+' + won(o.price)}</em></label>`; }).join('')}</div>
-      <div class="tb-sum">트림 ${won(v.trims[shopCfg.trim].p)} + 옵션 ${won(total - v.trims[shopCfg.trim].p)} = <b>${won(total)}</b></div></div>` : ''}
+    ${isCar ? `<div class="trimbox"><div class="tb-h">① 엔진 · 트림 고르기 <small>(엔진마다 힘이 달라요)</small></div>${[...new Set(v.trims.map((t) => t.pt))].map((pt) => { const i0 = v.trims.findIndex((t) => t.pt === pt), k = v.trims[i0].kind, pp = ptPerf(v, i0); return `<div class="ptrow"><span class="ptag k-${k}">${PT_NAME[k] || pt}</span><small>${pt}</small><small class="ptperf">⚙️ 약 ${pp.hp}마력 · 0→100km/h ${pp.acc}초</small></div><div class="trims">${v.trims.map((t, i) => (t.pt !== pt ? '' : `<button class="${shopCfg.trim === i ? 'sel' : ''}" data-ti="${i}"><b>${t.n}</b><small>${won(t.p)}</small></button>`)).join('')}</div>`; }).join('')}
+      <div class="tb-h">② 시트 · 실내 색 <small>(차값 · 브랜드에 따라 고를 수 있는 가죽이 달라요 · 운전석 시점에서 보여요)</small></div>
+      <div class="trims seats">${sch.map((id) => { const x = SEAT_BY_ID[id], p = seatPrice(v, id, trP); return `<button class="${shopCfg.seat === id ? 'sel' : ''}" data-seat="${id}"><b>${x.name}</b><small>${p ? '+' + won(p) : '기본'}</small></button>`; }).join('')}</div>
+      <div class="scols">${scs.map((id) => { const c = SEAT_COLORS.find((x) => x.id === id); return `<button class="scol ${shopCfg.scol === id ? 'sel' : ''}" data-scol="${id}" title="${c.name}"><i style="background:${c.c}"></i>${c.name}</button>`; }).join('')}</div>
+      <div class="tb-h">③ 옵션 고르기 <small>(이 차에서 고를 수 있는 옵션만 보여요 · ✔ 기본 포함은 이 트림에 이미 들어 있어요 · 가격은 게임용)</small></div>
+      <div class="optlist">${OPTIONS.filter((o) => optFits(o, v)).map((o) => { const inc = std.includes(o.id), on = inc || shopCfg.opts.includes(o.id); return `<label class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><input type="checkbox" data-o="${o.id}" ${on ? 'checked' : ''} ${inc ? 'disabled' : ''}><span class="oi">${o.icon}</span><span><b>${optName(o, v)}</b><small>${o.desc}</small></span><em>${inc ? '기본 포함' : '+' + won(optPrice(o, v))}</em></label>`; }).join('')}</div>
+      <div class="tb-sum">트림 ${won(v.trims[shopCfg.trim].p)}${seatP ? ` + 시트 ${won(seatP)}` : ''} + 옵션 ${won(optSum)} = <b>${won(total)}</b></div></div>` : ''}
     ${specBars(v)}
     <div class="dt-btns"><button class="primary" id="buy">구매하기</button><button id="cmp">${compare.includes(v.id) ? '비교에서 빼기' : '성능 비교에 담기'}</button></div>`;
   if (!preview) preview = new Preview();
   preview.mount($('#shop-pv'));
   preview.show(v, { color: v.type === 'bus' ? undefined : '#1c3a72', livery: v.livery, route: v.type === 'bus' ? '000' : undefined, dest: '빛고을 판매점', routeColor: '#22bfb0' });
   $$('#shop-detail [data-ti]').forEach((b) => b.onclick = () => { shopCfg.trim = Number(b.dataset.ti); renderShop(); });
+  $$('#shop-detail [data-seat]').forEach((b) => b.onclick = () => { shopCfg.seat = b.dataset.seat; renderShop(); });
+  $$('#shop-detail [data-scol]').forEach((b) => b.onclick = () => { shopCfg.scol = b.dataset.scol; renderShop(); });
   $$('#shop-detail [data-o]').forEach((c) => c.onchange = () => { const id = c.dataset.o; shopCfg.opts = c.checked ? [...shopCfg.opts, id] : shopCfg.opts.filter((x) => x !== id); renderShop(); });
   $('#buy').onclick = async () => {
     const what = isCar ? `${vehTitle(v)} ${v.trims[shopCfg.trim].pt} ${v.trims[shopCfg.trim].n}` : vehTitle(v);
-    const optTxt = isCar && shopCfg.opts.length ? `<p class="muted">옵션: ${shopCfg.opts.map((o) => OPT_BY_ID[o].name).join(', ')}</p>` : '';
+    const optTxt = isCar ? `<p class="muted">엔진: ${v.trims[shopCfg.trim].pt} (약 ${pf.hp}마력) · 시트: ${SEAT_BY_ID[shopCfg.seat].name} ${SEAT_COLORS.find((c) => c.id === shopCfg.scol).name}${shopCfg.opts.length ? `<br>옵션: ${shopCfg.opts.map((o) => optName(OPT_BY_ID[o], v)).join(', ')}` : ''}</p>` : '';
     if (S.money < total) return modal(`<h3>돈이 부족해요</h3><p>${won(total - S.money)}이 더 필요해요.<br>버스 운전 모드나 미션으로 돈을 모아 보세요!</p>`);
     if (!(await confirmBox(`<h3>${what}</h3>${optTxt}<p>${won(total)}에 구매할까요?</p><p class="muted">구매 후 남는 돈: ${won(S.money - total)}</p>`))) return;
     S.money -= total;
-    const o = newOwned(v.id, { color: v.type === 'bus' ? '#ffffff' : '#eeeeec', trim: isCar ? shopCfg.trim : 0, opts: isCar ? [...shopCfg.opts] : [], paid: total });
+    const o = newOwned(v.id, { color: v.type === 'bus' ? '#ffffff' : '#eeeeec', trim: isCar ? shopCfg.trim : 0, opts: isCar ? [...shopCfg.opts] : [], paid: total, interior: isCar ? { seat: shopCfg.seat, color: shopCfg.scol } : undefined });
     S.owned.push(o); S.current = o.uid; save();
     app.audio?.coin();
     await modal(`<h3>🎉 구매 완료!</h3><p>${vehTitle(v)}이(가) ${v.type === 'bus' ? '버스 차고' : '내 차고'}에 들어왔어요.<br>번호판: <b>${o.plate}</b></p>`);
@@ -273,6 +286,14 @@ function renderShop() {
   }
 }
 
+// 차고: 지금 시트 · 바꾸기
+function seatBox(spec, sel) {
+  const it = sel.interior || { seat: seatChoices(spec)[0], color: 'black' };
+  const cur = SEAT_BY_ID[it.seat], col = SEAT_COLORS.find((c) => c.id === it.color) || SEAT_COLORS[0];
+  return `<div class="seatbox"><div class="tb-h">💺 시트 · 실내 색 — 지금: <b>${cur ? cur.name : '-'} · ${col.name}</b> <small>(바꾸면 공임 포함)</small></div>
+    <div class="trims seats">${seatChoices(spec).map((id) => `<button class="${it.seat === id ? 'sel' : ''}" ${it.seat === id ? 'disabled' : `data-gseat="${id}"`}><b>${SEAT_BY_ID[id].name}</b><small>${it.seat === id ? '장착됨' : won(Math.round(seatPrice(spec, id) * 1.3 + 300000))}</small></button>`).join('')}</div>
+    <div class="scols">${seatColors(it.seat).map((id) => { const c = SEAT_COLORS.find((x) => x.id === id); return `<button class="scol ${it.color === id ? 'sel' : ''}" ${it.color === id ? 'disabled' : `data-gscol="${id}"`}><i style="background:${c.c}"></i>${c.name}</button>`; }).join('')}</div></div>`;
+}
 // ===== 차고 =====
 let garageSel = {}, garageTab = 'info';
 function renderGarage(type) {
@@ -323,8 +344,10 @@ function renderGarage(type) {
     };
   } else if (garageTab === 'opt') {
     const std = trimStd(spec, sel.trim || 0);
-    body.innerHTML = `<div class="optlist">${OPTIONS.filter((o) => optFits(o, spec)).map((o) => { const inc = std.includes(o.id), on = hasOpt(sel, o.id); return `<div class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><span class="oi">${o.icon}</span><span><b>${o.name}</b><small>${o.desc}</small></span>${on ? `<em>${inc ? '트림 기본' : '장착됨'}</em>${!inc ? `<button data-rm="${o.id}">떼기</button>` : ''}` : `<button class="primary" data-add="${o.id}">달기 ${won(Math.round(o.price * 1.2))}</button>`}</div>`; }).join('')}</div><p class="muted">구매 후에 다는 옵션은 출고 때보다 20% 비싸요 (공임 포함). 떼어도 환불은 없어요.</p>`;
-    $$('[data-add]', body).forEach((b) => b.onclick = () => { const o = OPT_BY_ID[b.dataset.add]; pay(Math.round(o.price * 1.2), o.name + ' 장착', () => { sel.opts = [...(sel.opts || []), o.id]; }); });
+    body.innerHTML = `${spec.type !== 'bus' ? seatBox(spec, sel) : ''}<div class="optlist">${OPTIONS.filter((o) => optFits(o, spec)).map((o) => { const inc = std.includes(o.id), on = hasOpt(sel, o.id); return `<div class="opt ${on ? 'on' : ''} ${inc ? 'inc' : ''}"><span class="oi">${o.icon}</span><span><b>${optName(o, spec)}</b><small>${o.desc}</small></span>${on ? `<em>${inc ? '트림 기본' : '장착됨'}</em>${!inc ? `<button data-rm="${o.id}">떼기</button>` : ''}` : `<button class="primary" data-add="${o.id}">달기 ${won(Math.round(optPrice(o, spec) * 1.2))}</button>`}</div>`; }).join('')}</div><p class="muted">구매 후에 다는 옵션은 출고 때보다 20% 비싸요 (공임 포함). 떼어도 환불은 없어요.</p>`;
+    $$('[data-gseat]', body).forEach((b) => b.onclick = () => { const id = b.dataset.gseat, cols = seatColors(id), cur = (sel.interior || {}).color; const col = cols.includes(cur) ? cur : cols[0]; pay(Math.round(seatPrice(spec, id) * 1.3 + 300000), SEAT_BY_ID[id].name + ' 시트로 교체', () => { sel.interior = { seat: id, color: col }; }); });
+    $$('[data-gscol]', body).forEach((b) => b.onclick = () => { pay(300000, '시트 색 바꾸기', () => { sel.interior = { ...(sel.interior || { seat: seatChoices(spec)[0] }), color: b.dataset.gscol }; }); });
+    $$('[data-add]', body).forEach((b) => b.onclick = () => { const o = OPT_BY_ID[b.dataset.add]; pay(Math.round(optPrice(o, spec) * 1.2), optName(o, spec) + ' 장착', () => { sel.opts = [...(sel.opts || []), o.id]; }); });
     $$('[data-rm]', body).forEach((b) => b.onclick = () => { sel.opts = (sel.opts || []).filter((x) => x !== b.dataset.rm); save(); app.onVehicleChanged?.(); renderGarage(type); });
   } else if (garageTab === 'paint') {
     body.innerHTML = `<div class="swatches">${PAINTS.map((p) => `<button class="sw ${sel.color === p.hex ? 'sel' : ''}" data-c="${p.hex}" style="background:${p.hex}" title="${p.name}"></button>`).join('')}<label class="sw custom">직접 고르기<input type="color" id="g-color" value="${sel.color}"></label></div><p class="muted">색상 변경 비용: ${won(500000)}</p>`;

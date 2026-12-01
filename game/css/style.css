@@ -1048,3 +1048,11 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 #bisdock .bd-msg { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 210, 60, .12); border: 1px solid rgba(255, 210, 60, .35); color: #ffe7a0; font-size: 12px; line-height: 1.35; animation: bdmsg 1s ease 2; }
 #bisdock .bd-msg i { display: block; font-style: normal; color: #ffc93c; font-weight: 800; font-size: 11px; }
 @keyframes bdmsg { 50% { background: rgba(255, 210, 60, .35); } }
+/* 판매점: 엔진 성능 · 시트 고르기 */
+.ptrow .ptperf { margin-left: auto; color: #7fd6c9; font-weight: 700; }
+.trims.seats button { min-width: 120px; }
+.scols { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.scols .scol { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 18px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); color: inherit; font-size: 12px; cursor: pointer; }
+.scols .scol i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); }
+.scols .scol.sel { border-color: #3fd1c0; background: rgba(63,209,192,.14); font-weight: 800; }
+.seatbox { margin-bottom: 12px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04); }
