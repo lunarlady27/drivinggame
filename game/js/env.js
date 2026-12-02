@@ -154,9 +154,9 @@ export class Env {
     const ld = moon ? new THREE.Vector3(-sunDir.x, -sunDir.y, sunDir.z).normalize() : sunDir;
     this.sun.color.setRGB(moon ? 0.6 : 1, moon ? 0.7 : 0.88 + 0.12 * this.dayF, moon ? 1 : 0.72 + 0.28 * this.dayF);
     this.sun.intensity = moon ? 0.22 * (1 - cl) + 0.05 : (0.15 + 2.6 * this.dayF) * L;
-    this.hemi.intensity = (0.18 + 0.75 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.12;
+    this.hemi.intensity = (0.2 + 1.25 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.12; // 그늘진 벽도 하늘빛 · 땅 반사로 밝게
     this.hemi.color.copy(top).lerp(tmpB.set(0xffffff), 0.5);
-    this.hemi.groundColor.set(this.weather === 'snow' ? 0xbfc6cc : 0x4a4436);
+    this.hemi.groundColor.set(this.weather === 'snow' ? 0xbfc6cc : 0x8a8274);
     this.sun.position.set(focus.x + ld.x * 400, ld.y * 400, focus.z + ld.z * 400);
     this.sun.target.position.set(focus.x, 0, focus.z);
 

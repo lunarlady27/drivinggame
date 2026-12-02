@@ -808,6 +808,16 @@ function addEdgeToGrid(e) {
   }
 }
 export function edgesNear(x, z) { return egrid.get(Math.floor(x / EG) + ',' + Math.floor(z / EG)) || []; }
+// 사각 범위 안 도로 (중복 없이)
+const _eb = new Set();
+export function edgesInBox(x0, z0, x1, z1, out = []) {
+  _eb.clear(); out.length = 0;
+  for (let i = Math.floor(x0 / EG); i <= Math.floor(x1 / EG); i++) for (let j = Math.floor(z0 / EG); j <= Math.floor(z1 / EG); j++) {
+    const l = egrid.get(i + ',' + j); if (!l) continue;
+    for (const e of l) if (!_eb.has(e)) { _eb.add(e); out.push(e); }
+  }
+  return out;
+}
 
 // 도로 위치 정보. level: 'surface' | 'hwy' | undefined(모두)
 export function roadInfoAt(x, z, level) {
