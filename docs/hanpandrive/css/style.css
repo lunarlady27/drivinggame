@@ -1148,3 +1148,45 @@ body.bushud #hudproj { transform: translate(-50%, -50%) perspective(900px) rotat
 
 #mpbox { left: auto; right: 62px; top: 66px; z-index: 6; }
 #qchat-list { justify-content: flex-end; }
+
+/* 니트로 버튼 */
+#pedal-nos { display: none !important; align-self: center; width: 9vh; height: 9vh; border-radius: 50% !important; position: relative;
+  background: conic-gradient(#3fb6ff var(--nos, 100%), rgba(255,255,255,.12) 0) !important; }
+body.nos #pedal-nos { display: grid !important; place-items: center; }
+#pedal-nos b { display: grid; place-items: center; width: 78%; height: 78%; border-radius: 50%; background: #c62828; color: #fff; font: 900 2.3vh/1 sans-serif; letter-spacing: .5px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); }
+#pedal-nos.on b { background: #ff7a1a; box-shadow: 0 0 18px #ff9a3a; }
+
+/* ===== 구성(튜닝) 창 ===== */
+#cfgpanel { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(4,8,14,.45); pointer-events: auto; }
+.cf-card { width: min(980px, 94vw); max-height: 92vh; overflow: auto; background: rgba(14,22,48,.92); border-radius: 14px; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.tab-body.cfg-in .cf-card { width: 100%; max-height: none; }
+.cf-head { background: #e2577e; color: #fff; font: 900 clamp(18px, 3.4vh, 30px)/1.2 "Noto Sans KR", sans-serif; text-align: center; padding: 8px 12px; letter-spacing: 1px; border-radius: 14px 14px 0 0; }
+.cf-head small { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0; opacity: .9; }
+.cf-grid { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 18px; padding: 16px; }
+.cf-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.cf-num { text-align: center; }
+.cf-num > span { display: block; font-weight: 900; font-size: clamp(14px, 2.6vh, 20px); margin-bottom: 6px; }
+.cf-num > span small { font-weight: 700; opacity: .7; }
+.cf-num > div { display: flex; align-items: center; background: #0a1430; border-radius: 10px; overflow: hidden; }
+.cf-num > div b { flex: 1; font: 800 clamp(20px, 4.6vh, 40px)/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 1px; }
+.cf-num > div button { width: 38px; align-self: stretch; border-radius: 0; background: rgba(255,255,255,.07); font-size: 20px; padding: 0; }
+.cf-num input { width: 100%; margin-top: 6px; accent-color: #e2577e; }
+.cf-num em { font-style: normal; font-size: 11px; opacity: .6; }
+.cf-sl { margin-top: 14px; }
+.cf-sl label { display: inline-block; background: #e2577e; color: #fff; font-weight: 900; padding: 4px 12px; border-radius: 4px; font-size: clamp(14px, 2.4vh, 20px); }
+.cf-sl label b { margin-left: 8px; font-family: ui-monospace, Menlo, monospace; }
+.cf-sl input { width: 100%; accent-color: #e2577e; margin: 8px 0 2px; }
+.cf-sl small { display: block; font-size: 12px; opacity: .7; font-style: italic; }
+.cf-tog { display: flex; flex-direction: column; gap: 10px; }
+.cf-tog label { display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.cf-tog input { display: none; }
+.cf-tog i { flex: none; width: 54px; height: 54px; border-radius: 6px; background: #eef0f4; position: relative; }
+.cf-tog input:checked + i { background: #36d1c4; }
+.cf-tog input:checked + i::after { content: "✔"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: #0b2a28; font-weight: 900; }
+.cf-tog b { display: block; font-size: 17px; } .cf-tog small { font-size: 11px; opacity: .7; }
+.cf-tog label.dis { opacity: .4; pointer-events: none; }
+.cf-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px 16px; }
+.cf-btns button { font: 800 clamp(16px, 3vh, 24px)/1 "Noto Sans KR", sans-serif; padding: 14px 6px; border-radius: 8px; color: #fff; }
+.cf-save { background: #5aa9e0 !important; } .cf-load { background: #e6d65a !important; color: #3a3410 !important; }
+.cf-back { background: #8fe05a !important; color: #1f3a10 !important; } .cf-reset { background: #e2654f !important; }
+@media (max-width: 760px), (max-height: 520px) { .cf-grid { grid-template-columns: 1fr; } .cf-tog { display: grid; grid-template-columns: 1fr 1fr; } .cf-tog i { width: 40px; height: 40px; } }

@@ -28,7 +28,7 @@ import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Hazards } from './hazards.js';
 import { AutoDrive } from './autodrive.js';
-import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup } from './ui.js';
+import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
 import { TaxiMission, DeliveryMission, LicenseMission } from './jobs.js';
 import { EmergencyMission } from './emergency.js';
@@ -443,7 +443,9 @@ function setPlayer(own) {
   // 버스 실물 미러에 미러 화면 표시
   if (obj.mirrorFaces) obj.mirrorFaces.forEach((f, i) => { f.material = new THREE.MeshBasicMaterial({ map: mirrorRT[i].texture }); f.scale.x *= -1; });
   G.dashLift = 0;
-  const sim = new VehicleSim(spec, own);
+  const sim = new VehicleSim(spec, cfgOwn(own, spec));
+  obj.flames = makeFlames(obj, spec);
+  document.body.classList.toggle('nos', !!sim.cfg.nitro);
   G.P = { own, spec, obj, sim, spots, lights: false, blink: 0, hazard: false, wiper: 0, wiperPh: 0, onFoot: false, engine: true, park: false, cabin: true, gearMode: 'auto', person: null, y: 0, blinkAcc: 0, bell: false, bumpT: 0, lastBlinkOn: false };
   G.P.len = spec.len; G.P.wid = spec.wid;
   setupWear(G.P);
@@ -453,6 +455,44 @@ function setPlayer(own) {
   if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 클러치(왼쪽 페달 · 왼쪽 Shift)를 밟고 → 기어 1단 → 클러치를 천천히 떼면서 엑셀. 변속도 클러치를 밟고 (R 윗단 · F 아랫단 · 화면 기어판)', 'info', 6500), 1200);
 }
 function placeAt(sp) { placePlayer(sp.x, sp.z, sp.heading, sp.level); }
+// 구성(튜닝) 설정: 내 차는 차마다, 회사 버스는 차종마다 저장
+function cfgOwn(own, spec) {
+  if (own.cfg) return own;
+  const base = String(spec.id).replace(/_(cng|diesel)$/, '');
+  const c = S.cfgBy && S.cfgBy[base];
+  return c ? { ...own, cfg: c } : own;
+}
+// 배기구 불꽃 (니트로 · 팝콘배기)
+function makeFlames(obj, spec) {
+  const out = [];
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const core = new THREE.MeshBasicMaterial({ color: 0x7fc8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const xs = spec.type === 'bus' ? [-spec.wid * 0.38] : spec.hp > 300 ? [-spec.wid * 0.3, spec.wid * 0.3] : [-spec.wid * 0.3];
+  for (const x of xs) {
+    const g = new THREE.Group();
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.7, 8, 1, true), mat); c1.rotation.x = -Math.PI / 2; c1.position.z = -0.35;
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.4, 8, 1, true), core); c2.rotation.x = -Math.PI / 2; c2.position.z = -0.2;
+    g.add(c1, c2);
+    g.position.set(x, spec.type === 'bus' ? 0.45 : 0.3, -spec.len / 2 - 0.02);
+    g.visible = false; g.userData = { core: c2 };
+    obj.group.add(g); out.push(g);
+  }
+  return out;
+}
+const FXS = { cut: 0, pop: 0, bov: 0, flameT: 0 };
+function cfgFx(P, dt) {
+  const sim = P.sim, fx = sim.fx;
+  if (fx.cut !== FXS.cut) { FXS.cut = fx.cut; audio.cut(); }
+  if (fx.pop !== FXS.pop) { FXS.pop = fx.pop; audio.pop(P.spec.type === 'bus' ? 1.2 : 1); FXS.flameT = 0.07; }
+  if (fx.bov !== FXS.bov) { FXS.bov = fx.bov; audio.bov(); }
+  FXS.flameT = Math.max(0, FXS.flameT - dt);
+  const on = sim.nitroOn || FXS.flameT > 0;
+  for (const f of P.obj.flames || []) {
+    f.visible = on && !P.onFoot;
+    if (on) { const k = sim.nitroOn ? 1 + Math.random() * 0.5 : 0.5 + Math.random() * 0.4; f.scale.set(1, 1, k); f.userData.core.visible = sim.nitroOn; }
+  }
+  if (sim.cfg.nitro && G.frame % 6 === 0) { const b = $('#pedal-nos'); if (b) { b.style.setProperty('--nos', Math.round(sim.nitroTank * 100) + '%'); b.classList.toggle('on', sim.nitroOn); } }
+}
 function placePlayer(x, z, h, level = 'surface') {
   const P = G.P;
   buildBuildingsNear(x, z, 700);
@@ -779,7 +819,7 @@ document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (G.state === 'play') audio.horn(true, G.P.spec.type === 'bus'); });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => audio.horn(false));
   } else if (a === 'more') b.addEventListener('click', () => document.querySelector('#ctrlbar .more').classList.toggle('hidden'));
-  else if (a === 'garage') b.addEventListener('click', () => { if (G.state === 'play') { pause(); show(G.P.spec.type === 'bus' ? 'busgarage' : 'garage'); } });
+  else if (a === 'garage') b.addEventListener('click', () => openCfg());
   else b.addEventListener('click', () => { if (G.state === 'play') action(ACT[a]); });
 });
 document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.addEventListener('click', () => { if (G.state === 'play') setGear(b.dataset.g); }));
@@ -1188,9 +1228,24 @@ function startMode(modeId, opts = {}) {
 }
 function withLinks(r) { return W.routes.find((x) => x.id === r.id); }
 function pause() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); show('pause'); }
+// 주행 중 🔧 → 구성(튜닝) 창: 지금 타는 차(회사 버스 포함)에 바로 적용
+function openCfg() {
+  if (G.state !== 'play' || !G.P || G.P.onFoot) return;
+  G.state = 'pause'; audio.engine({ on: false }); audio.horn(false);
+  const box = $('#cfgpanel'); box.classList.remove('hidden');
+  const close = () => { box.classList.add('hidden'); box.innerHTML = ''; G.state = 'play'; };
+  renderConfig(box, G.P.spec, G.P.own, { onClose: close, onSaved: () => { reloadSim(); close(); } });
+}
+function reloadSim() {
+  const P = G.P, o = P.sim;
+  const n = new VehicleSim(P.spec, cfgOwn(P.own, P.spec));
+  for (const k of ['x', 'z', 'heading', 'vx', 'vz', 'vl', 'vs', 'steer', 'yawRate', 'gear', 'gearN', 'rpm', 'mg', 'level', 'py', 'odo', 'pitch', 'rollA', 'stalled']) if (o[k] !== undefined) n[k] = o[k];
+  P.sim = n;
+  document.body.classList.toggle('nos', !!n.cfg.nitro);
+}
 function resume() {
   if (G.state !== 'pause') return;
-  hideAll();
+  hideAll(); $('#cfgpanel').classList.add('hidden');
   if (G.dirtyVehicle && G.P && !G.P.own.temp) {
     G.dirtyVehicle = false;
     const o = ownedBy(S.current);
@@ -1547,7 +1602,7 @@ function updatePlay(dt) {
   let impact = 0;
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
-    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
+    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
     // AI 차량과 충돌
     for (const a of traffic.cars) {
       if (!a.active) continue;
@@ -1751,7 +1806,8 @@ function updatePlay(dt) {
     if (G.abArm && k < 0.3) { G.abArm = false; setTimeout(() => audio.airBrake(), 500); }
   }
   if (G.sndFor !== P.own) { G.sndFor = P.own; G.sndProf = GameAudio.profile(P.spec, trimKind(P.spec, P.own.trim)); }
-  audio.engine({ profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
+  cfgFx(P, dt);
+  audio.engine({ boost: sim.boost, nitro: sim.nitroOn, profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
   smoke.update(dt, P); police.update(dt);
   updateHud(dt);
   if (G.frame % 600 === 0) save();

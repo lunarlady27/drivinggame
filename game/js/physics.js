@@ -36,6 +36,19 @@ export class VehicleSim {
     this.mTop = this.manual ? [0, 17, 30, 47, 66, 92] : null;
     this.mg = 0; this.shiftT = 0;
     this.redline = isBus ? 2600 : spec.hp > 400 ? 7200 : 6500;
+    // ---- 구성(튜닝 설정): 최고속력 · 최대 브레이크 · 최대토크 · 니트로 · 터보 · 컷리미터 · 팝콘배기 · 변속/클러치 임계 값 ----
+    const rs = (v, st) => Math.max(st, Math.round(v / st) * st);
+    this.def = { vmax: rs(this.vmax * 3.6, 5), brake: rs(this.mass * this.brakeDecel, isBus ? 1000 : 500), torque: rs(this.power / (this.redline * 0.55 * Math.PI / 30), isBus ? 50 : 10) };
+    const cf = own.cfg || null;
+    this.cfg = { shiftAt: 0.9, clutchAt: 0.5, nitro: false, turbo: false, limiter: false, popcorn: false, ...(cf || {}) };
+    if (cf) {
+      if (cf.torque > 0) this.power *= clamp(cf.torque / this.def.torque, 0.3, 4);
+      if (cf.vmax > 0) this.vmax = clamp(cf.vmax, 20, isBus ? 180 : 420) / 3.6;
+      if (cf.brake > 0) this.brakeDecel = clamp(cf.brake / this.mass, 2, 16);
+      this.drag = Math.max(0.05, (this.power / this.vmax - this.roll) / (this.vmax * this.vmax));
+    }
+    this.boost = 0; this.nitroTank = 1; this.nitroOn = false; this.cutT = 0; this.popT = 0; this.ag = 0; this.aShiftT = 0;
+    this.fx = { cut: 0, pop: 0, bov: 0, shift: 0 };
     this.reset(0, 0, 0);
   }
   reset(x, z, heading) {
@@ -94,7 +107,8 @@ export class VehicleSim {
       // 수동: 기어가 들어가 있어야 차가 나가요 (N = 공회전) · 변속하는 동안(클러치)은 힘이 끊겨요
       this.gear = this.mg === -1 ? 'R' : 'D';
       if (brk > 0) brake = brk;
-      const eng = 1 - clamp(inp.clutch || 0, 0, 1); // 클러치를 밟을수록 힘이 끊겨요 (반클러치 = 중간)
+      const bite = this.cfg.clutchAt, cl = clamp(inp.clutch || 0, 0, 1);
+      const eng = clamp((bite + 0.12 - cl) / 0.24, 0, 1); // 클러치 임계 값(물리는 지점) 앞뒤로 반클러치
       this.engage = eng;
       if (this.shiftT <= 0 && eng > 0.05 && !inp.engineOff) {
         // 1단 · 후진은 엑셀 안 밟아도 공회전 힘으로 살살 나가요 (디젤 버스)
@@ -129,9 +143,34 @@ export class VehicleSim {
 
     let F = 0;
     const traction = this.mass * G * grip * 0.85;
+    // 터보: 밟으면 부스트가 천천히 차오름 (터보 랙) · 발을 떼면 "피슉"
+    const rf = this.rpm / this.redline;
+    this.thrPk = Math.max(thr, (this.thrPk || 0) - dt * 1.2); this.rfPk = Math.max(rf, (this.rfPk || 0) - dt * 0.8);
+    if (this.cfg.turbo) {
+      const want = thr > 0.2 && rf > 0.3 ? thr : 0;
+      if (this.boost > 0.6) this.bovArm = true;
+      if (this.bovArm && thr < 0.15) { this.bovArm = false; this.fx.bov++; }
+      this.boost = lerp(this.boost, want, want > this.boost ? Math.min(1, dt * 1.6) : Math.min(1, dt * 6));
+    } else this.boost = 0;
+    // 니트로: 누르는 동안 힘 · 최고속도 UP (통이 비면 끝, 안 쓰면 다시 차요)
+    this.nitroOn = !!(this.cfg.nitro && inp.nitro && this.nitroTank > 0.01 && thr > 0.1 && drive > 0);
+    if (this.nitroOn) this.nitroTank = Math.max(0, this.nitroTank - dt / 6); else this.nitroTank = Math.min(1, this.nitroTank + dt / 25);
+    // 팝콘배기: 높은 회전에서 발을 떼면 "타닥타닥"
+    if (this.cfg.popcorn && !this.ev && thr < 0.08 && this.thrPk > 0.4 && this.rfPk > 0.42 && this.popT <= 0 && !this.popDone) { this.popT = 0.9 + this.rfPk; this.popDone = true; }
+    if (thr > 0.3) this.popDone = false;
+    if (this.popT > 0) { this.popT -= dt; if (thr > 0.3) this.popT = 0; else if (Math.random() < dt * (6 + rf * 10)) this.fx.pop++; }
+    this.lastThr = thr;
+    const pm = (this.cfg.turbo ? 0.9 + 0.32 * this.boost : 1) * (this.nitroOn ? 1.7 : 1) * (this.aShiftT > 0 ? 0.55 : 1);
+    const vtop = this.vmax * (this.nitroOn ? 1.12 : 1);
     if (drive > 0) {
-      F = drive * Math.min(traction, this.power / Math.max(Math.abs(vl), 2.2));
-      if (vl >= this.vmax) F = 0;
+      F = drive * Math.min(traction * (this.nitroOn ? 1.15 : 1), this.power * pm / Math.max(Math.abs(vl), 2.2));
+      if (vl >= vtop) F = 0;
+      // 컷리미터: 레드존에 닿으면 연료를 끊었다 붙였다 (타타타탁)
+      if (this.cfg.limiter && !this.ev && this.rpm >= this.redline * 0.975 && thr > 0.5) {
+        this.cutT -= dt;
+        if (this.cutT <= 0) { this.cutT = 0.075; this.cutOn = !this.cutOn; if (this.cutOn) this.fx.cut++; }
+        if (this.cutOn) F = 0;
+      } else this.cutOn = false;
       if (man && this.mg >= 1) {
         const top = this.mTop[this.mg] / 3.6, lo = this.mg >= 2 ? this.mTop[this.mg - 1] / 3.6 * 0.45 : 0;
         if (vl >= top) F = 0; // 회전 제한 (이 단에선 더 못 올라가요 → 윗단으로)
@@ -197,19 +236,25 @@ export class VehicleSim {
         const g = Math.max(1, this.mg), rs = (kmhN / this.mTop[g]) * this.redline;
         target = Math.max(rs, kmhN < this.mTop[g] * 0.3 ? idle + thr * 900 : idle * 0.9); // 출발할 땐 반클러치
       }
-      this.rpm = lerp(this.rpm, Math.min(this.redline * 1.03, target), this.mg === 0 ? 0.08 : 0.2);
+      this.rpm = lerp(this.rpm, Math.min(this.redline * 1.03, target) - (this.cutOn ? this.redline * 0.07 : 0), this.mg === 0 ? 0.08 : 0.2);
       this.gearN = this.mg;
     } else {
-      const top = this.vmax;
+      // 자동 변속: 기어 변속 임계 값(레드존의 몇 %에서 윗단으로)에 맞춰 단을 바꿔요
+      const top = this.vmax / 1.02;
       const ratios = [0.16, 0.3, 0.45, 0.6, 0.75, 0.88, 1.0].slice(-this.gears);
-      let g = 0;
-      while (g < ratios.length - 1 && spd > ratios[g] * top * 0.92) g++;
-      this.gearN = g + 1;
-      const lo = g ? ratios[g - 1] * top * 0.92 : 0, hi = ratios[g] * top;
-      const t = clamp((spd - lo * 0.75) / Math.max(1, hi - lo * 0.75), 0, 1);
+      const n = ratios.length, frac = (i) => spd / (ratios[i] * top);
+      const up = lerp(0.28, clamp(this.cfg.shiftAt, 0.5, 0.97), clamp(thr, 0, 1) ** 2);
+      let g = clamp(this.ag | 0, 0, n - 1);
+      this.aShiftT = Math.max(0, this.aShiftT - dt);
+      if (g < n - 1 && thr > 0.05 && frac(g) > up) { g++; this.aShiftT = 0.22; this.fx.shift++; }
+      else if (g > 0 && frac(g - 1) < up * 0.6) g--;
+      if (spd < 0.5) g = 0;
+      this.ag = g; this.gearN = g + 1;
       const idle = this.isBus ? 600 : 800;
-      const target = idle + t * (this.redline - idle) * (0.55 + 0.45 * thr) + thr * 300;
-      this.rpm = lerp(this.rpm, target, 0.15);
+      const f = Math.max(clamp(frac(g), 0, 1.02), spd < 4 ? thr * 0.3 : 0); // 출발할 땐 토크컨버터가 살짝 미끄러짐
+      let target = Math.max(idle, f * this.redline);
+      if (this.cutOn) target -= this.redline * 0.06;
+      this.rpm = lerp(this.rpm, target, this.aShiftT > 0.15 ? 0.3 : 0.15);
     }
     this.throttle = thr; this.brakeIn = Math.max(brk * (this.gear === 'R' ? 0 : 1), brake);
 

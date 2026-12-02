@@ -8,6 +8,7 @@ import { buildVehicle, buildAvatar, AVATAR_OPTS } from './models.js';
 import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
+import { VehicleSim } from './physics.js';
 import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick } from './firebase.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WEATHER_LIST } from './env.js';
@@ -321,7 +322,7 @@ function renderGarage(type) {
   let sel = ownedBy(garageSel[type]) || list.find((o) => o.uid === S.current) || list[0];
   garageSel[type] = sel.uid;
   const spec = BY_ID[sel.id];
-  const tabs = type === 'bus' ? [['info', '기본'], ['livery', '도색'], ['plate', '번호판'], ['tune', '튜닝']] : [['info', '기본'], ['opt', '옵션'], ['paint', '색상'], ['wheel', '휠'], ['plate', '번호판'], ['tune', '튜닝']];
+  const tabs = type === 'bus' ? [['info', '기본'], ['livery', '도색'], ['plate', '번호판'], ['tune', '튜닝'], ['cfg', '구성']] : [['info', '기본'], ['opt', '옵션'], ['paint', '색상'], ['wheel', '휠'], ['plate', '번호판'], ['tune', '튜닝'], ['cfg', '구성']];
   if (!tabs.find((t) => t[0] === garageTab)) garageTab = 'info';
   const tuneVal = (o) => o.tune.engine + o.tune.brake + o.tune.handling;
   const basePrice = sel.paid || (spec.trims ? spec.trims[sel.trim || 0].p : spec.price);
@@ -346,6 +347,12 @@ function renderGarage(type) {
     if (cost > 0 && !(await confirmBox(`<p>${what} — ${won(cost)}</p>`))) return;
     S.money -= cost; fn(); save(); app.onVehicleChanged?.(); renderGarage(type);
   };
+  if (garageTab === 'cfg') {
+    renderConfig(body, spec, sel, { onClose: () => { garageTab = 'info'; renderGarage(type); }, onSaved: () => app.onVehicleChanged?.() });
+    body.classList.add('cfg-in');
+    return;
+  }
+  body.classList.remove('cfg-in');
   if (garageTab === 'info') {
     body.innerHTML = `${specBars(spec, sel)}<div class="dt-btns"><button class="danger" id="g-sell">판매하기 (${won(sellPrice)})</button></div>`;
     $('#g-sell').onclick = async () => {
@@ -512,6 +519,78 @@ function renderQuest() {
     <button data-i="${i}" class="${q.done && !q.claimed ? 'primary' : ''}" ${!q.done || q.claimed ? 'disabled' : ''}>${q.claimed ? '받음 ✓' : q.done ? '보상 받기' : `${q.prog} / ${q.goal}${q.unit}`}</button>
     <div class="qbar"><i style="width:${Math.round((q.prog / q.goal) * 100)}%"></i></div></div>`).join('');
   $$('#q-list button[data-i]').forEach((b) => b.onclick = () => { const q = Q.list[Number(b.dataset.i)]; if (!q.done || q.claimed) return; q.claimed = true; S.money += q.reward * 3; save(); app.audio?.coin(); renderQuest(); });
+}
+
+// ===================== 구성 (튜닝 설정) =====================
+// 최고속력 · 최대 브레이크 · 최대토크 / 기어 변속 · 클러치 임계 값 / 니트로 · 터보 · 컷리미터 · 팝콘배기
+const cfgBase = (spec) => String(spec.id).replace(/_(cng|diesel)$/, '');
+export function cfgDefaults(spec, own) {
+  const sim = new VehicleSim(BY_ID[cfgBase(spec)] || spec, { ...(own || {}), cfg: null });
+  return { vmax: sim.def.vmax, brake: sim.def.brake, torque: sim.def.torque, shiftAt: 0.9, clutchAt: 0.5, nitro: false, turbo: false, limiter: false, popcorn: false };
+}
+function cfgGet(spec, own) {
+  const owned = own && S.owned.includes(own);
+  return (owned ? own.cfg : S.cfgBy && S.cfgBy[cfgBase(spec)]) || null;
+}
+function cfgSet(spec, own, c) {
+  if (own && S.owned.includes(own)) { if (c) own.cfg = c; else delete own.cfg; }
+  else { S.cfgBy = S.cfgBy || {}; if (c) S.cfgBy[cfgBase(spec)] = c; else delete S.cfgBy[cfgBase(spec)]; }
+}
+export function renderConfig(box, spec, own, { onClose, onSaved } = {}) {
+  const D = cfgDefaults(spec, own), bus = spec.type === 'bus', ev = !!spec.ev;
+  let C = { ...D, ...(cfgGet(spec, own) || {}) };
+  const R = {
+    vmax: [Math.round(D.vmax * 0.5 / 5) * 5, bus ? 160 : Math.min(420, Math.round(D.vmax * 1.6 / 5) * 5), 5],
+    brake: [Math.round(D.brake * 0.5 / 100) * 100, Math.round(D.brake * 2 / 100) * 100, bus ? 1000 : 500],
+    torque: [Math.round(D.torque * 0.5 / 10) * 10, Math.round(D.torque * 2.5 / 10) * 10, bus ? 50 : 10],
+  };
+  const fix = () => { for (const k in R) C[k] = clamp(Math.round(C[k] / R[k][2]) * R[k][2], R[k][0], R[k][1]); C.shiftAt = clamp(+C.shiftAt, 0.5, 0.95); C.clutchAt = clamp(+C.clutchAt, 0.1, 0.9); };
+  const TOG = [['nitro', '니트로', '버튼(NOS · 오른쪽 Shift)을 누르는 동안 힘 · 최고속도 UP, 배기구 불꽃', false], ['turbo', '터보', '밟으면 천천히 차오르는 힘 + 휘이잉 · 발 떼면 피슉', ev], ['limiter', '컷리미터', '레드존에서 연료를 끊었다 붙였다 "타타타탁"', ev], ['popcorn', '팝콘배기', '높은 회전에서 발을 떼면 "타닥타닥" + 불꽃', ev]];
+  const num = (k, label, unit) => `<div class="cf-num"><span>${label}${unit ? ` <small>${unit}</small>` : ''}</span><div><button data-d="-1" data-k="${k}">−</button><b data-v="${k}"></b><button data-d="1" data-k="${k}">＋</button></div><input type="range" data-r="${k}" min="${R[k][0]}" max="${R[k][1]}" step="${R[k][2]}"><em>기본 ${D[k].toLocaleString()}</em></div>`;
+  box.innerHTML = `<div class="cf-card">
+    <div class="cf-head">CONFIGURATIONS · 구성 <small>${vehTitle(BY_ID[cfgBase(spec)] || spec)}</small></div>
+    <div class="cf-grid">
+      <div class="cf-left">
+        <div class="cf-nums">${num('vmax', '최고속력', 'km/h')}${num('brake', '최대 브레이크', 'N')}${num('torque', '최대토크', 'Nm')}</div>
+        <div class="cf-sl"><label>기어 변속 임계 값 <b data-v="shiftAt"></b></label><input type="range" data-r="shiftAt" min="0.5" max="0.95" step="0.01"><small>CLAMPED .50 – .95 · 레드존의 몇 %에서 윗단으로 바꿀지 (세게 밟을 때). 높을수록 끝까지 땡겨요${spec.manual ? ' · 이 차는 수동이라 자율주행 때만 적용' : ''}</small></div>
+        <div class="cf-sl"><label>클러치 임계 값 <b data-v="clutchAt"></b></label><input type="range" data-r="clutchAt" min="0.1" max="0.9" step="0.01"><small>CLAMPED .10 – .90 · 클러치 페달을 어디까지 떼면 물리기 시작하는지 (수동)${spec.manual ? '' : ' · 이 차는 자동이에요'}</small></div>
+      </div>
+      <div class="cf-tog">${TOG.map(([k, n, d, dis]) => `<label class="${dis ? 'dis' : ''}"><input type="checkbox" data-t="${k}" ${dis ? 'disabled' : ''}><i></i><span><b>${n}</b><small>${dis ? '전기차는 쓸 수 없어요' : d}</small></span></label>`).join('')}</div>
+    </div>
+    <div class="cf-btns"><button class="cf-save">저장</button><button class="cf-load">불러오기</button><button class="cf-back">돌아가기</button><button class="cf-reset">초기화</button></div>
+  </div>`;
+  const draw = () => {
+    fix();
+    for (const k of ['vmax', 'brake', 'torque']) { $(`[data-v="${k}"]`, box).textContent = C[k].toLocaleString(); $(`[data-r="${k}"]`, box).value = C[k]; }
+    for (const k of ['shiftAt', 'clutchAt']) { $(`[data-v="${k}"]`, box).textContent = (+C[k]).toFixed(2); $(`[data-r="${k}"]`, box).value = C[k]; }
+    for (const [k, , , dis] of TOG) $(`[data-t="${k}"]`, box).checked = !!C[k] && !dis;
+  };
+  let hold = null;
+  $$('[data-d]', box).forEach((b) => {
+    const step = () => { const k = b.dataset.k; C[k] += R[k][2] * Number(b.dataset.d); draw(); };
+    b.onpointerdown = (e) => { e.preventDefault(); step(); let n = 0; hold = setInterval(() => { if (++n > 3) step(); }, 90); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearInterval(hold);
+  });
+  $$('[data-r]', box).forEach((r) => r.oninput = () => { C[r.dataset.r] = Number(r.value); draw(); });
+  $$('[data-t]', box).forEach((t) => t.onchange = () => { C[t.dataset.t] = t.checked; });
+  $('.cf-save', box).onclick = () => {
+    fix();
+    const same = Object.keys(D).every((k) => C[k] === D[k]);
+    cfgSet(spec, own, same ? null : { ...C });
+    // 다른 차에도 불러올 수 있게 비율로 기억
+    S.cfgPreset = { vmaxR: C.vmax / D.vmax, brakeR: C.brake / D.brake, torqueR: C.torque / D.torque, shiftAt: C.shiftAt, clutchAt: C.clutchAt, nitro: C.nitro, turbo: C.turbo, limiter: C.limiter, popcorn: C.popcorn };
+    save(); app.audio?.coin?.(); toast('💾 구성을 저장했어요', 'good', 1800);
+    if (onSaved) onSaved();
+  };
+  $('.cf-load', box).onclick = () => {
+    const P = S.cfgPreset;
+    if (!P) { toast('저장해 둔 구성이 아직 없어요'); return; }
+    C = { ...C, vmax: D.vmax * P.vmaxR, brake: D.brake * P.brakeR, torque: D.torque * P.torqueR, shiftAt: P.shiftAt, clutchAt: P.clutchAt, nitro: P.nitro, turbo: P.turbo, limiter: P.limiter, popcorn: P.popcorn };
+    draw(); toast('📂 마지막에 저장한 구성을 불러왔어요 (저장을 눌러야 적용)', 'info', 2400);
+  };
+  $('.cf-back', box).onclick = () => onClose && onClose();
+  $('.cf-reset', box).onclick = () => { C = { ...D }; draw(); toast('초기화했어요 (저장을 눌러야 적용)', 'info', 1800); };
+  draw();
 }
 
 // ===== 계정 (로그인 · 회원가입) =====

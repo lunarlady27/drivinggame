@@ -36,6 +36,7 @@ export class GameAudio {
     this.turbo = c.createOscillator(); this.turbo.type = 'sine'; this.turboG = c.createGain(); this.turboG.gain.value = 0;
     this.turbo.connect(this.turboG); this.turboG.connect(this.master); this.turbo.start();
     this.intake = this.loopNoise(900, 'bandpass', 1.6);
+    this.nosN = this.loopNoise(1800, 'bandpass', 0.7); // 니트로 분사 "쉬이익"
     // ===== 새 엔진음 (실린더 폭발 + 배기 공명): 오디오 스레드에서 =====
     this.engOut = c.createGain(); this.engOut.gain.value = 0.36; this.engOut.connect(this.master);
     this.engReady = false; this.engLast = 0;
@@ -107,7 +108,7 @@ export class GameAudio {
     const prem = st.premium ? 1.3 : 1;
     if (!on) {
       if (this.engReady) this.engSend({ on: 0 });
-      for (const g of [this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain]) this.set(g, 0);
+      for (const g of [this.nosN.g.gain, this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain]) this.set(g, 0);
       this.hyb.on = false; return;
     }
     // 하이브리드: 천천히 갈 땐 전기 모터만, 세게 밟거나 빨라지면 엔진이 "부릉" 하고 켜져요
@@ -144,7 +145,11 @@ export class GameAudio {
       if (this.engReady) {
         const pn = ENGINE_PROFILES[prof] ? prof : 'i4';
         this.engSend({ prof: pn, P: ENGINE_PROFILES[pn], rpm, load: Math.max(0, Math.min(1, throttle)), on: 1, rear: st.isBus ? 1 : 0, level: eMix * (prem > 1 ? 1.25 : 1) * (st.isBus ? 1.1 : 0.9) });
-        for (const g of [this.eGain.gain, this.rumble.g.gain, this.turboG.gain, this.intake.g.gain, this.pulseG.gain]) this.set(g, 0, 0.1);
+        for (const g of [this.eGain.gain, this.rumble.g.gain, this.intake.g.gain, this.pulseG.gain]) this.set(g, 0, 0.1);
+        // 터보 장착: 부스트만큼 "휘이잉"
+        const bst = st.boost || 0;
+        this.set(this.turbo.frequency, 2600 + bst * 3800 + rpm * 0.3); this.set(this.turboG.gain, bst * throttle * 0.022, 0.08);
+        this.set(this.nosN.g.gain, st.nitro ? 0.09 : 0, 0.06);
         this.set(this.wind.g.gain, Math.min(0.12, speed * 0.003));
         this.set(this.squeal.g.gain, Math.min(0.25, Math.max(0, slip - 2.2) * 0.06));
         this.set(this.rainN.g.gain, rain * 0.1, 0.5);
@@ -161,7 +166,7 @@ export class GameAudio {
       this.set(this.eGain.gain, (Q.g * (0.55 + throttle * 0.9) + Math.min(rpm, 6000) / 6000 * Q.g * 0.4) * prem * eMix);
       this.set(this.rumble.g.gain, (Q.rum * (0.5 + throttle)) * (prem > 1 ? 1.6 : 1) * eMix);
       this.set(this.turbo.frequency, 1800 + rpm * 0.9);
-      this.set(this.turboG.gain, Q.turbo * throttle * Math.min(1, rpm / 2500) * eMix);
+      this.set(this.turboG.gain, (Q.turbo * Math.min(1, rpm / 2500) + (st.boost || 0) * 0.022) * throttle * eMix); this.set(this.nosN.g.gain, st.nitro ? 0.09 : 0, 0.06);
       this.set(this.intake.f.frequency, 500 + rpm * 0.25);
       this.set(this.intake.g.gain, (0.004 + throttle * 0.03) * eMix);
     } else {
@@ -172,6 +177,15 @@ export class GameAudio {
     this.set(this.wind.g.gain, Math.min(0.12, speed * 0.003));
     this.set(this.rainN.g.gain, rain * 0.1, 0.5);
   }
+  // ---- 구성(튜닝) 효과음 ----
+  pop(k = 1) { // 팝콘배기 "탁!"
+    if (!this.ctx) return;
+    const g = (0.25 + Math.random() * 0.3) * k;
+    this.burst(0.06 + Math.random() * 0.05, 700 + Math.random() * 900, 'bandpass', g, 0.9);
+    this.burst(0.09, 140, 'lowpass', g * 0.9, 1);
+  }
+  cut() { this.burst(0.05, 380, 'bandpass', 0.22, 1.2); this.burst(0.05, 120, 'lowpass', 0.25, 1); } // 컷리미터 "타탁"
+  bov() { this.hiss(0.45, 3000, 0.2); this.burst(0.12, 1500, 'bandpass', 0.18, 2); } // 블로오프 "피슉"
   horn(on, isBus) {
     if (!this.ctx) return;
     this.h1.frequency.value = isBus ? 330 : 415; this.h2.frequency.value = isBus ? 392 : 523;
