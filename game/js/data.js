@@ -9,6 +9,7 @@ export const BRANDS = [
   { id: 'bayern', name: 'BMW', en: 'BMW', color: '#1c69d4', note: 'BMW 코리아 2026년 가격표 기준', kind: 'car' },
   { id: 'zenith', name: '제니스', en: 'ZENITH', color: '#8a6d3b', note: '제네시스 느낌의 가상 고급 브랜드', kind: 'car' },
   { id: 'stern', name: '슈테른', en: 'STERN', color: '#5c6670', note: '벤츠 느낌의 가상 독일 브랜드', kind: 'car' },
+  { id: 'volta', name: '볼타', en: 'VOLTA', color: '#c4161c', note: '테슬라 느낌의 가상 전기차 브랜드', kind: 'car' },
   { id: 'hanbitbus', name: '한빛 상용', en: 'HANBIT BUS', color: '#16a394', note: '현대 버스 느낌의 가상 상용차', kind: 'bus' },
   { id: 'kmobil', name: '케이모빌', en: 'K-MOBIL', color: '#c46a12', note: 'KGM 버스 느낌의 가상 상용차', kind: 'bus' },
   { id: 'nord', name: '노르트', en: 'NORD', color: '#444c8c', note: 'MAN 버스 느낌의 가상 독일 상용차', kind: 'bus' },
@@ -110,7 +111,17 @@ export const CARS = [
   C('zn_gt', 'zenith', 'Z-GT 로드스터', '', '오픈 스포츠카', 'coupe', 125000000, 4.5, 1.92, 1.28, 1650, 520, 295, 3.8, 5.6),
   C('st_van', 'stern', 'SV 투어러', '', '고급 미니밴', 'mpv', 98000000, 5.14, 1.93, 1.9, 2350, 245, 210, 8.6, 6.0),
   C('st_pick', 'stern', 'SP 픽업', '', '고급 픽업트럭', 'pickup', 88000000, 5.34, 1.92, 1.82, 2250, 258, 195, 7.4, 6.5),
+  // ---- 볼타 (테슬라 느낌 · 가상 이름) — 크기 · 성능은 실제 차급 공개 제원, 가격은 2026년 7월 국내 가격 ----
+  C('vt_3', 'volta', '볼타 스파크', '모델 3급', '전기 세단', 'fastback', 46990000, 4.72, 1.85, 1.441, 1760, 283, 201, 6.1, 5.8, true),
+  C('vt_3p', 'volta', '볼타 스파크 퍼포먼스', '모델 3 퍼포먼스급', '고성능 전기 세단', 'fastback', 69990000, 4.72, 1.85, 1.43, 1915, 625, 262, 3.1, 5.8, true),
+  C('vt_y', 'volta', '볼타 플로우', '모델 Y급', '전기 중형 SUV', 'cuvf', 49990000, 4.79, 1.92, 1.624, 1930, 299, 201, 5.9, 6.0, true),
+  C('vt_yl', 'volta', '볼타 플로우 L', '모델 Y L급', '6인승 전기 SUV', 'cuvf', 72990000, 4.976, 1.92, 1.668, 2100, 456, 201, 5.0, 6.1, true),
+  C('vt_edge', 'volta', '볼타 엣지트럭', '사이버트럭급', '전기 픽업트럭', 'cyber', 145000000, 5.683, 2.03, 1.791, 3000, 600, 180, 4.3, 6.6, true),
+  C('vt_edgeb', 'volta', '볼타 엣지트럭 비스트', '사이버트럭 고성능급', '고성능 전기 픽업', 'cyber', 160000000, 5.683, 2.03, 1.791, 3100, 845, 209, 2.7, 6.6, true),
+  C('vt_road', 'volta', '볼타 스카이로드', '로드스터급', '전기 하이퍼카 (2인승)', 'roadster', 290000000, 4.4, 2.0, 1.2, 1900, 1100, 370, 1.9, 5.6, true),
 ];
+// 스카이로드: 뒤쪽 추진기(압축공기 분사) — 니트로가 처음부터 달려 있고 더 세게 밀어줘요
+for (const c of CARS) if (c.id === 'vt_road') c.thrust = true;
 
 // ===== 실제 차 이름 · 트림 · 가격 (원) =====
 // 출처: 현대자동차·기아 보도자료·공식 가격표, BMW 코리아 가격표 (2026년 기준, 발표된 기준 그대로: 개소세 3.5%·친환경차 세제혜택 반영 등)
@@ -150,6 +161,14 @@ export const TRIMS = {
   sr_sporta: T('스포티지 하이브리드', '2026년 10월 가격표 (세제혜택 후)', [P('하이브리드 1.6 터보', 'hev', [['프레스티지', 34360000], ['노블레스', 38030000], ['시그니처', 40380000], ['시그니처 X-Line', 41030000]])]),
   sr_solen: T('쏘렌토', '2026년형', [P('가솔린 2.5 터보', 'gas', [['프레스티지', 35800000]]), P('하이브리드 1.6 터보', 'hev', [['하이브리드 시작 트림', 40530000]])]),
   sr_caravan: T('카니발', '가솔린 2027년형 · 하이브리드 2026년형', [P('가솔린 3.5 9인승', 'gas', [['프레스티지', 36860000]]), P('하이브리드 9인승', 'hev', [['프레스티지', 40910000]]), P('하이브리드 하이루프 9인승', 'hev', [['노블레스', 56660000]])]),
+  // ---------- 볼타 (테슬라 느낌) : 테슬라코리아 2026년 7월 1일 가격 ----------
+  vt_3: T('모델 3', '2026년 7월 국내 가격', [P('전기 RWD', 'ev', [['RWD', 46990000], ['프리미엄 롱레인지 RWD', 59990000]])]),
+  vt_3p: T('모델 3 퍼포먼스', '2026년 7월 국내 가격', [P('전기 AWD', 'ev', [['퍼포먼스 AWD', 69990000]])]),
+  vt_y: T('모델 Y', '2026년 7월 국내 가격', [P('전기 RWD', 'ev', [['프리미엄 RWD', 49990000]]), P('전기 AWD', 'ev', [['프리미엄 롱레인지 AWD', 66990000]])]),
+  vt_yl: T('모델 Y L', '2026년 7월 국내 가격 (6인승)', [P('전기 AWD', 'ev', [['모델 Y L', 72990000]])]),
+  vt_edge: T('사이버트럭', '2025년 8월 국내 출시 가격', [P('전기 AWD', 'ev', [['AWD', 145000000]])]),
+  vt_edgeb: T('사이버트럭 사이버비스트', '2025년 8월 국내 출시 가격', [P('전기 트라이모터', 'ev', [['사이버비스트', 160000000]])]),
+  vt_road: T('로드스터 (2세대)', '2026년 10월 공개 · 2028년 생산 예정 · 가격 미발표 (예전에 알린 20만 달러 기준 게임 예상가)', [P('전기', 'ev', [['퍼포먼스', 290000000]])]),
   // ---------- BMW ----------
   bm_1: T('1시리즈', 'BMW 코리아 2026년 10월 가격표', [P('가솔린', 'gas', [['120', 49500000]])]),
   bm_2at: T('2시리즈 액티브 투어러', 'BMW 코리아 2026년 10월 가격표', [P('가솔린', 'gas', [['220i 럭셔리', 51900000], ['220i M 스포츠 디자인', 53600000]])]),
@@ -179,13 +198,13 @@ export const TRIMS = {
 // 실제처럼 차마다 고를 수 있는 옵션이 달라요: 값싼 차엔 없는 옵션, 전기차 전용, 브랜드 전용 옵션 등
 const PREMIUM = new Set(['zenith', 'bayern', 'stern']);
 const isEVc = (v) => !!(v.ev || (v.kinds || []).includes('ev'));
-const sporty = (v) => ['sedan', 'sedan_l', 'coupe', 'hatch', 'cuv', 'suv'].includes(v.body);
-const bigCar = (v) => ['suv', 'suv_l', 'gwagon', 'pickup', 'mpv', 'sedan_l'].includes(v.body);
+const sporty = (v) => ['sedan', 'sedan_l', 'coupe', 'hatch', 'cuv', 'suv', 'fastback', 'cuvf', 'roadster'].includes(v.body);
+const bigCar = (v) => ['suv', 'suv_l', 'gwagon', 'pickup', 'mpv', 'sedan_l', 'cyber', 'cuvf'].includes(v.body);
 export const OPTIONS = [
   { id: 'hud', name: '헤드업 디스플레이', icon: '🪟', price: 1000000, desc: '앞유리에 속도·제한속도·내비 화살표를 띄워요 (운전석 시점)', fit: (v) => v.price >= 24000000 },
   { id: 'hda2', name: '고속도로 주행 보조 2', icon: '🤖', price: 1200000, desc: '자율주행(U) 사용 가능 · 차로 변경·추월 보조' },
   { id: 'svm', name: '서라운드 뷰 모니터', icon: '🛰️', price: 900000, desc: '카메라(C)에 위에서 내려다보는 주차 시점 추가', fit: (v) => v.price >= 20000000 },
-  { id: 'roof', name: '파노라마 선루프', icon: '☀️', price: 1200000, desc: '꾸밈 옵션 · 차고 정보에 표시돼요', fit: (v) => !['coupe', 'pickup', 'boxy'].includes(v.body) && v.price >= 18000000 },
+  { id: 'roof', name: '파노라마 선루프', icon: '☀️', price: 1200000, desc: '꾸밈 옵션 · 차고 정보에 표시돼요', fit: (v) => !['coupe', 'pickup', 'boxy', 'roadster'].includes(v.body) && v.price >= 18000000 },
   { id: 'sound', name: '프리미엄 사운드', icon: '🔊', price: 700000, desc: '엔진 소리가 조금 더 크고 풍성해져요', nameBy: { zenith: '렉시콘급 프리미엄 사운드', bayern: '하이파이 서라운드 사운드', stern: '부르마스터급 3D 사운드', hanbit: '보스급 프리미엄 사운드', sora: '메리디안급 프리미엄 사운드' } },
   { id: 'bcam', name: '빌트인 캠', icon: '📹', price: 450000, desc: '운전 중 화면에 ● REC 녹화 표시', fit: (v) => v.brand === 'hanbit' || v.brand === 'sora' || v.brand === 'zenith' },
   { id: 'perf', name: '퍼포먼스 패키지', icon: '🏁', price: 3000000, desc: '출력 +8% · 브레이크 강화', fit: (v) => sporty(v) && v.price >= 22000000, nameBy: { hanbit: 'N 퍼포먼스 파츠', zenith: '스포츠 패키지', bayern: 'M 퍼포먼스 패키지', stern: 'AMG급 다이내믹 패키지', sora: 'GT 라인 패키지' } },
@@ -197,7 +216,7 @@ export const OPTIONS = [
   { id: 'v2l', name: '실내 V2L', icon: '🔌', price: 300000, desc: '차에서 전기를 꺼내 쓰는 콘센트 (전기차 전용)', fit: (v) => isEVc(v) },
   // ---- 차종 · 브랜드 전용 ----
   { id: 'awd', name: '사륜구동 (AWD)', icon: '🏔️', price: 2500000, desc: '빗길·눈길에서 덜 미끄러져요 (접지력 +5%)', fit: (v) => bigCar(v) || PREMIUM.has(v.brand), nameBy: { hanbit: 'HTRAC 사륜구동', zenith: 'AWD 전자식 사륜구동', bayern: '인텔리전트 사륜구동', stern: '상시 사륜구동' } },
-  { id: 'tow', name: '트레일러 견인 패키지', icon: '🪝', price: 900000, desc: '견인 고리 · 꾸밈 옵션', fit: (v) => ['suv_l', 'pickup', 'gwagon', 'suv'].includes(v.body) },
+  { id: 'tow', name: '트레일러 견인 패키지', icon: '🪝', price: 900000, desc: '견인 고리 · 꾸밈 옵션', fit: (v) => ['suv_l', 'pickup', 'gwagon', 'suv', 'cyber'].includes(v.body) },
   { id: 'seat3', name: '3열 시트 (7인승)', icon: '👨‍👩‍👧‍👦', price: 1100000, desc: '꾸밈 옵션 · 차고 정보에 표시돼요', fit: (v) => ['suv_l', 'mpv'].includes(v.body) },
   { id: 'ergo', name: '에르고 모션 시트 (마사지)', icon: '💆', price: 1500000, desc: '택시 손님 불편 감점이 더 줄어요', fit: (v) => v.brand === 'zenith' || (v.brand === 'stern' && v.price >= 80000000) },
   { id: 'laser', name: '레이저 · 매트릭스 헤드램프', icon: '💡', price: 1800000, desc: '밤에 전조등이 더 멀리 비춰요', fit: (v) => PREMIUM.has(v.brand) && v.price >= 60000000 },

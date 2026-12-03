@@ -1169,7 +1169,7 @@ function polyRoadIntr(P, n, margin = 0.25) {
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let k = 0; k < n; k++) { const x = P[k * 2], z = P[k * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, rad = Math.hypot(x1 - x0, z1 - z0) / 2;
-  let worst = -1e9;
+  let worst = -1e9; ROAD_THRU = false;
   for (const e of edgesInBox(x0 - 12, z0 - 12, x1 + 12, z1 + 12, _ebuf)) {
     if (e.elevated || e.tunnel || e.kind === 'highway' && e.bridge) continue;
     const ax = e.a.x, az = e.a.z, bx = e.b.x, bz = e.b.z, hw = e.hw + margin;
@@ -1182,6 +1182,7 @@ function polyRoadIntr(P, n, margin = 0.25) {
       d = Math.min(d, segDist(px, pz, ax, az, bx, bz), segDist(ax, az, px, pz, qx, qz), segDist(bx, bz, px, pz, qx, qz));
     }
     const intr = hw - d;
+    if (d <= 0) ROAD_THRU = true;
     if (intr > worst) worst = intr;
     if (worst > 50) break;
   }
@@ -1207,6 +1208,8 @@ function boxOnRoad(cx, cz, hx, hz, ang) {
   return false;
 }
 let APT_OK = null;
+const REAL_ONLY = true; // 광주: 실제 건물만
+let ROAD_THRU = false; // 마지막 검사에서 도로 중심선이 건물을 지나갔는지
 let LITE_W = false; // 태블릿 가벼운 모드: 작은 집 일부 생략
 const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xbfc3c4, 0x9e7d68, 0xe9e4da];
 const hrand = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -1233,8 +1236,9 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const ov = ci >= 0 && cj >= 0 && ci < OG.nx && cj < OG.nz ? OG.a[cj * OG.nx + ci] : 0;
     if (i < GJ.nOsm && (ov === 1 || ov === 2 || ov === 3 || ov === 5)) return; // 도로·물·랜드마크 자리와 겹치면 건너뜀
     // 찻길 안으로 1.2m 넘게 들어온 건물은 세우지 않음 (골목을 막지 않게)
+    // 실제 건물은 최대한 살림: 도로 중심선이 건물을 뚫고 지나갈 때만 빼고, 나머지는 충돌 상자만 찻길 밖으로 줄임
     const intr0 = polyRoadIntr(b.slice(1), n, 0);
-    if (intr0 > (i < GJ.nOsm ? 1.2 : 0)) { W.bldDrop = (W.bldDrop || 0) + 1; return; }
+    if (i < GJ.nOsm ? ROAD_THRU : intr0 > 0) { W.bldDrop = (W.bldDrop || 0) + 1; return; }
     const zk = zoneOf(cx, cz);
     const r1 = hrand(i, 1), r2 = hrand(i, 2), r3 = hrand(i, 3);
     const rg = (a0, a1) => a0 + (a1 - a0) * r1;
@@ -1314,7 +1318,8 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   // (실제 건물이 있는 자리 · 도로 · 강 · 공원 · 학교 자리는 건드리지 않음)
   W.fillGaps = () => { // 노선 · 정류장을 만든 다음에 불러요 (정류장 자리에 건물이 서지 않게)
   const tf0 = performance.now();
-  const n0 = blds.length, MAXF = LITE_W ? 12000 : 70000;
+  // 광주는 실제 건물(지도 데이터)만: 빈 곳을 채우는 가짜 건물은 세우지 않음
+  const n0 = blds.length, MAXF = REAL_ONLY ? 0 : LITE_W ? 12000 : 70000;
   let fill = 0;
   // 길 밀도(100m 칸): 골목이 촘촘하면 시내로 봐요 (구역 원이 거칠어서 시내 한가운데가 '시골'로 잡히는 걸 막음)
   const DG = new Map(), DC = 100, dk = (x, z) => Math.floor(x / DC) * 100003 + Math.floor(z / DC);

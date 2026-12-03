@@ -446,6 +446,7 @@ function setPlayer(own) {
   const sim = new VehicleSim(spec, cfgOwn(own, spec));
   obj.flames = makeFlames(obj, spec);
   document.body.classList.toggle('nos', !!sim.cfg.nitro);
+  { const nb = $('#pedal-nos b'); if (nb) nb.textContent = spec.thrust ? '🚀' : 'NOS'; }
   G.P = { own, spec, obj, sim, spots, lights: false, blink: 0, hazard: false, wiper: 0, wiperPh: 0, onFoot: false, engine: true, park: false, cabin: true, gearMode: 'auto', person: null, y: 0, blinkAcc: 0, bell: false, bumpT: 0, lastBlinkOn: false };
   G.P.len = spec.len; G.P.wid = spec.wid;
   setupWear(G.P);
@@ -465,8 +466,9 @@ function cfgOwn(own, spec) {
 // 배기구 불꽃 (니트로 · 팝콘배기)
 function makeFlames(obj, spec) {
   const out = [];
-  const mat = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-  const core = new THREE.MeshBasicMaterial({ color: 0x7fc8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  // 전기차는 불꽃 대신 하얀 압축공기 분사 (스카이로드 추진기)
+  const mat = new THREE.MeshBasicMaterial({ color: spec.ev ? 0xa8d8ff : 0xff8a2a, transparent: true, opacity: spec.ev ? 0.55 : 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const core = new THREE.MeshBasicMaterial({ color: spec.ev ? 0xffffff : 0x7fc8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
   const xs = spec.type === 'bus' ? [-spec.wid * 0.38] : spec.hp > 300 ? [-spec.wid * 0.3, spec.wid * 0.3] : [-spec.wid * 0.3];
   for (const x of xs) {
     const g = new THREE.Group();

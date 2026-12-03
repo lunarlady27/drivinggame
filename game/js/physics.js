@@ -40,7 +40,7 @@ export class VehicleSim {
     const rs = (v, st) => Math.max(st, Math.round(v / st) * st);
     this.def = { vmax: rs(this.vmax * 3.6, 5), brake: rs(this.mass * this.brakeDecel, isBus ? 1000 : 500), torque: rs(this.power / (this.redline * 0.55 * Math.PI / 30), isBus ? 50 : 10) };
     const cf = own.cfg || null;
-    this.cfg = { shiftAt: 0.9, clutchAt: 0.5, nitro: false, turbo: false, limiter: false, popcorn: false, ...(cf || {}) };
+    this.cfg = { shiftAt: 0.9, clutchAt: 0.5, nitro: !!spec.thrust, turbo: false, limiter: false, popcorn: false, ...(cf || {}) };
     if (cf) {
       if (cf.torque > 0) this.power *= clamp(cf.torque / this.def.torque, 0.3, 4);
       if (cf.vmax > 0) this.vmax = clamp(cf.vmax, 20, isBus ? 180 : 420) / 3.6;
@@ -160,10 +160,10 @@ export class VehicleSim {
     if (thr > 0.3) this.popDone = false;
     if (this.popT > 0) { this.popT -= dt; if (thr > 0.3) this.popT = 0; else if (Math.random() < dt * (6 + rf * 10)) this.fx.pop++; }
     this.lastThr = thr;
-    const pm = (this.cfg.turbo ? 0.9 + 0.32 * this.boost : 1) * (this.nitroOn ? 1.7 : 1) * (this.aShiftT > 0 ? 0.55 : 1);
-    const vtop = this.vmax * (this.nitroOn ? 1.12 : 1);
+    const pm = (this.cfg.turbo ? 0.9 + 0.32 * this.boost : 1) * (this.nitroOn ? (this.spec.thrust ? 2.3 : 1.7) : 1) * (this.aShiftT > 0 ? 0.55 : 1);
+    const vtop = this.vmax * (this.nitroOn ? (this.spec.thrust ? 1.15 : 1.12) : 1);
     if (drive > 0) {
-      F = drive * Math.min(traction * (this.nitroOn ? 1.15 : 1), this.power * pm / Math.max(Math.abs(vl), 2.2));
+      F = drive * Math.min(traction * (this.nitroOn ? (this.spec.thrust ? 1.6 : 1.15) : 1), this.power * pm / Math.max(Math.abs(vl), 2.2));
       if (vl >= vtop) F = 0;
       // 컷리미터: 레드존에 닿으면 연료를 끊었다 붙였다 (타타타탁)
       if (this.cfg.limiter && !this.ev && this.rpm >= this.redline * 0.975 && thr > 0.5) {

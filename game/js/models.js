@@ -568,6 +568,13 @@ const PROFILES = {
   mpv: { wb: 0.6, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.86, 0.6], [0.99, 0.52], [1, 0.38], [1, 0]], cab: [[0.02, 0.6], [0.04, 0.97], [0.74, 0.98], [0.88, 0.6]] },
   boxy: { wb: 0.7, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.88, 0.6], [0.99, 0.52], [1, 0.38], [1, 0]], cab: [[0.02, 0.6], [0.03, 0.98], [0.8, 0.98], [0.9, 0.6]] },
   pickup: { wb: 0.62, hood: 0.6, trunk: 0.62, bed: 0.4, low: [[0, 0], [0, 0.58], [0.01, 0.62], [0.72, 0.62], [0.97, 0.58], [1, 0.42], [1, 0]], cab: [[0.4, 0.62], [0.42, 0.97], [0.66, 0.98], [0.79, 0.62]] },
+  // 볼타(테슬라 느낌): 짧은 보닛 · 길게 흘러내리는 지붕 · 그릴 없는 매끈한 앞
+  fastback: { wb: 0.61, hood: 0.5, trunk: 0.6, low: [[0, 0], [0, 0.5], [0.03, 0.59], [0.16, 0.61], [0.72, 0.58], [0.94, 0.49], [1, 0.38], [1, 0]], cab: [[0.1, 0.6], [0.36, 0.97], [0.57, 0.97], [0.79, 0.58]] },
+  cuvf: { wb: 0.62, hood: 0.53, trunk: 0.62, low: [[0, 0], [0, 0.57], [0.03, 0.63], [0.78, 0.61], [0.96, 0.52], [1, 0.4], [1, 0]], cab: [[0.04, 0.62], [0.2, 0.95], [0.58, 0.96], [0.8, 0.61]] },
+  // 엣지트럭(사이버트럭 느낌): 각진 삼각형 지붕 하나 · 납작한 앞 · 스테인리스 판
+  cyber: { wb: 0.65, hood: 0.6, trunk: 0.6, low: [[0, 0], [0, 0.55], [0.01, 0.6], [0.9, 0.6], [0.995, 0.57], [1, 0.4], [1, 0]], cab: [[0.0, 0.6], [0.49, 0.985], [0.52, 0.985], [0.92, 0.6]] },
+  // 스카이로드(로드스터 느낌): 아주 낮고 넓은 2인승
+  roadster: { wb: 0.6, hood: 0.46, trunk: 0.55, low: [[0, 0], [0, 0.5], [0.03, 0.57], [0.2, 0.6], [0.62, 0.53], [0.92, 0.42], [1, 0.33], [1, 0]], cab: [[0.17, 0.57], [0.36, 0.95], [0.52, 0.95], [0.73, 0.52]] },
   gwagon: { wb: 0.59, hood: 0.58, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.82, 0.6], [0.99, 0.58], [1, 0.3], [1, 0]], cab: [[0.06, 0.6], [0.07, 0.98], [0.74, 0.98], [0.78, 0.6]] },
 };
 
@@ -585,6 +592,7 @@ const CABIN = {
   zen70: { dash: 0x1d1e21, top: 0x141517, seat: 0xd6d3cc, door: 0x232427, band: 0x8f949a, amb: null, rim: 0x18181a, pad: 0x18181a, wheel: 'zen4', layout: 'float', quilt: true, analog: true },
   grn7: { dash: 0xc9c6bf, top: 0x1c1d20, seat: 0xd8d6d1, door: 0xe8d9c0, band: 0xa67b4b, amb: 0xffa04a, rim: 0xf0efeb, pad: 0xf0efeb, wheel: 'ring1', layout: 'pano' },
   pleosR: { dash: 0x7a3428, top: 0x6b2b21, seat: 0x7f362b, door: 0x7a3428, band: 0x9a6c4a, amb: 0xff8a3a, rim: 0x6e2c22, pad: 0x6e2c22, wheel: 'pleos', layout: 'slim' },
+  volta: { dash: 0x1c1d1f, top: 0x161719, seat: 0xe9e7e2, door: 0x232427, band: 0x8a6f55, amb: 0x5fc9ff, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'std', layout: 'tablet' },
   pleosB: { dash: 0xcbb894, top: 0xbba784, seat: 0xd8c7a6, door: 0xd3c19f, band: 0xa8987a, amb: 0xfff3dc, rim: 0xcdb995, pad: 0xcdb995, wheel: 'pleos', layout: 'slim', speakers: true },
 };
 export function cabinOf(id) {
@@ -595,6 +603,7 @@ export function cabinOf(id) {
   if (id === 'zn_70' || id === 'zn_gt') return 'zen70';
   if (id.startsWith('zn_')) return 'zenW';
   if (id.startsWith('bm_')) return 'bay';
+  if (id.startsWith('vt_')) return 'volta'; // 계기판 없이 가운데 큰 가로 화면 하나
   return null;
 }
 const _cabMat = new Map();
@@ -698,7 +707,7 @@ export function buildCar(spec, opts = {}) {
     if (!lod) {
       M.add(GEO.box, MAT.chrome, mx(s * (W / 2 + 0.003), belt - 0.06, (cab[0][0] + cab[3][0]) / 2, 0, 0, 0, 0.012, 0.018, cab[3][0] - cab[0][0] - 0.3));
       const bzz = cab[1][0] + (cab[2][0] - cab[1][0]) * 0.52;
-      const doorZs = spec.body === 'hatch' || (spec.body === 'coupe' && L < 4.5) ? [cab[3][0] - 0.05, bzz + 0.6] : [cab[3][0] - 0.05, bzz, cab[0][0] + 0.25];
+      const doorZs = spec.body === 'hatch' || spec.body === 'roadster' || (spec.body === 'coupe' && L < 4.5) ? [cab[3][0] - 0.05, bzz + 0.6] : [cab[3][0] - 0.05, bzz, cab[0][0] + 0.25];
       for (const dz of doorZs) M.add(GEO.box, MAT.black, mx(s * (W / 2 + 0.004), (yb + 0.2 + belt) / 2, dz, 0, 0, 0, 0.008, belt - yb - 0.25, 0.012));
       for (const dz of [bzz + 0.35, bzz - 0.5]) M.add(GEO.box, MAT.chrome, mx(s * (W / 2 + 0.012), belt - 0.15, dz, 0, 0, 0, 0.025, 0.035, 0.2));
       for (const za of [zF, zR]) M.add(new THREE.TorusGeometry(ar - 0.01, 0.035, 5, 18, Math.PI - 2 * a0), MAT.black, mx(s * (W / 2 - 0.03), cy, za, 0, Math.PI / 2, a0));
@@ -716,6 +725,23 @@ export function buildCar(spec, opts = {}) {
       M.add(GEO.box, MAT.trim, mx(0, by + 0.58, bz1 - 0.15, 0, 0, 0, W - 0.3, 0.06, 0.06));
       M.add(GEO.box, MAT.chrome, mx(0, by + 0.1, bz0 - 0.01, 0, 0, 0, 0.3, 0.04, 0.01));
     }
+  }
+  // 엣지트럭: 짐칸 덮개(지붕 뒤쪽)와 보닛(앞유리 앞쪽)은 유리가 아니라 철판
+  if (spec.body === 'cyber') {
+    const c0 = cab[0], c1 = cab[1], c2 = cab[2], c3 = cab[3];
+    const yAt = (a, b, x) => a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+    const plate = (pts) => {
+      const sh2 = new THREE.Shape(); sh2.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) sh2.lineTo(q[0], q[1]); sh2.closePath();
+      const d2 = W * 0.86 + 0.04, g2 = new THREE.ExtrudeGeometry(sh2, { depth: d2, bevelEnabled: false });
+      g2.translate(0, 0, -d2 / 2); g2.rotateY(-Math.PI / 2); M.add(g2, paint); g2.dispose();
+    };
+    const xr = toX(0.36), xf = toX(0.75);
+    plate([[c0[0] - 0.02, c0[1] - 0.02], [xr, yAt(c0, c1, xr) + 0.012], [xr, c0[1] - 0.02]]); // 짐칸 덮개
+    plate([[xf, c3[1] - 0.02], [xf, yAt(c2, c3, xf) + 0.012], [c3[0] + 0.03, c3[1] - 0.02]]); // 보닛
+    const lightsC = opts.lights || (obj.lights = obj.lights || lightMats(lod));
+    M.add(GEO.box, lightsC.head, mx(0, 0.585 * H, L / 2 - 0.005, 0, 0, 0, W - 0.12, 0.025, 0.04)); // 앞 라이트 바
+    M.add(GEO.box, lightsC.tail, mx(0, 0.585 * H, -L / 2 - 0.045, 0, 0, 0, W - 0.12, 0.03, 0.04)); // 뒤 라이트 바
+    for (const s2 of [1, -1]) M.add(GEO.box, MAT.black, mx(s2 * (W / 2 - 0.02), r + 0.32, 0, 0, 0, 0, 0.05, 0.12, L - 0.4)); // 각진 휠 아치 띠
   }
   // 그릴
   const hoodY = P.hood * H;
@@ -735,10 +761,10 @@ export function buildCar(spec, opts = {}) {
   }
 
   // 등화
-  const lights = opts.lights || lightMats(lod);
+  const lights = opts.lights || obj.lights || lightMats(lod);
   obj.lights = lights;
   const hy = hoodY - 0.1;
-  if (spec.ev || spec.brand === 'sora' || spec.brand === 'hanbit') M.add(GEO.box, lights.head, mx(0, hoodY - 0.04, L / 2 - 0.03, 0, 0, 0, W - 0.25, 0.03, 0.12));
+  if ((spec.ev && !(spec.brand === 'volta' && spec.body !== 'cuvf')) || spec.brand === 'sora' || spec.brand === 'hanbit') M.add(GEO.box, lights.head, mx(0, hoodY - 0.04, L / 2 - 0.03, 0, 0, 0, W - 0.25, 0.03, 0.12)); // 볼타는 플로우(모델 Y급)만 앞 라이트 바
   for (const s of [1, -1]) {
     M.add(GEO.box, MAT.black, mx(s * (W / 2 - 0.32), hy, L / 2 - 0.07, 0, s * -0.25, 0, 0.44, 0.14, 0.16));
     M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.3), hy + 0.03, L / 2 - 0.04, 0, s * -0.25, 0, 0.38, 0.03, 0.14));
@@ -816,6 +842,7 @@ export function buildCar(spec, opts = {}) {
       if (lay === 'curved') M.add(GEO.box, MAT.black, mx(W * 0.1, cY + 0.215, dashZ + 0.02, -0.22, 0, 0, 0.98, 0.2, 0.025));
       if (lay === 'pano') M.add(GEO.box, MAT.black, mx(W * 0.09, cY + 0.215, dashZ - 0.02, -0.22, 0, 0, 1.02, 0.19, 0.02));
       if (lay === 'float') M.add(GEO.box, MAT.black, mx(0, cY + 0.3, dashZ - 0.015, -0.18, 0, 0, 0.32, 0.18, 0.025));
+      if (lay === 'tablet') M.add(GEO.box, MAT.black, mx(0, cY + 0.27, dashZ - 0.13, -0.32, 0, 0, 0.4, 0.25, 0.02));
       if (lay === 'slim') { M.add(GEO.box, MAT.black, mx(W * 0.22, cY + 0.175, dashZ + 0.03, 0.3, 0, 0, 0.4, 0.075, 0.02)); M.add(GEO.box, MAT.black, mx(0, cY + 0.21, dashZ - 0.035, -0.16, 0, 0, 0.46, 0.27, 0.02)); }
     }
     for (const s of [1, -1]) {
@@ -863,7 +890,7 @@ export function buildCar(spec, opts = {}) {
     const lay = CB ? CB.layout : 'std';
     // 계기판 디자인: 산 사람이 고른 것 → 없으면 차종 기본 (브랜드 색)
     const CLU = opts.cluster || {};
-    const BRAND_ACC = { bayern: '#4aa3ff', zenith: '#e0b25a', stern: '#e8eef2', sora: '#ff5a4a', hanbit: '#36d1c4' };
+    const BRAND_ACC = { bayern: '#4aa3ff', zenith: '#e0b25a', stern: '#e8eef2', sora: '#ff5a4a', hanbit: '#36d1c4', volta: '#e8e8e8' };
     const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : 'digital';
     const cAcc = CLU.color && CLU.color !== 'auto' ? CLU.color : BRAND_ACC[spec.brand] || '#36d1c4';
     const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cAcc);

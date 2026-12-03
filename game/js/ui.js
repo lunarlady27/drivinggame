@@ -526,7 +526,7 @@ function renderQuest() {
 const cfgBase = (spec) => String(spec.id).replace(/_(cng|diesel)$/, '');
 export function cfgDefaults(spec, own) {
   const sim = new VehicleSim(BY_ID[cfgBase(spec)] || spec, { ...(own || {}), cfg: null });
-  return { vmax: sim.def.vmax, brake: sim.def.brake, torque: sim.def.torque, shiftAt: 0.9, clutchAt: 0.5, nitro: false, turbo: false, limiter: false, popcorn: false };
+  return { vmax: sim.def.vmax, brake: sim.def.brake, torque: sim.def.torque, shiftAt: 0.9, clutchAt: 0.5, nitro: !!(BY_ID[cfgBase(spec)] || spec).thrust, turbo: false, limiter: false, popcorn: false };
 }
 function cfgGet(spec, own) {
   const owned = own && S.owned.includes(own);
@@ -545,7 +545,7 @@ export function renderConfig(box, spec, own, { onClose, onSaved } = {}) {
     torque: [Math.round(D.torque * 0.5 / 10) * 10, Math.round(D.torque * 2.5 / 10) * 10, bus ? 50 : 10],
   };
   const fix = () => { for (const k in R) C[k] = clamp(Math.round(C[k] / R[k][2]) * R[k][2], R[k][0], R[k][1]); C.shiftAt = clamp(+C.shiftAt, 0.5, 0.95); C.clutchAt = clamp(+C.clutchAt, 0.1, 0.9); };
-  const TOG = [['nitro', '니트로', '버튼(NOS · 오른쪽 Shift)을 누르는 동안 힘 · 최고속도 UP, 배기구 불꽃', false], ['turbo', '터보', '밟으면 천천히 차오르는 힘 + 휘이잉 · 발 떼면 피슉', ev], ['limiter', '컷리미터', '레드존에서 연료를 끊었다 붙였다 "타타타탁"', ev], ['popcorn', '팝콘배기', '높은 회전에서 발을 떼면 "타닥타닥" + 불꽃', ev]];
+  const TOG = [['nitro', spec.thrust ? '추진기' : '니트로', spec.thrust ? '뒤쪽 추진기(압축공기)를 뿜어 순간 가속 — 버튼(🚀 · 오른쪽 Shift)' : '버튼(NOS · 오른쪽 Shift)을 누르는 동안 힘 · 최고속도 UP, 배기구 불꽃', false], ['turbo', '터보', '밟으면 천천히 차오르는 힘 + 휘이잉 · 발 떼면 피슉', ev], ['limiter', '컷리미터', '레드존에서 연료를 끊었다 붙였다 "타타타탁"', ev], ['popcorn', '팝콘배기', '높은 회전에서 발을 떼면 "타닥타닥" + 불꽃', ev]];
   const num = (k, label, unit) => `<div class="cf-num"><span>${label}${unit ? ` <small>${unit}</small>` : ''}</span><div><button data-d="-1" data-k="${k}">−</button><b data-v="${k}"></b><button data-d="1" data-k="${k}">＋</button></div><input type="range" data-r="${k}" min="${R[k][0]}" max="${R[k][1]}" step="${R[k][2]}"><em>기본 ${D[k].toLocaleString()}</em></div>`;
   box.innerHTML = `<div class="cf-card">
     <div class="cf-head">CONFIGURATIONS · 구성 <small>${vehTitle(BY_ID[cfgBase(spec)] || spec)}</small></div>
