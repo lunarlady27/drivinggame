@@ -18,6 +18,10 @@ export const MODES = [
   { id: 'taxi', name: '택시 기사', icon: '🚕', desc: '길가에서 손 흔드는 손님을 태워 목적지까지! 미터 요금 · 심야 할증 · 별점과 팁.', veh: 'car' },
   { id: 'delivery', name: '택배 배달', icon: '📦', desc: '택배 5개를 싣고 배달지마다 차를 세운 뒤 내려서 문 앞까지 가져다 줘요. 짐이 상하지 않게!', veh: 'car' },
   { id: 'ems', name: '긴급 출동 (구급차)', icon: '🚑', desc: '119 신고! 사이렌을 켜고 출동하면 앞차들이 길을 비켜줘요. 환자를 태워 병원까지 빠르고 안전하게.', veh: 'car' },
+  { id: 'fire', name: '화재 출동 (소방)', icon: '🚒', desc: '119 화재 신고! 사이렌을 켜고 달려가서 물을 뿌려 불을 꺼요.', veh: 'car' },
+  { id: 'police', name: '경찰 출동', icon: '🚓', desc: '112 신고! 길 잃은 어린이를 집에 데려다주고, 사고 현장에 꼬깔을 세워요.', veh: 'car' },
+  { id: 'duo', name: '둘이서 달리기 (화면 나누기)', icon: '👨‍👦', desc: '패드 한 대로 둘이서! 왼쪽은 1P, 오른쪽은 2P. 깃발에 먼저 도착하면 1점!', veh: 'car' },
+  { id: 'realbus', name: '실제 노선 운행', icon: '🚏', desc: '광주에 진짜 있는 시내버스 노선과 실제 정류장 이름 그대로 운행해요. 다 달리면 완주 배지!', veh: 'bus' },
   { id: 'license', name: '운전면허 시험', icon: '🪪', desc: '감독관이 타는 도로주행 시험. 깜빡이 · 신호 · 속도를 지켜 70점 넘으면 합격!', veh: 'car' },
   { id: 'passenger', name: '승객 운송 미션', icon: '👥', desc: '배차 시간을 지키며 승객을 부드럽게 모셔요. 급정거는 승객이 싫어해요.', veh: 'bus' },
 ];
@@ -86,7 +90,9 @@ export class BusRouteMission {
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
     if (obj.setSign) obj.setSign(R.id, R.dest, R.color);
-    for (const st of R.stops) st.waiting = 1 + Math.floor(Math.random() * 5);
+    // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
+    const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
+    for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : 1 + Math.floor(Math.random() * 5);
     // 배차 시간표 (평균 22km/h + 정차 25초)
     let t = 0, prev = { x: p.x, z: p.z };
     for (let i = 0; i < this.maxStops; i++) {
@@ -518,7 +524,7 @@ export class BusRouteMission {
     this.state = 'drive'; this.bell = false;
     this.idx++;
     if (this.idx >= this.maxStops) return this.finish();
-    if (this.stop.waiting === 0 && Math.random() < 0.7) this.stop.waiting = 1 + Math.floor(Math.random() * 4);
+    if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.3 : 0.7)) this.stop.waiting = 1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 4));
     this.announce(false);
   }
   finish() {
@@ -534,12 +540,20 @@ export class BusRouteMission {
     if (this.opts.schedule) { bonus = Math.round(bonus * (0.4 + this.stats.sat / 100)); grade = this.stats.sat >= 85 ? 'S' : this.stats.sat >= 65 ? 'A' : this.stats.sat >= 45 ? 'B' : 'C'; }
     ctx.addMoney(bonus, '운행 완료 보너스');
     this.stats.earned += bonus;
+    let shiftPay = 0;
+    if (this.opts.shift) { shiftPay = Math.round(bonus * 0.5); ctx.addMoney(shiftPay, this.opts.shift === 'first' ? '🌅 첫차 새벽 수당' : '🌙 막차 야간 수당'); this.stats.earned += shiftPay; }
+    // 실제 노선 완주 배지
+    if (this.route.real && ctx.save) { const D = ctx.save.realDone || (ctx.save.realDone = {}); D[this.route.id] = (D[this.route.id] || 0) + 1; }
     ctx.summary({
       title: `${this.title} 완료!`, grade,
       rows: [['노선', this.route.name], ['정차한 정류장', this.stats.stops + '곳'], ['승차 승객', this.stats.board + '명'], ['하차 승객', this.stats.alight + '명'],
         ...(this.opts.precision ? [['평균 정차 정확도', (this.stats.prec.reduce((a, b) => a + b, 0) / Math.max(1, this.stats.prec.length)).toFixed(0) + '점']] : []),
         ...(this.opts.schedule ? [['승객 만족도', Math.round(this.stats.sat) + '%']] : []),
-        ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)], ['번 돈', won(this.stats.earned)]],
+        ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)],
+        ...(shiftPay ? [[this.opts.shift === 'first' ? '🌅 첫차 수당' : '🌙 막차 수당', won(shiftPay)]] : []),
+        ...(this.route.real ? [['🚏 실제 노선 완주', `${this.route.id}번 · ${(ctx.save.realDone || {})[this.route.id] || 1}번째`]] : []),
+        ['번 돈', won(this.stats.earned)]],
+      depot: !this.opts.precision, busName: this.route.id,
     });
   }
   minimap() {

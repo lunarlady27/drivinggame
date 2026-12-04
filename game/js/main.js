@@ -22,6 +22,10 @@ import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
+import { openAdmin } from './admin.js';
+import { DuoMission } from './duo.js';
+import { stampTick, renderStampBook, stampCount, STAMPS } from './stamps.js';
+import { openDepot } from './depot.js';
 import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, customRoutesForRegion, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
 import { drawCityMap, mapView, basemap, cityAt, cityBox } from './mapdraw.js';
 import { SUBWAY } from './subway.js';
@@ -721,6 +725,8 @@ $('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hi
 $('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
 $('#t3-more').onclick = () => { S.settings.tfull = !S.settings.tfull; document.body.classList.toggle('tfull', S.settings.tfull); $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기'; save(); };
 $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기';
+$('#t3-stamp').onclick = () => { audio.init(); show('stamps'); };
+$('#t3-duo').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); startMode('duo', {}); };
 $('#t3-bus').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); openBusSetup(); };
 $('#t3-free').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); startMode('free'); };
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
@@ -1129,7 +1135,12 @@ function quest(id, n) { questAdd(S, id, n, (q) => { toast(`📋 일일 퀘스트
 const ctx = {
   scene, audio, toast, hint, addMoney, fine, save: S, quest, bc: { stopAnnounce: (a, b, c) => BC().stopAnnounce(a, b, c) }, careerFare: (f) => { if (!G.careerDrive) return false; careerDriveFare(f); return true; }, careerKind: () => { if (G.careerDrive && S.career) S.career.rep = Math.min(100, S.career.rep + 0.3); },
   get P() { return G.P; },
-  get autod() { return { active: !!autod.on }; },
+  key: (...c) => key(...c),
+  get grip() { return env.grip; },
+  setTouch: (k, v) => { G.touch[k] = v; if (!v) G.pedalAmt && (G.pedalAmt[k] = 1); },
+  streamAt: (x, z) => { try { buildBuildingsNear(x, z, 500); buildCorridorNear(x, z); } catch (e) { /* 무시 */ } },
+  stampFx: (s, n, N) => stampFx(s, n, N),
+  get inGwangju() { return true; },
   get road() { return G.road; },
   get traffic() { return traffic; },
   get input() { return { handbrake: key('Space') || (G.P && G.P.park) }; },
@@ -1143,7 +1154,14 @@ const ctx = {
     { const D = S.stats.done || (S.stats.done = {}); const id = d.mode || G.modeId || 'free'; D[id] = (D[id] || 0) + 1; if (d.grade === 'S') D.S = 1; saveSoon(); }
     G.state = 'pause';
     audio.engine({ on: false });
-    summaryModal(d).then((i) => {
+    summaryModal(d).then(async (i) => {
+      if (i === 2) { // 🧽 차고지 정비
+        const r = await openDepot({ busName: d.busName, color: G.P && G.P.own && G.P.own.livery ? '#36d1c4' : '#36d1c4', audio });
+        if (r.pay) addMoney(r.pay, r.all ? '🧽 차고지 정비 완벽!' : '🧽 차고지 정비');
+        if (r.all && G.P && G.P.own && !G.P.own.temp) { G.P.own.damage = 0; save(); }
+        toast(r.all ? '🚌 버스 상태 100%! 내일도 안전 운행해요' : '정비를 마쳤어요', 'good', 3000);
+        toMenu(); return;
+      }
       if (i === 0) toMenu();
       else { endMission(); G.mission = new FreeMission(); G.mission.start(ctx); G.state = 'play'; }
     });
@@ -1197,13 +1215,18 @@ function startMode(modeId, opts = {}) {
     own = S.owned.find((o) => BY_ID[o.id].type === 'car') || own;
   }
   if (modeId === 'ems') own = { uid: -3, id: 'hb_staria', color: '#f4f4f2', wheel: 'std', plate: '119 응급', tune: { engine: 1, brake: 1, handling: 0 }, fuel: 100, trim: 0, opts: ['hud'], temp: true };
+  if (modeId === 'fire') own = { uid: -6, id: 'hb_terra', color: '#c81e1e', wheel: 'std', plate: '119 소방', tune: { engine: 1, brake: 1, handling: 0 }, fuel: 100, trim: 0, opts: ['hud'], temp: true };
+  if (modeId === 'police') own = { uid: -7, id: 'hb_soren', color: '#f4f4f2', wheel: 'std', plate: '112 경찰', tune: { engine: 1, brake: 1, handling: 0 }, fuel: 100, trim: 0, opts: ['hud'], temp: true };
+  // 🌅 첫차 · 🌙 막차: 시계를 그 시각으로 (실제 시각 대신)
+  G.shiftHour = (mode.veh === 'bus' && opts.shift) ? opts.shift : null;
+  if (G.shiftHour) { S.world.hour = G.shiftHour === 'first' ? 5.33 : 23.17; }
   G.modeId = modeId;
   if (own && BY_ID[own.id] && BY_ID[own.id].type === 'bus') own = { ...own, busFuel: G.busFuel || 'auto' };
   setPlayer(own);
   const route = G.routeForSign;
   let m;
   switch (modeId) {
-    case 'bus': m = new BusRouteMission(withLinks(route), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot }); break;
+    case 'bus': m = new BusRouteMission(withLinks(route), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift }); break;
     case 'stopping': m = new BusRouteMission(withLinks(route), { precision: true }); break;
     case 'passenger': m = new BusRouteMission(withLinks(route), { schedule: true }); break;
     case 'highway': m = new CheckpointMission('highway'); break;
@@ -1214,9 +1237,13 @@ function startMode(modeId, opts = {}) {
     case 'delivery': m = new DeliveryMission(); break;
     case 'license': m = new LicenseMission(); break;
     case 'ems': m = new EmergencyMission(); break;
+    case 'fire': m = new EmergencyMission('fire'); break;
+    case 'police': m = new EmergencyMission('police'); break;
+    case 'duo': m = new DuoMission(); break;
+    case 'realbus': m = new BusRouteMission(withLinks(route), { shift: opts.shift }); break;
     default: m = new FreeMission(mode.name);
   }
-  if (m instanceof FreeMission || m instanceof TaxiMission || m instanceof DeliveryMission || m instanceof LicenseMission || m instanceof EmergencyMission) placeAt(W.spawns[S.world.spawn] || W.spawns.city);
+  if (m instanceof FreeMission || m instanceof TaxiMission || m instanceof DeliveryMission || m instanceof LicenseMission || m instanceof EmergencyMission || m instanceof DuoMission) placeAt(W.spawns[S.world.spawn] || W.spawns.city);
   G.mission = m;
   m.start(ctx);
   env.hour = S.world.hour; env.setWeather(S.world.weather);
@@ -1257,7 +1284,7 @@ function resume() {
   $('#hud').classList.remove('hidden');
 }
 function toMenu() {
-  endMission();
+  endMission(); G.shiftHour = null;
   G.state = 'menu'; document.body.dataset.state = 'menu';
   $('#hud').classList.add('hidden');
   toggleBigMap(false);
@@ -1275,7 +1302,7 @@ function desiredTraffic() {
   const base = Math.round(({ low: 30, normal: 60, high: 95 }[S.settings.traffic] || 60) * (ULTRA ? 0.3 : LITE ? 0.45 : Q === 'low' ? 0.6 : Q === 'medium' ? 0.85 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.3 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1;
-  const hw = G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1; // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게
+  const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
   return Math.min(traffic ? traffic.cars.length : 60, Math.round(base * m * hw));
 }
 // 아직 지도를 받지 않은 도시: 그림으로 그린 도시 풍경
@@ -1341,7 +1368,9 @@ function makeThumbs() {
 const app = {
   W, audio, thumbs: makeThumbs, ready: false, waiters: [],
   whenReady(f) { if (app.ready) f(); else { app.waiters.push(f); toast('🗺️ 광주 지도를 마저 준비하고 있어요. 곧 시작해요!', '', 2500); } },
-  startMode, resume, toMenu, toast,
+  startMode, resume, toMenu, toast, openAdmin,
+  navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
+  stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
   inGame: () => G.state === 'play' || G.state === 'pause',
   applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.75 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
@@ -1379,7 +1408,7 @@ function frame(now) {
   fpsAcc += rawDt; fpsN++; perfTick(rawDt);
   if (fpsAcc > 0.5) { const f = $('#fps'); f.classList.toggle('hidden', !S.settings.fps); f.textContent = `${(fpsAcc / fpsN * 1000).toFixed(1)} ms (${Math.round(fpsN / fpsAcc)} fps)`; fpsAcc = 0; fpsN = 0; }
   G.frame++;
-  if (app.ready && G.P) { const P = G.P, px = P.onFoot ? P.px : P.sim.x, pz = P.onFoot ? P.pz : P.sim.z; const BR = ULTRA ? 1500 : LITE ? 2200 : Infinity; streamBuildings(px, pz, G.state === 'play' ? (Q === 'low' ? 2 : 3) : 9, BR); if (LITE && G.frame % 120 === 60) pruneBuildings(px, pz, BR + 900); if (G.state === 'play' && G.frame % 2 === 0) streamCorridor(px, pz); if (G.state === 'play' && G.frame % 2 === 1) streamRegion(px, pz); if (G.state === 'play' && G.frame % 30 === 0) autoRegions(px, pz); }
+  if (app.ready && G.P) { const P = G.P, px = P.onFoot ? P.px : P.sim.x, pz = P.onFoot ? P.pz : P.sim.z; const BR = ULTRA ? 1500 : LITE ? 2200 : Infinity; streamBuildings(px, pz, G.state === 'play' ? (Q === 'low' ? 2 : 3) : 9, BR); if (LITE && G.frame % 120 === 60 && !(G.mission instanceof DuoMission)) pruneBuildings(px, pz, BR + 900); if (G.state === 'play' && G.frame % 2 === 0) streamCorridor(px, pz); if (G.state === 'play' && G.frame % 2 === 1) streamRegion(px, pz); if (G.state === 'play' && G.frame % 30 === 0) autoRegions(px, pz); }
   if (S.infMoney && G.frame % 30 === 0) { if (S.money < 1e15) S.money = 1e15; if (S.admin && S.admin.cash < 1e15) S.admin.cash = 1e15; } // 관리자 돈 무제한
   if (G.state === 'play') updatePlay(dt);
   else if (G.state === 'menu') updateMenu(dt);
@@ -1507,7 +1536,7 @@ function updatePlay(dt) {
     } else if (!el.classList.contains('hidden')) el.classList.add('hidden');
   }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
-  if (S.settings.realTime !== false && !G.demo && !G.stage) { const d = new Date(); env.hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; } // 기본: 지금 실제 시각
+  if (S.settings.realTime !== false && !G.demo && !G.stage && !G.shiftHour) { const d = new Date(); env.hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; } // 기본: 지금 실제 시각
   else env.hour = (env.hour + (dt * S.settings.timeSpeed) / 3600) % 24;
   S.world.hour = env.hour;
   G.sigT -= dt; if (G.sigT <= 0) { G.sigT = 0.2; updateSignals(G.simT); updateRegionSignals(G.simT); }
@@ -1772,6 +1801,8 @@ function updatePlay(dt) {
 
   // ---- 미션 ----
   if (G.mission) G.mission.update(dt, ctx);
+  // 🗺️ 명소 도장 (걸어서도 · 차로도)
+  if (!G.demo && !G.stage) stampTick(dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, ctx);
   // ---- 내비 · 버스 운영 정산 ----
   missionNav();
   const pose = app.playerPose();
@@ -2149,6 +2180,7 @@ function render() {
   if (G.frame % 10 === 0) { const tg = (id, v) => { const e = document.getElementById(id); if (e) e.classList.toggle('hidden', !v); }; tg('pl-door', showDoor); tg('pl-around', showAround); tg('pl-mir', showMirrors && isBus && !G.photo); }
   if (G.state === 'menu') { renderer.render(showroom.scene, camera); return; }
   if (camera.view && camera.view.enabled) { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
+  if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
   if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF); } else renderer.render(scene, camera);
   dashOverlay();
   if (G.state === 'play') camv.render(scene, LITE);
@@ -2164,6 +2196,25 @@ function render() {
     renderer.render(overlay, overlayCam);
     renderer.autoClear = true;
   }
+}
+// 👨‍👦 화면 나누기: 왼쪽 1P · 오른쪽 2P (효과 · 거울 없이 가볍게)
+function renderDuo(M) {
+  const w = innerWidth, h = innerHeight, hw = Math.floor(w / 2);
+  const a0 = camera.aspect;
+  renderer.setScissorTest(true);
+  camera.aspect = hw / h; camera.updateProjectionMatrix();
+  renderer.setViewport(0, 0, hw, h); renderer.setScissor(0, 0, hw, h); renderer.render(scene, camera);
+  M.cam.aspect = (w - hw) / h; M.cam.fov = camera.fov; M.cam.far = camera.far; M.cam.updateProjectionMatrix();
+  renderer.setViewport(hw, 0, w - hw, h); renderer.setScissor(hw, 0, w - hw, h); renderer.render(scene, M.cam);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
+  camera.aspect = a0; camera.updateProjectionMatrix();
+}
+// 도장 쾅! 효과
+function stampFx(s, n, N) {
+  const d = document.createElement('div'); d.className = 'stamp-fx';
+  d.innerHTML = `<div class="seal">${s.icon}</div><b>${s.name}</b><small>명소 도장 ${n} / ${N} · +300만원</small>`;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 3200);
+  audio.tone && (audio.tone(500, 0.08, 'square', 0.06), audio.tone(700, 0.25, 'triangle', 0.06, 0.08));
 }
 // 하늘을 비추는 반사 (차 도장 · 유리에 진짜 하늘과 노을이 비치게) — 시간 · 날씨가 바뀌면 다시 만들어요
 const skyEnvS = { t: 99, hour: -9, w: '', rt: null, scene: null, pm: null };
