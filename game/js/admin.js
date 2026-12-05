@@ -116,7 +116,7 @@ export const fleetOf = (rid) => (S.admin?.fleet || []).filter((v) => v.route ===
 export function companyNameOf(R) { const c = routeCfg(R); return companyById(c ? c.company : R.company).name; }
 export function routeModelOf(R) { const c = routeCfg(R); return c ? c.model : (BUS_TYPES[R.type] || BUS_TYPES.trunk).models[0]; }
 export function routeWeightOf(R) { const c = routeCfg(R); if (!c) return 1; return c.active ? routeStats(R).n : 0; }
-export function routeLiveryOf(R) { const c = routeCfg(R); const co = c && companyById(c.company); return co && co.livery ? co.livery : null; }
+export function routeLiveryOf(R) { if (R && R.gj && R.livery) return R.livery; const c = routeCfg(R); const co = c && companyById(c.company); return co && co.livery ? co.livery : null; }
 export const customRoutesForWorld = () => (ensureAdmin().custom || []).filter((r) => !r.region).map((r) => ({ ...r }));
 export const customRoutesForRegion = (id) => (ensureAdmin().custom || []).filter((r) => r.region === id).map((r) => ({ ...r }));
 function log(msg, kind = 'info') {

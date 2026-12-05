@@ -1482,10 +1482,11 @@ export function buildBus(spec, opts = {}) {
     cockpit.add(GEO.box, dashM, mx(0.05, dFloor + 0.6, fz - 0.36, 0, 0, 0, W - 0.3, 0.7, 0.36));
     // 운전석 계기판 후드 (계기판을 감싸는 갓) — 따로 묶어서, 계기판을 작게 화면에 띄울 땐 숨겨 앞을 넓게
     const hoodM = new Merger();
-    hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.22, fz - 0.57, 0.42, 0, 0, 0.86, 0.34, 0.03));
-    hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.42, fz - 0.6, -0.1, 0, 0, 0.9, 0.03, 0.08));
-    hoodM.add(GEO.box, dashM, mx(dx + 0.45, dFloor + 1.24, fz - 0.6, -0.35, 0, 0, 0.05, 0.36, 0.2));
-    hoodM.add(GEO.box, dashM, mx(dx - 0.45, dFloor + 1.24, fz - 0.6, -0.35, 0, 0, 0.05, 0.36, 0.2));
+    // 계기판 테두리(검은 판) · 위쪽 갓은 계기판보다 앞(차 앞쪽) · 위로 — 운전석 눈높이에서 바늘이 가리지 않게
+    hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.24, fz - 0.6, 0.42, 0, 0, 1.04, 0.44, 0.03));
+    hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.5, fz - 0.5, -0.25, 0, 0, 1.08, 0.03, 0.2));
+    hoodM.add(GEO.box, dashM, mx(dx + 0.53, dFloor + 1.27, fz - 0.58, -0.35, 0, 0, 0.04, 0.46, 0.22));
+    hoodM.add(GEO.box, dashM, mx(dx - 0.53, dFloor + 1.27, fz - 0.58, -0.35, 0, 0, 0.04, 0.46, 0.22));
     const hoodG = new THREE.Group(); hoodM.build(hoodG); body.add(hoodG); obj.dashHood = hoodG;
     // 운전석 오른쪽 스위치 판 (비스듬히)
     cockpit.add(GEO.box, dashM, mx(dx - 0.78, dFloor + 1.0, fz - 0.78, -1.0 + Math.PI / 2, 0.45, 0, 0.5, 0.42, 0.06));

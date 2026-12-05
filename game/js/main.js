@@ -764,6 +764,7 @@ function placeOverlay(el, mesh, cv) {
   return true;
 }
 const _dc = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
 function dashOverlay() {
   const P = G.P, o = P && P.obj;
   const on0 = () => !P.onFoot && !G.photo && G.state === 'play' && CAMS[G.camMode][0] === 'driver' && S.settings.dashHi !== false;
@@ -771,30 +772,15 @@ function dashOverlay() {
   const huOk = o && o.hu && o.huMesh && on0();
   if (huOk) placeOverlay(huHi, o.huMesh, o.hu.canvas); else if (huHi.style.display !== 'none') huHi.style.display = 'none';
   if (!on) { window.__dashWhy = 'off'; if (G.dashShrunk && o && o.dashMesh) { o.dashMesh.visible = true; if (o.dashHood) o.dashHood.visible = true; G.dashShrunk = false; } if (dashHi.style.display !== 'none') dashHi.style.display = 'none'; return; }
-  const cv = o.dash.tex.userData.canvas;
-  if (dashHi.firstChild !== cv) { dashHi.replaceChildren(cv); }
-  const m = o.dashMesh; m.updateWorldMatrix(true, false);
-  const pts = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5]].map(([x, y], i) => _dc[i].set(x, y, 0).applyMatrix4(m.matrixWorld));
-  // 카메라 뒤에 있으면 숨김 (가까이 있어 near 평면 안쪽이어도 그림은 그려요)
-  if (pts.some((p) => _hp.copy(p).applyMatrix4(camera.matrixWorldInverse).z > -0.02)) { window.__dashWhy = 'behind'; dashHi.style.display = 'none'; return; }
-  for (const p of pts) p.applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
-  const w = innerWidth, h = innerHeight;
-  const sx = (p) => (p.x + 1) / 2 * w, sy = (p) => (1 - p.y) / 2 * h;
-  const LW = 1024, LH = cv.height / cv.width * 1024;
-  cv.style.width = LW + 'px'; cv.style.height = LH + 'px';
-  // 계기판은 화면 아래 가운데에 고정 (운전대를 돌리거나 고개를 돌려도 안 움직여요) · 앞이 잘 보이게 작게
-  const isBusD = P.spec.type === 'bus';
-  const cbar = document.getElementById('ctrlbar'), cr = cbar && cbar.offsetParent ? cbar.getBoundingClientRect() : null;
-  const limit = cr && cr.height ? cr.top - 4 : h - 6;
-  const maxH = h * (isBusD ? 0.21 : 0.22), maxW = w * (isBusD ? 0.34 : 0.36);
-  const f = Math.min(maxW / LW, maxH / LH);
-  const a = f, b = 0, c = 0, d = f;
-  const tl = [w / 2 - (LW * f) / 2, limit - LH * f];
-  m.visible = false; G.dashShrunk = true; if (o.dashHood) o.dashHood.visible = false;
-  dashHi.style.transform = `matrix(${a},${b},${c},${d},${tl[0]},${tl[1]})`;
+  // 계기판은 운전석 3D 계기판 자리에 붙여요 → 고개를 돌리면 실제처럼 차 안에 그대로 있어요 (화면에 붙어 따라오지 않게)
+  const m = o.dashMesh;
+  if (G.dashShrunk) { m.visible = true; if (o.dashHood) o.dashHood.visible = true; G.dashShrunk = false; }
   if (dashHi.style.maskImage) dashHi.style.webkitMaskImage = dashHi.style.maskImage = '';
-  dashHi.style.display = 'block'; window.__dashWhy = 'on';
-  G.dashLift = 0; // 계기판이 고정이라 시선을 내릴 필요 없어요
+  // 화면 위 겹침 그림은 고개를 돌리면 원근이 어긋나서 쓰지 않고, 3D 계기판 그대로 (선명하게: 비등방 필터)
+  if (dashHi.style.display !== 'none') dashHi.style.display = 'none';
+  const tx = o.dash.tex; if (tx.anisotropy !== MAXANI) { tx.anisotropy = MAXANI; tx.needsUpdate = true; }
+  window.__dashWhy = '3d';
+  G.dashLift = P.spec.type === 'bus' ? 0.1 : 0.06; // 계기판이 보이게 시선을 살짝 아래로
 }
 
 // 엔진 연기 · 사진 모드
@@ -1220,7 +1206,7 @@ function startMode(modeId, opts = {}) {
     G.busFuel = opts.fuel || S.settings.busFuel || 'auto';
     const cb = opts.bus === 'career' ? careerBusFor(route.id) : null;
     if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
-    else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
+    else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: WR && WR.gj ? WR.livery : route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
     else own = ownedBy(opts.bus);
   } else if (mode.veh === 'car' && BY_ID[own.id].type === 'bus') {
     own = S.owned.find((o) => BY_ID[o.id].type === 'car') || own;

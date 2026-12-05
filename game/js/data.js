@@ -376,6 +376,11 @@ export const LIVERIES = [
   { id: 'sky', name: '공항버스 (하늘)', top: '#58b4e8', mid: '#ffffff', low: '#1f5d9e', text: '#1f5d9e' },
   { id: 'purple', name: '좌석·광역버스 (보라)', top: '#8a5cc6', mid: '#ffffff', low: '#8a5cc6', text: '#5b3591' },
   { id: 'school', name: '어린이 통학버스 (노랑)', top: '#f5c400', mid: '#f5c400', low: '#f5c400', text: '#1d1d1d' },
+  // 광주 시내버스 실제 도색 체계 (급행: 빨강+노랑 · 간선: 노랑+주황 · 지선: 연두+노랑 · 마을: 초록)
+  { id: 'gj_express', name: '광주 급행 (빨강+노랑)', top: '#d3242b', mid: '#d82a2f', low: '#f7c21a', text: '#ffffff', gj: true },
+  { id: 'gj_trunk', name: '광주 간선 (노랑+주황)', top: '#f7b90f', mid: '#f9c419', low: '#ee6f12', text: '#7a3b00', gj: true },
+  { id: 'gj_branch', name: '광주 지선 (연두+노랑)', top: '#7cc242', mid: '#86c84a', low: '#f6c51c', text: '#2f5f10', gj: true },
+  { id: 'gj_village', name: '광주 마을 (초록)', top: '#239a4b', mid: '#2aa352', low: '#f3f3ee', text: '#ffffff', gj: true },
   { id: 'orange', name: '시외버스 (주황)', top: '#ee7d22', mid: '#fffaf2', low: '#555555', text: '#a54c08' },
 ];
 export const LIVERY_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));
@@ -389,6 +394,8 @@ export const BUS_TYPES = {
   village: { ko: '마을', color: '#e0a800', livery: 'yellow', models: ['hb_country', 'hb_country_e'], fare: 1000, stopEvery: 1, interval: 15, desc: '아파트·골목을 도는 짧은 순환 · 중형버스' },
   seat: { ko: '직행', color: '#8a5cc6', livery: 'purple', models: ['nd_high', 'hb_super_high', 'hb_double', 'hb_coach', 'km_coach'], fare: 2000, stopEvery: 2, interval: 20, desc: '인접 시·군 방면 직행 · 고속도로 경유 (2026년 10월 개편: 좌석 → 직행)' },
 };
+// 광주 실제 노선 색 (지도 · 행선판 글자)
+export const GJ_TYPE = { express: { livery: 'gj_express', color: '#d8262c' }, trunk: { livery: 'gj_trunk', color: '#f0a500' }, branch: { livery: 'gj_branch', color: '#5fae2e' }, village: { livery: 'gj_village', color: '#239a4b' } };
 export const ROUTE_COLORS = { express: '#d8383a', trunk: '#2a63d4', branch: '#4bb048', village: '#e0a800', seat: '#8a5cc6', blue: '#2a63d4', green: '#4bb048', yellow: '#e0a800', red: '#d8383a', purple: '#8a5cc6' };
 
 // ===== 버스 회사 (가상의 회사 — 관리자 모드에서 새로 만들 수도 있어요) =====

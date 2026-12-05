@@ -2,7 +2,7 @@
 import { loadData } from './dataload.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth, fbm, mulberry, pick, canvasTex, roundRect, GEO, mx, Merger, boxUV, TAU, MinHeap } from './util.js';
-import { ROUTES, ROUTE_COLORS, CARS, BUS_TYPES, STOP_SUFFIX, dongAt, guAt, COMPANY_INFO, REGION_COMPANIES } from './data.js';
+import { ROUTES, ROUTE_COLORS, GJ_TYPE, CARS, BUS_TYPES, STOP_SUFFIX, dongAt, guAt, COMPANY_INFO, REGION_COMPANIES } from './data.js';
 import { buildCar } from './models.js';
 // 큰 지도 자료는 타이틀이 뜬 다음 따로 받음 (처음 화면이 바로 나오게)
 let GJ = null, GH = null, GD = null, GP = null, GB = null, GG = null, GI = null, stopDB = null;
@@ -3556,7 +3556,7 @@ W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
 W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {
   // 2026.10.31 개편 실제 노선: 기점 → 종점 정류장 그대로, 돌아올 땐 반대편 정류장 (한 대가 기점 ↔ 종점 왕복)
-  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
+  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
   return { type: r.type, id: r.id, name: r.name, dest: r.dest, company: r.company, real: true, loop: true, realStops: r.keys ? [...r.stops, ...r.stops.slice(0, -1).reverse()] : r.stops, keys: !!r.keys, stopDB: r.keys ? stopDB : null, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
 }
 // 지역 노선 정의 → 노선 자료 (지도를 받기 전에도 목록에 보이게)
