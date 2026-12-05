@@ -54,7 +54,7 @@ function migrateCompanies(A) {
   A.companies = [...COMPANY_INFO.map((c) => ({ ...c })), ...mine];
   const ok = (id) => A.companies.some((c) => c.id === id);
   const fix = (id) => (id && OLD_CO[id]) || (ok(id) ? id : null);
-  const byRoute = Object.fromEntries(ROUTES.map((r) => [r.id, r.company]));
+  const byRoute = Object.fromEntries([...ROUTES, ...(W.routes || [])].map((r) => [r.id, r.company]));
   for (const id in A.routes) {
     const c = A.routes[id];
     c.company = fix(c.company) || byRoute[id] || COMPANY_INFO[0].id;
@@ -76,6 +76,11 @@ function migrateCompanies(A) {
 // 월드가 만들어진 뒤: 노선 설정 · 차량 기본 배치
 export function syncAdminWithWorld() {
   const A = ensureAdmin();
+  // 광주는 실제 노선만: 예전 가상 노선 설정 · 차량은 정리 (내가 만든 노선은 그대로)
+  if (W.routes.some((r) => r.real)) {
+    const known = new Set([...W.routes.map((r) => r.id), ...(W.pendingRoutes || []).map((r) => r.id), ...(A.custom || []).map((r) => r.id)]);
+    for (const id in A.routes) if (!known.has(id)) { delete A.routes[id]; A.fleet = A.fleet.filter((v) => v.route !== id); }
+  }
   for (const R of W.routes) {
     if (!A.routes[R.id]) {
       const T = BUS_TYPES[R.type] || BUS_TYPES.trunk;
@@ -907,7 +912,7 @@ function editorTab(body, A) {
     log(`🎊 새 노선 ${R0.id}번 개통 — ${R0.dest}`, 'good');
     editor = null; save();
     const go = await modal(`<h3>🎊 ${esc(R0.id)}번 노선 개통!</h3><p>${esc(R0.dest)} · 정류장 ${R.stops.length}곳</p><p>지금 바로 시운전해 볼까요?</p>`, [{ label: '나중에' }, { label: '🚌 시운전', primary: true }]);
-    if (go === 1 && app) { app.startMode('bus', { route: R0.id, bus: 'company' }); return; }
+    if (go === 1 && app) { (app.startModeUI || app.startMode)('bus', { route: R0.id, bus: 'company' }); return; }
     tab = 'routes'; routeFilter = 'all'; renderAdmin();
   };
   const loop = () => {

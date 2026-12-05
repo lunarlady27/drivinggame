@@ -237,7 +237,7 @@ function routesTab(el, C) {
   $$('[data-drive]', el).forEach((b) => b.onclick = () => {
     const id = b.dataset.drive;
     if (!C.buses.some((v) => v.route === id) && !C.buses.length) return modal('<h3>버스가 없어요</h3><p>🚌 버스 탭에서 버스를 사서 이 노선에 배치해요.</p>');
-    app.startMode('bus', { route: id, bus: 'career' });
+    (app.startModeUI || app.startMode)('bus', { route: id, bus: 'career' });
   });
 }
 function busesTab(el, C) {

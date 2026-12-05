@@ -44,16 +44,16 @@ function bob(m, t) { if (m && m.userData.cone) { m.userData.cone.position.y = 8 
 // 승객 1명당 요금 (설정에서 바꿀 수 있어요 · 기본 1,250원)
 export const busFare = () => { const f = Number(SAVE.settings && SAVE.settings.busFare); return Number.isFinite(f) && f >= 0 ? Math.round(f) : 1250; };
 // 노선 회사의 차고지 (없으면 노선 시작점에서 가까운 차고지 · 6km 안)
-function findDepot(R, p0, any = false) {
+function findDepot(R, p0, any = false, maxD = 3500) {
   const deps = (W.zones || []).filter((z) => z.type === 'depot' && z.spawn);
   if (!deps.length) return null;
   const co = [...COMPANY_INFO, ...REGION_COMPANIES].find((c) => c.id === R.company);
   const nm = co && co.name.replace(/\s*\(.*\)/, '');
   const near = (z) => Math.hypot(z.spawn.x - p0.x, z.spawn.z - p0.z);
   const mine = nm && deps.filter((z) => z.name.startsWith(nm)).sort((a, b) => near(a) - near(b))[0];
-  if (mine && (any || near(mine) < 3500)) return mine;
+  if (mine && (any || near(mine) < maxD)) return mine;
   const best = deps.sort((a, b) => near(a) - near(b))[0];
-  return any || near(best) < 3500 ? best : null;
+  return any || near(best) < maxD ? best : null;
 }
 // 🧓 특별한 손님들
 const STORIES = [
@@ -82,14 +82,15 @@ export class BusRouteMission {
     try { this.gap = new BusGap(this.route); } catch (e) { this.gap = null; }
     this.ctx = ctx;
     const R = this.route;
-    const L = R.links[0];
-    let p = lanePos(L, L.n - 1, L.s0 + 6);
+    // 실제 노선(한 방향): 첫 정류장 바로 앞 길에서 출발 (기점 회차지) — 차고지는 아주 가까울 때만
+    const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
+    let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)
-    const dep = this.opts.precision || this.opts.noDepot ? null : findDepot(R, p, !!this.opts.forceDepot);
+    const dep = this.opts.precision || this.opts.noDepot ? null : findDepot(R, p, !!this.opts.forceDepot, R.oneWay ? 1500 : 3500);
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
-    if (obj.setSign) obj.setSign(R.id, R.dest, R.color);
+    if (obj.setSign) obj.setSign(R.id, R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
     // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
     const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
     for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : 1 + Math.floor(Math.random() * 5);
@@ -557,7 +558,7 @@ export class BusRouteMission {
     });
   }
   minimap() {
-    return { path: this.route.links, color: this.route.color, stops: this.route.stops, current: this.stop, target: this.stop.door };
+    return { path: this.route.drawLinks || this.route.links, color: this.route.color, stops: this.route.stops, current: this.stop, target: this.stop.door };
   }
   dispose(scene) {
     if (this.marker) scene.remove(this.marker);

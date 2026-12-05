@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildVehicle } from './models.js';
 import { BY_ID, ROUTES, ROUTE_COLORS } from './data.js';
+import { W } from './world.js';
 import { canvasTex, lerp } from './util.js';
 import { FB, fbConfigured, fbInit, fbLobby } from './firebase.js';
 
@@ -66,7 +67,7 @@ export class Multiplayer {
       if (!r || r.look !== look) {
         if (r) this.dropRemote(r);
         const spec = BY_ID[pr.v];
-        const route = ROUTES.find((x) => x.id === pr.rt);
+        const route = (W.routes || []).find((x) => x.id === pr.rt) || ROUTES.find((x) => x.id === pr.rt);
         const obj = buildVehicle(spec, { color: typeof pr.c === 'string' ? pr.c : '#ccc', livery: pr.l, lod: true, route: route ? route.id : undefined, dest: route ? route.dest : undefined, routeColor: route ? ROUTE_COLORS[route.type] : undefined });
         this.scene.add(obj.group);
         const tag = this.makeTag(pr.n);

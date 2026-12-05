@@ -1262,3 +1262,32 @@ body.duo #mission, body.duo #navui, body.duo #nav-bar, body.duo #minimap, body.d
 #duo .dpad .gas { background: rgba(46,160,90,.6); font-size: 15px; } #duo .dpad .brk { background: rgba(200,50,50,.55); font-size: 15px; }
 #duo .p2 button { border-color: #f2c418; }
 #duo .dpad button.on { transform: scale(.94); filter: brightness(1.4); }
+/* 주행 화면 정리: 버튼은 한 줄만 (나머지는 ▾ 더 보기 — 위로 펼쳐짐) · 데스크톱은 계기판에 기어가 보여서 PRND 글자 숨김 */
+#ctrlbar .crow.more { order: -1; flex-wrap: wrap; justify-content: center; max-width: min(62vw, 640px); }
+body.pads #ctrlbar .crow.more { flex-wrap: wrap; max-width: 46vw; }
+body:not(.pads) #gearsel { display: none; }
+/* 출발 준비 화면 */
+#goload { position: fixed; inset: 0; z-index: 90; display: none; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, rgba(16,40,52,.86), rgba(4,8,12,.94)); backdrop-filter: blur(4px); }
+#goload.show { display: flex; animation: glIn .18s ease-out; }
+@keyframes glIn { from { opacity: 0; } to { opacity: 1; } }
+#goload .gl-card { width: min(440px, 86vw); text-align: center; color: #e8f6f4; }
+#goload .gl-ico { font-size: 54px; animation: glBus 1.2s ease-in-out infinite; }
+@keyframes glBus { 0%,100% { transform: translateX(-10px); } 50% { transform: translateX(10px); } }
+#goload .gl-t { display: block; font-size: 22px; margin: 6px 0 14px; letter-spacing: .5px; }
+.gl-bar { position: relative; height: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+.gl-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: linear-gradient(90deg, #22bfb0, #8cf0e6); transition: width .3s; }
+#goload .gl-row { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; color: #a9c6c2; }
+#goload .gl-tip { margin: 18px 0 0; font-size: 14px; color: #cfe; opacity: .85; }
+#goload .gl-x { margin-top: 18px; background: rgba(255,255,255,.08); color: #cfe; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 8px 16px; font-size: 13px; }
+/* 타이틀 화면 정리: 가운데(내 차 · 캐릭터)는 비워 두고, 큰 버튼은 아래쪽 한 줄로 */
+.t3-home { top: auto; bottom: 92px; transform: translateX(-50%); gap: 16px; }
+.t3-big { width: 258px; height: 104px; border-radius: 24px; flex-direction: row; justify-content: flex-start; gap: 14px; padding: 0 20px; text-align: left; }
+.t3-big i { font-size: 54px; }
+.t3-big span { display: flex; flex-direction: column; gap: 2px; }
+.t3-big b { font-size: 26px; } .t3-big small { font-size: 13px; opacity: .92; }
+.t3-row { top: auto; bottom: 22px; }
+#s-title .t-credit { bottom: 3px; font-size: 10px; opacity: .6; }
+#worldPill { top: 92px; bottom: auto; }
+@media (max-width: 900px), (max-height: 560px) { .t3-home { bottom: 74px; gap: 10px; } .t3-big { width: 196px; height: 80px; padding: 0 12px; gap: 10px; } .t3-big i { font-size: 38px; } .t3-big b { font-size: 20px; } .t3-big small { display: none; } .t3-row { bottom: 12px; } .t3-small { padding: 7px 12px; } }
+.t3-home { bottom: 108px; }
+@media (max-width: 900px), (max-height: 560px) { .t3-home { bottom: 82px; } }

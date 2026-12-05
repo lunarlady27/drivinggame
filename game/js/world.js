@@ -500,7 +500,8 @@ function ensureStop(L) {
 // 링크 그래프 최단 경로 (버스 노선용: 큰길 선호, 고속도로 제외)
 let PL = null;
 export function pathLinks(fromNode, toNode, opts = {}) {
-  if (fromNode === toNode) return [];
+  if (fromNode === toNode && !opts.goal) return [];
+  const PS = W._plStats; if (PS) PS.calls++;
   const NL = W.links.length;
   if (!PL || PL.n !== NL) {
     W.links.forEach((L, i) => (L.idx = i));
@@ -509,7 +510,9 @@ export function pathLinks(fromNode, toNode, opts = {}) {
   const st = ++PL.stamp, g = PL.g, prev = PL.prev, mark = PL.st, done = PL.done;
   const heap = new MinHeap();
   const OSMW = [0.7, 0.72, 0.78, 0.95, 1.15, 1.9, 2.4];
-  const tx = toNode.x, tz = toNode.z, hk = W.osm ? 0.7 : 0.8;
+  const GL = opts.goal || null; // 목표 링크 (그 링크로 들어가야 끝 — 이어지는 곳에서 유턴이 생기지 않게)
+  const tx = GL ? GL.to.x : toNode.x, tz = GL ? GL.to.z : toNode.z, hk = GL ? 0.88 : W.osm ? 0.7 : 0.8; // 노선 잇기는 조금 욕심내서 빠르게
+  const maxC = opts.maxCost || Infinity, noDead = !!opts.noDead;
   const cost = (L) => {
     const e = L.edge, k = e.kind;
     if ((k === 'highway' || k === 'ic') && !opts.hwy) return Infinity;
@@ -519,26 +522,37 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     return c;
   };
   const hOf = (L) => Math.hypot(L.to.x - tx, L.to.z - tz) * hk;
-  for (const L of fromNode.out) { const c = cost(L); if (c < Infinity) { g[L.idx] = c; mark[L.idx] = st; prev[L.idx] = -1; heap.push(c + hOf(L), L); } }
+  // 앞 링크에 이어서 갈 때는 그 자리에서 바로 되돌아가는 유턴 금지 (막다른 길만 예외), 급하게 꺾는 것도 비싸게
+  const PV = opts.prev || null;
+  for (const L of fromNode.out) {
+    if (PV && L === PV.rev && (fromNode.out.length > 1 || noDead)) continue;
+    let c = cost(L); if (c === Infinity) continue;
+    if (PV) { const d = L.dir.x * PV.dir.x + L.dir.z * PV.dir.z; if (d < -0.7) c += 300; else if (d < -0.2) c += 60; }
+    g[L.idx] = c; mark[L.idx] = st; prev[L.idx] = -1; heap.push(c + hOf(L), L);
+  }
   const maxN = opts.maxN || 160000;
   let n = 0;
   while (heap.size) {
     const L = heap.pop(), li = L.idx;
     if (done[li] === st) continue; done[li] = st;
-    if (L.to === toNode || (opts.near && Math.abs(L.to.x - tx) < opts.near && Math.abs(L.to.z - tz) < opts.near && Math.hypot(L.to.x - tx, L.to.z - tz) < opts.near && L.to.y < 1)) {
+    if (GL ? L === GL : L.to === toNode || (opts.near && Math.abs(L.to.x - tx) < opts.near && Math.abs(L.to.z - tz) < opts.near && Math.hypot(L.to.x - tx, L.to.z - tz) < opts.near && L.to.y < 1)) {
+      if (PS) PS.okN += n;
       const out = [L]; let p = prev[li];
       while (p >= 0) { out.unshift(W.links[p]); p = prev[p]; }
       return out;
     }
     const c = g[li];
+    if (c + hOf(L) > maxC) break;
     for (const O of L.to.out) {
-      if (O === L.rev && L.to.out.length > 1) continue;
+      if (O === L.rev && (L.to.out.length > 1 || noDead)) continue; // 유턴 금지 (막다른 길도 노선은 금지)
       const oc = cost(O); if (oc === Infinity) continue;
-      const nc = c + oc + (O.dir.x * L.dir.x + O.dir.z * L.dir.z < -0.2 ? 40 : 0), oi = O.idx;
+      const dd = O.dir.x * L.dir.x + O.dir.z * L.dir.z;
+      const nc = c + oc + (dd < -0.7 ? 300 : dd < -0.2 ? 40 : 0), oi = O.idx;
       if (mark[oi] !== st || nc < g[oi]) { mark[oi] = st; g[oi] = nc; prev[oi] = li; heap.push(nc + hOf(O), O); }
     }
     if (++n > maxN) break;
   }
+  if (PS) { PS.fails++; PS.failN += n; }
   return null;
 }
 const anchorN = (name) => W.anchorNode[name] || null;
@@ -563,14 +577,58 @@ export function linksFromPts(pts, opts = {}) {
   }
   return links.length ? links : null;
 }
+// 한 방향만 운행 (기점 → 종점 / 종점 → 기점): 정류장은 그 방향만, 길은 그 방향 첫 링크부터
+export function routeDir(R, dir) {
+  if (!R || !R.nOut) return R;
+  const n = R.links.length, k = dir ? R.inLink || 0 : 0;
+  const links = k ? [...R.links.slice(k), ...R.links.slice(0, k)] : R.links;
+  const stops = dir ? R.stops.slice(R.nOut) : R.stops.slice(0, R.nOut);
+  // 지도 · 내비에 그릴 길: 이 방향 마지막 정류장까지만
+  const last = stops.length ? links.indexOf(stops[stops.length - 1].link) : -1;
+  const drawLinks = last >= 0 ? links.slice(0, Math.min(links.length, last + 2)) : links;
+  return { ...R, links, drawLinks, stops, dir, oneWay: true, dest: dir ? `${R.to} → ${R.from}` : `${R.from} → ${R.to}`, destShort: dir ? R.from : R.to, stopLinks: new Set(stops.map((s) => s.link.id)), base: R, n };
+}
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
+// 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a4';
+let rtCache = null, rtDirty = false;
+const rtSig = () => W.links.length + ':' + W.edges.length;
+function rtLoad() {
+  if (rtCache && rtCache.sig === rtSig()) return rtCache;
+  try { rtCache = JSON.parse(localStorage.getItem(RT_KEY) || 'null'); } catch (e) { rtCache = null; }
+  if (!rtCache || rtCache.sig !== rtSig() || rtCache.alg !== RT_ALG) rtCache = { sig: rtSig(), alg: RT_ALG, r: {} };
+  return rtCache;
+}
+function rtSave() { if (!rtDirty) return; rtDirty = false; try { localStorage.setItem(RT_KEY, JSON.stringify(rtCache)); } catch (e) { /* 저장 공간 부족: 다음에 다시 찾음 */ } }
+const rtHash = (R0) => { let h = 7; for (const q of R0.realStops) h = (h * 31 + Math.round(q[1]) * 7 + Math.round(q[2])) | 0; return h; };
+function rtDecode(c) {
+  const out = [];
+  let len = 0;
+  for (const t of c.l.split(',')) { const L = W.links[parseInt(t, 36)]; if (!L) return null; out.push(L); len += L.len; }
+  if (Math.abs(len - c.len) > 1) return null; // 길이가 다르면 (지도 바뀜) 다시 찾기
+  return out.length > 3 ? out : null;
+}
 export function registerRoute(R0) {
   const T = BUS_TYPES[R0.type] || BUS_TYPES.trunk;
   const loop = R0.loop ?? (R0.type === 'village');
-  const links = R0.links || (R0.realStops ? linksFromStops(R0.realStops) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop, near: R0.near || 0 }));
+  let links = R0.links || null;
+  const ck = !links && R0.realStops && R0.cacheKey ? R0.cacheKey : null;
+  if (ck) { const c = rtLoad().r[ck]; if (c && c.h === rtHash(R0)) links = rtDecode(c); if (links) W.rtHits = (W.rtHits || 0) + 1; }
+  if (!links) {
+    links = R0.realStops ? linksFromStops(R0.realStops, R0.pathStep || 1, R0.fwdN ? [R0.fwdN - 1, R0.fwdN] : []) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop, near: R0.near || 0 });
+    if (links && ck) { rtLoad().r[ck] = { h: rtHash(R0), len: links.reduce((a, L) => a + L.len, 0), l: links.map((L) => L.id.toString(36)).join(',') }; rtDirty = true; }
+  }
   if (!links) { console.warn('route invalid', R0.id); return null; }
   if (R0.realStops && R0.keys && R0.stopDB) return finishRoute(R0, loop, links, realStopsOn(stopsAlong(links, R0.stopDB), links));
-  if (R0.realStops) return finishRoute(R0, loop, links, realStopsOn(R0.realStops, links));
+  if (R0.realStops) {
+    const st = realStopsOn(R0.realStops, links, R0.fwdN || 0);
+    const R = finishRoute(R0, loop, links, st);
+    if (R && R0.fwdN && st.nOut > 1 && st.nOut < st.length - 1) {
+      R.nOut = st.nOut; // 기점 → 종점 정류장 수 (그 뒤는 종점 → 기점)
+      R.inLink = Math.max(0, links.indexOf(st[st.nOut].link));
+    }
+    return R;
+  }
   const gap = (T.stopEvery > 1 ? 430 : R0.type === 'village' ? 170 : 210) * (W.osm ? 1.9 : 1);
   const stops = [];
   let acc = gap * 0.6;
@@ -594,25 +652,32 @@ function stopLinksAt(x, z) {
       const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z) + (e.elevated ? 15 : 0);
       if (d > 70) continue;
       const side = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z;
-      c.push({ L, sc: d + (side < -1 ? 60 : 0) });
+      c.push({ L, d, sc: d + (side < -1 ? 60 : 0), wrong: side < -1 });
     }
   }
   return c.sort((p, q) => p.sc - q.sc).slice(0, 5);
 }
-function linksFromStops(list) {
+function linksFromStops(list0, step = 1, keep = []) {
+  // 정류장이 많으면 길 찾기는 몇 개 건너 한 번씩 (기점 · 종점 · 꺾이는 곳은 꼭 포함)
+  const list = step > 1 ? list0.filter((q, i) => i === 0 || i === list0.length - 1 || keep.includes(i) || i % step === 0) : list0;
   const plen = (p) => p.reduce((a, L) => a + L.len, 0);
-  const join = (A, B) => {
-    if (A === B || A.to === B.from) return [];
-    const p = pathLinks(A.to, B.to) || pathLinks(A.to, B.to, { hwy: true });
-    if (p && p[p.length - 1] === B) return p.slice(0, -1);
-    return pathLinks(A.to, B.from) || pathLinks(A.to, B.from, { hwy: true });
+  // 앞 정류장 차선 A → 다음 정류장 차선 B: B로 들어가는 길까지 (중간 어디에서도 유턴 X, 막다른 골목에서 되돌기 X)
+  const join = (A, B, far = 0) => {
+    if (A === B) return [];
+    if (A.to === B.from && B !== A.rev) return [];
+    const o = { prev: A, goal: B, noDead: true, maxCost: far ? far * 2.6 + 1600 : Infinity };
+    // 막다른 곳(차고지 · 회차지)에서만 어쩔 수 없이 돌아 나오기
+    const p = pathLinks(A.to, B.to, o) || pathLinks(A.to, B.to, { ...o, noDead: false, hwy: true });
+    return p ? p.slice(0, -1) : null;
   };
   // 정류장마다 후보 차선(양방향) 중, 앞뒤 정류장과 가장 자연스럽게 이어지는 조합 (비터비)
   const layers = [];
   let skip = 0;
   for (const [, x, z] of list) {
-    const C = stopLinksAt(x, z).slice(0, 4); if (!C.length) { skip++; continue; }
-    const emit = C.map((c) => c.sc * 8);
+    // 막다른 골목에서 나오는 차선(유턴해야만 탈 수 있음)은 다른 후보가 있으면 빼요
+    let C = stopLinksAt(x, z); const C2 = C.filter((c) => c.L.from.out.length > 1 || c.L.from.inc.some((I) => I !== c.L.rev)); if (C2.length) C = C2;
+    C = C.slice(0, 3); if (!C.length) { skip++; continue; }
+    const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
     if (!layers.length) { layers.push({ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }); continue; }
     const P = layers[layers.length - 1];
     const cost = [], back = [], seg = [];
@@ -621,7 +686,7 @@ function linksFromStops(list) {
       let bc = Infinity, bi = -1, bs = null;
       for (let i = 0; i < P.C.length; i++) {
         if (P.cost[i] === Infinity) continue;
-        const sg = join(P.C[i].L, C[j].L); if (!sg || sg.length > 400) continue;
+        const sg = join(P.C[i].L, C[j].L, Math.hypot(x - P.x, z - P.z)); if (!sg || sg.length > 400) continue;
         const pl = plen(sg); if (pl < minLen) minLen = pl;
         const v = P.cost[i] + pl + (P.C[i].L === C[j].L ? 0 : C[j].L.len * 0.3) + emit[j];
         if (v < bc) { bc = v; bi = i; bs = sg; }
@@ -632,6 +697,7 @@ function linksFromStops(list) {
     if (cost.every((v) => v === Infinity) || minLen > Math.hypot(x - P.x, z - P.z) * 4 + 2000) { skip++; continue; }
     layers.push({ C, cost, back, seg, x, z });
   }
+  if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip });
   if (layers.length < 4 || skip > list.length * 0.4) return null;
   // 거꾸로 따라가며 고른 차선
   let k = layers.length - 1, j = 0;
@@ -645,8 +711,9 @@ function linksFromStops(list) {
     if (L === out[out.length - 1] && !seg.length) continue;
     out.push(...seg, L);
   }
+  while (out.length > 1 && out[out.length - 1] === out[0]) out.pop();
   const first = out[0], cur = out[out.length - 1];
-  if (cur !== first) { const sg = join(cur, first); if (!sg) return null; out.push(...sg); }
+  if (cur.to !== first.from || first === cur.rev) { const sg = join(cur, first); if (!sg) return null; out.push(...sg); }
   return out;
 }
 // 노선이 지나는 길 오른쪽의 실제 정류장들을 지나는 순서대로 (주요 경유지만 아는 노선용)
@@ -680,10 +747,12 @@ function stopsAlong(links, db) {
   return out;
 }
 // 실제 정류장 자리 → 노선이 지나는 링크 위 정류장 (이름은 실제 이름)
-function realStopsOn(list, links) {
+function realStopsOn(list, links, fwdN = 0) {
   const stops = [];
-  let from = 0;
+  let from = 0, li = 0;
+  stops.nOut = 0;
   for (const [name, x, z] of list) {
+    if (li++ === fwdN && fwdN) stops.nOut = stops.length; // 여기부터 돌아오는 방향
     let best = null, bd = 60, bk = -1;
     // 노선 순서대로 앞쪽에서 먼저 찾음 (같은 길을 되돌아오는 노선이라도 맞는 방향 정류장)
     for (let t = 0; t < links.length; t++) {
@@ -712,7 +781,8 @@ function finishRoute(R0, loop, links, stops) {
   return R2;
 }
 function buildRoutes(extra = []) {
-  for (const R0 of [...ROUTES, ...extra]) registerRoute(R0);
+  // 광주는 실제 노선만 (가상 순환 노선은 등록하지 않음) — 실제 노선은 정류장 이름을 정한 뒤 등록
+  for (const R0 of [...(GP && GP.routes && GP.routes.length ? [] : ROUTES), ...extra]) registerRoute(R0);
 }
 
 // ===================== 텍스처 =====================
@@ -937,12 +1007,16 @@ const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 
 // 이 점이 (자기 도로가 아닌) 어떤 지상 도로 위인지
-function onAnyRoad(x, z, self, pad = 0.4, elev = false, y) {
+function onAnyRoad(x, z, self, pad = 0.4, elev = false, y, dy = 3) {
   for (const e of edgesNear(x, z)) {
-    if (e === self || (elev ? !(e.elevated || e.ramp) : e.elevated)) continue;
+    if (e === self || (elev && !(e.elevated || e.ramp))) continue;
+    // 그냥 이어지는 길(두 길만 만나는 점으로 이어진 같은 길)은 자기 자신으로 침
+    if (self && ((e.a === self.a || e.a === self.b) && e.a.edges.length === 2 || (e.b === self.a || e.b === self.b) && e.b.edges.length === 2) && Math.abs(e.dir.x * self.dir.x + e.dir.z * self.dir.z) > 0.985 && Math.abs(e.hw - self.hw) < 1) continue;
     const s = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z;
     if (s < -e.a.r * 0.8 || s > e.len + e.b.r * 0.8) continue;
-    if (y !== undefined && Math.abs(edgeY(e, s) - y) > 3) continue;
+    // 지상 기준: 고가 · 연결로는 땅에 닿은 낮은 부분만 지상 길로 침
+    if (!elev && e.elevated && Math.abs(edgeY(e, s)) > 1.0) continue;
+    if (y !== undefined && Math.abs(edgeY(e, s) - y) > dy) continue;
     const lat = Math.abs((x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x);
     if (lat < e.hw + pad) return true;
   }
@@ -952,15 +1026,16 @@ function onAnyRoad(x, z, self, pad = 0.4, elev = false, y) {
 function freeRanges(e, a, b, lat, w) {
   const out = []; let st = null;
   const elev = !!(e.elevated && Math.max(e.ya, e.yb) > 0.5);
-  for (let s = a; s <= b + 0.01; s += 3) {
+  // 다른 길과 차 한 대 폭(1.2m) 여유 — 가로지르는 골목 입구를 분리대 끝이 막지 않게
+  for (let s = a; s <= b + 0.01; s += 2) {
     const ss = Math.min(s, b);
     let hit = false;
     for (const l of [lat - w, lat, lat + w]) {
       const x = e.a.x + e.dir.x * ss - e.dir.z * l, z = e.a.z + e.dir.z * ss + e.dir.x * l;
-      if (onAnyRoad(x, z, e, 0.1, elev, elev ? edgeY(e, ss) : undefined)) { hit = true; break; }
+      if (onAnyRoad(x, z, e, 1.2, elev, elev ? edgeY(e, ss) : undefined)) { hit = true; break; }
     }
     if (!hit && st === null) st = ss;
-    if (hit && st !== null) { out.push([st, ss - 1.5]); st = null; }
+    if (hit && st !== null) { if (ss - 2 - st > 0.5) out.push([st, ss - 2]); st = null; }
   }
   if (st !== null) out.push([st, b]);
   return out;
@@ -1151,9 +1226,53 @@ W.alleyAudit = (maxN = 4000, cx0 = 0, cz0 = 0, R = 3000) => {
   }
   return { n, blocked, tags, ex: out };
 };
+// 점검용: 모든 차로 가운데를 따라가며 (차 반폭 0.95m) 차가 부딪힐 충돌체가 있는지 — 높이(고가/지상)까지 따져서
+W.laneAudit = (opts = {}) => {
+  const tmp = [], res = { n: 0, blocked: 0, lanes: 0, tags: {}, ex: [] };
+  const R = opts.R || 1e9, cx0 = opts.x || 0, cz0 = opts.z || 0, hw = opts.hw || 0.95;
+  for (const L of W.links) {
+    const e = L.edge;
+    if (opts.reg && e.reg !== opts.reg) continue;
+    if (Math.hypot((L.from.x + L.to.x) / 2 - cx0, (L.from.z + L.to.z) / 2 - cz0) > R) continue;
+    res.n++;
+    let hitL = null;
+    for (let lane = 0; lane < Math.max(1, L.n); lane++) {
+      const o = laneOff(L, lane);
+      let hit = null;
+      for (let s = 1.5; s < L.len - 1.5 && !hit; s += 2) {
+        const x = L.from.x + L.dir.x * s + L.right.x * o, z = L.from.z + L.dir.z * s + L.right.z * o;
+        const y = L.y0 + (L.y1 - L.y0) * s / L.len;
+        const lv = (e.elevated || e.ramp) && Math.abs(y) >= 0.35 ? 'hwy' : 'surface';
+        for (const c of queryColliders(x, z, 3, tmp)) {
+          if (c.off || c.busOnly) continue;
+          if (c.y !== undefined && Math.abs(c.y - y) > 3) continue;
+          const cl = c.lvl || 'surface';
+          if (!((cl === 'both' && lv !== 'hwy') || cl === lv)) continue;
+          let d;
+          if (c.t === 2) { const q = obNearest(c, x, z); d = q.inside ? 0 : Math.hypot(q.x - x, q.z - z); }
+          else if (c.t === 1) d = Math.max(0, Math.hypot(c.x - x, c.z - z) - c.r);
+          else d = Math.hypot(Math.max(c.x0 - x, 0, x - c.x1), Math.max(c.z0 - z, 0, z - c.z1));
+          if (d < hw) { hit = { x: Math.round(x), z: Math.round(z), s: Math.round(s), lane, tag: c.tag, c }; break; }
+        }
+      }
+      if (hit) { res.lanes++; if (!hitL) hitL = hit; }
+    }
+    if (hitL) {
+      res.blocked++; res.tags[hitL.tag] = (res.tags[hitL.tag] || 0) + 1;
+      if (opts.list) opts.list.push({ L, ...hitL });
+      if (res.ex.length < (opts.ex || 30)) res.ex.push({ id: L.id, kind: e.kind, osm: e.osm, n: L.n, ramp: !!e.ramp, el: !!e.elevated, len: Math.round(L.len), name: e.name, x: hitL.x, z: hitL.z, s: hitL.s, lane: hitL.lane, tag: hitL.tag });
+    }
+  }
+  return res;
+};
 // ---- 건물이 찻길을 얼마나 파고드는지 (m). 0보다 크면 차가 지나갈 자리를 막음 ----
 // 5m 칸(OG)이 거칠어서 좁은 골목을 건물이 막던 문제 → 실제 도로 중심선과 건물 외곽선 거리로 정확하게 잼
 const _ebuf = [];
+const _ebuf2 = [];
+function segSegDist(ax, az, bx, bz, cx, cz, dx, dz) {
+  if (segCross(ax, az, bx, bz, cx, cz, dx, dz)) return 0;
+  return Math.min(segDist(ax, az, cx, cz, dx, dz), segDist(bx, bz, cx, cz, dx, dz), segDist(cx, cz, ax, az, bx, bz), segDist(dx, dz, ax, az, bx, bz));
+}
 function segCross(ax, az, bx, bz, cx, cz, dx, dz) {
   const d1 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), d2 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
   const d3 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), d4 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
@@ -1976,6 +2095,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       }
       run = null;
     };
+    const leE = e.n * LANE_W / 2;
     for (let ss = s0 + 2; ss < s1 - 2; ss += 8) {
       const se = Math.min(ss + 8, s1 - 2), sm = (ss + se) / 2;
       const p = EP(e, sm, -e.gap / 2);
@@ -1984,19 +2104,25 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         if (o === e || o.name !== e.name || o.elevated || o.dir.x * e.dir.x + o.dir.z * e.dir.z > -0.9) continue;
         const q = EP(e, sm, 0), s2 = (q.x - o.a.x) * o.dir.x + (q.z - o.a.z) * o.dir.z;
         if (s2 < -2 || s2 > o.len + 2) continue;
-        const lat = (q.x - o.a.x) * -o.dir.z + (q.z - o.a.z) * o.dir.x; // 짝 길 기준 옆 거리
-        const d = Math.abs(lat);
-        if (d > 3 && d < 30 && d < bl) { bl = d; best = o; }
+        const lat = (q.x - o.a.x) * -o.dir.z + (q.z - o.a.z) * o.dir.x; // 짝 길 기준 옆 거리 (짝 길의 왼쪽에 있어야 우측통행 짝)
+        if (lat > -3 || lat < -30) continue;
+        const d = -lat;
+        if (d < bl) { bl = d; best = o; }
       }
-      // 다른 길(연결로 등)이 지나가는 곳은 비움
       let blocked = !best;
       if (best) {
-        const lm = -(bl + e.hw - best.hw) / 2, c = EP(e, sm, lm);
-        for (const o of edgesNear(c.x, c.z)) {
-          if (o === e || o === best || o.elevated) continue;
-          const s3 = (c.x - o.a.x) * o.dir.x + (c.z - o.a.z) * o.dir.z;
-          if (s3 < -1 || s3 > o.len + 1) continue;
-          if (Math.abs((c.x - o.a.x) * -o.dir.z + (c.z - o.a.z) * o.dir.x) < o.hw + 0.4) { blocked = true; break; }
+        // 두 길 가장자리 사이 가운데 — 양쪽 차로에서 30cm 이상 떨어질 자리가 없으면 (두 길이 겹침) 세우지 않음
+        const lm = -(bl + e.hw - best.hw) / 2;
+        if (-lm - 0.25 < leE + 0.3 || bl + lm - 0.25 < best.n * LANE_W / 2 + 0.3) blocked = true;
+        // 다른 길(연결로 · 골목 · 교차로)이 지나가는 곳은 비움: 벽 조각과 그 길 중심선 사이 거리로
+        if (!blocked) {
+          const pa = EP(e, ss - 1, lm), pb = EP(e, se + 1, lm);
+          for (const o of edgesInBox(Math.min(pa.x, pb.x) - 15, Math.min(pa.z, pb.z) - 15, Math.max(pa.x, pb.x) + 15, Math.max(pa.z, pb.z) + 15, _ebuf2)) {
+            if (o === e || o === best) continue;
+            if (o.elevated && Math.min(Math.abs(o.ya), Math.abs(o.yb)) > 1.0) continue;
+            const dd = segSegDist(pa.x, pa.z, pb.x, pb.z, o.a.x, o.a.z, o.b.x, o.b.z);
+            if (dd < o.hw + 1.2) { blocked = true; break; }
+          }
         }
         if (!blocked) {
           if (run && Math.abs(run.l / run.k - lm) < 0.6 && ss <= run.b + 0.1) { run.b = se; run.l += lm; run.k++; }
@@ -2121,23 +2247,30 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
           const q = EP(e, s, 0);
           const onRoad = rInfo(q.x, q.z, 'surface');
           if (onRoad && onRoad.kind !== 'off') continue;
+          // 교각 폭 전체가 지상 길에서 떨어져 있을 때만 (밑으로 지나는 길 · 골목을 막지 않게)
+          const ph = Math.min(e.hw * 0.55, 4);
+          if ([-1, -0.5, 0, 0.5, 1].some((t) => { const r = EP(e, s, t * ph); return onAnyRoad(r.x, r.z, e, 1.5); })) continue;
           obox(stat, mats.concrete, q.x, q.z, e.heading, Math.min(e.hw * 1.1, 8), 2.2, 0, y - 1.1);
-          if (!onAnyRoad(q.x, q.z, e, 1.5)) addOB(q.x, q.z, Math.min(e.hw * 0.55, 4), 1.1, e.heading, 'pier');
+          addOB(q.x, q.z, ph, 1.1, e.heading, 'pier');
         }
       }
       // 방호벽 (양쪽) — 연결로는 높은 부분만, 고가는 나들목 근처를 비움
       let b0 = 1 + gapA, b1 = e.len - 1 - gapB;
       if (e.ramp) { const up = (s2) => edgeY(e, s2) > 1.2; const sLow = ya < yb ? e.len * (1.2 - ya) / (yb - ya) : e.len * (ya - 1.2) / (ya - yb); if (ya < yb) b0 = Math.max(b0, sLow); else b1 = Math.min(b1, sLow); b1 = Math.min(b1, e.len - (yb > 1 ? 60 : 1)); b0 = Math.max(b0, ya > 1 ? 60 : 1); void up; }
+      // 다른 고가 · 연결로와 차 한 대 폭 이상 가까운 곳은 (갈라지고 합쳐지는 곳) 비우고, 남은 구간만 — 가운데가 겹쳐도 쪼개서
+      const pitch = -Math.atan2(yb - ya, e.len);
       for (const sg of [1, -1]) {
-        let c0 = b0, c1 = b1;
-        const hit = (ss) => { const q = EP(e, ss, sg * (e.hw + 0.3)); return onAnyRoad(q.x, q.z, e, 0.2, true, edgeY(e, ss)); };
-        while (c0 < c1 && hit(c0)) c0 += 2;
-        while (c1 > c0 && hit(c1)) c1 -= 2;
-        if (c1 - c0 <= 4) continue;
-        const sm = (c0 + c1) / 2, q = EP(e, sm, sg * (e.hw + 0.3)), ym = edgeY(e, sm);
-        const pitch = -Math.atan2(yb - ya, e.len);
-        obox(stat, mats.concrete, q.x, q.z, e.heading, 0.5, c1 - c0, ym + ROADY, ym + ROADY + 1.0, undefined, pitch);
-        const k = addOB(q.x, q.z, 0.35, (c1 - c0) / 2, e.heading, 'barrier'); k.lvl = 'hwy'; k.eid = e.id; k.y = ym;
+        const hit = (ss) => { const y = edgeY(e, ss); for (const l of [-0.05, 0.3, 0.65]) { const q = EP(e, ss, sg * (e.hw + l)); if (onAnyRoad(q.x, q.z, e, 1.1, true, y, 4.5)) return true; } return false; };
+        const runs = []; let st = null;
+        for (let ss = b0; ss <= b1 + 0.01; ss += 2) { const s2 = Math.min(ss, b1), h = hit(s2); if (!h && st === null) st = s2; if (h && st !== null) { runs.push([st, s2 - 2]); st = null; } }
+        if (st !== null) runs.push([st, b1]);
+        const PL2 = e.ramp ? 16 : 40; // 경사진 연결로는 짧게 끊어서 (충돌 높이가 정확하게)
+        for (const [r0, r1] of runs) for (let c0 = r0; c0 < r1 - 4; c0 += PL2) {
+          const c1 = Math.min(r1, c0 + PL2); if (c1 - c0 <= 4) continue;
+          const sm = (c0 + c1) / 2, q = EP(e, sm, sg * (e.hw + 0.3)), ym = edgeY(e, sm);
+          obox(stat, mats.concrete, q.x, q.z, e.heading, 0.5, c1 - c0, ym + ROADY, ym + ROADY + 1.0, undefined, pitch);
+          const k = addOB(q.x, q.z, 0.35, (c1 - c0) / 2, e.heading, 'barrier'); k.lvl = 'hwy'; k.eid = e.id; k.y = ym;
+        }
       }
     }
     // 가드레일 (산길·호숫길)
@@ -2187,9 +2320,18 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       for (const e of ch) {
         const H = 6.6, c = EP(e, e.len / 2, 0);
         for (const sg of [1, -1]) {
-          const q = EP(e, e.len / 2, sg * (e.hw + 0.45));
-          obox(stat, mats.concrete, q.x, q.z, e.heading, 0.6, e.len + 0.3, -0.2, H);
-          addOB(q.x, q.z, 0.3, e.len / 2 + 0.1, e.heading, 'tunnel');
+          // 터널 안에서 갈라지고 합쳐지는 다른 길 쪽은 벽을 비움 (나란한 쌍굴이 겹쳐도 차로를 막지 않게)
+          const hitT = (ss) => [0, 0.45, 0.75].some((l) => { const r = EP(e, ss, sg * (e.hw + l)); return onAnyRoad(r.x, r.z, e, 1.4, false); });
+          const runs = []; let st = null;
+          for (let ss = 0; ss <= e.len + 0.01; ss += 1.5) { const s2 = Math.min(ss, e.len), h = hitT(s2); if (!h && st === null) st = s2; if (h && st !== null) { runs.push([st, s2 - 1.5]); st = null; } }
+          if (st !== null) runs.push([st, e.len]);
+          for (const [r0, r1] of runs) {
+            if (r1 - r0 < 1) continue;
+            const a0 = r0 <= 0 ? -0.15 : r0, a1 = r1 >= e.len ? e.len + 0.15 : r1;
+            const q = EP(e, (a0 + a1) / 2, sg * (e.hw + 0.45));
+            obox(stat, mats.concrete, q.x, q.z, e.heading, 0.6, a1 - a0, -0.2, H);
+            const k = addOB(q.x, q.z, 0.3, (a1 - a0) / 2, e.heading, 'tunnel'); k.eid = e.id;
+          }
           for (let ss = 4; ss < e.len; ss += 12) { const r = EP(e, ss, sg * (e.hw - 0.2)); tl.add(r.x, H - 0.5, r.z, e.heading, 0.25, 0.12, 2.2); }
         }
         obox(stat, mats.concrete, c.x, c.z, e.heading, 2 * (e.hw + 0.9), e.len + 0.3, H, H + 0.8);
@@ -2789,7 +2931,26 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 
   // ---------- 주차 연습장 + 지하주차장 (상무지구) ----------
   {
-    const c = toXZ(35.1505, 126.8425);
+    // 상무지구 근처에서 길(골목 포함) · 건물이 하나도 지나지 않는 빈 땅을 찾아서 (길을 막지 않게)
+    const c0 = toXZ(35.1505, 126.8425);
+    const roadFree = (cx, cz) => {
+      for (const e of edgesInBox(cx - 95, cz - 65, cx + 95, cz + 65, _ebuf2)) {
+        for (let t = 0; t <= 1.0001; t += Math.min(1, 3 / Math.max(e.len, 3))) {
+          const x = e.a.x + (e.b.x - e.a.x) * t, z = e.a.z + (e.b.z - e.a.z) * t;
+          if (Math.abs(x - cx) < 85 + e.hw + 4 && Math.abs(z - cz) < 55 + e.hw + 4) return false;
+        }
+      }
+      return true;
+    };
+    let c = c0;
+    found: for (let r = 0; r <= 2400; r += 40) {
+      const nA = r ? Math.ceil(TAU * r / 40) : 1;
+      for (let i = 0; i < nA; i++) {
+        const a = (i / nA) * TAU, cx = c0.x + Math.sin(a) * r, cz = c0.z + Math.cos(a) * r;
+        if (ogFree(cx, cz, 90, 60, 0) && roadFree(cx, cz)) { c = { x: cx, z: cz }; break found; }
+      }
+    }
+    W.parkingMoved = Math.round(Math.hypot(c.x - c0.x, c.z - c0.z));
     const x0 = c.x - 85, x1 = c.x + 85, z0 = c.z - 55, z1 = c.z + 55;
     W.parkingArea = { x0, x1, z0, z1 };
     ogMark(c.x, c.z, 92, 62, 0, 5);
@@ -3159,7 +3320,16 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   for (const st of W.stops) if (!st.name) st.name = stopNameFor(st.link);
   // 실제 버스 노선 (실제 정류장 순서 그대로) — 정류장 이름도 실제 이름
   stopDB = (GP && GP.stops) || null;
-  if (GP && GP.routes) for (const r of GP.routes) registerRoute(realRoute(r));
+  {
+    const t0 = performance.now(); let tk = t0; W.routeFail = [];
+    const RS = (GP && GP.routes) || [];
+    for (let i = 0; i < RS.length; i++) {
+      const R = registerRoute({ ...realRoute(RS[i]), cacheKey: 'gj:' + RS[i].id }); if (!R) W.routeFail.push(RS[i].id);
+      if (performance.now() - tk > 350) { progress(0.83 + 0.07 * (i / RS.length), `실제 버스 노선 길 잇는 중... (${i + 1}/${RS.length})`); await tick(); tk = performance.now(); }
+    }
+    rtSave();
+    W.tRoutes = Math.round(performance.now() - t0);
+  }
   for (const st of W.stops) if (!st.name) st.name = stopNameFor(st.link);
   W.labels = W.labels || []; shelterStatOpen = true;
   for (const st of W.stops) { buildShelter(st); st.sheltered = true; }
@@ -3382,7 +3552,11 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 function buildRoutesLater() { /* 노선은 랜드마크가 생긴 뒤(정류장 이름) 등록 */ }
 
 // 실제 노선 자료 → 노선 정의 (정류장 순서대로 한 바퀴: 기점 → 회차 → 기점)
+W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
+W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {
+  // 2026.10.31 개편 실제 노선: 기점 → 종점 정류장 그대로, 돌아올 땐 반대편 정류장 (한 대가 기점 ↔ 종점 왕복)
+  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
   return { type: r.type, id: r.id, name: r.name, dest: r.dest, company: r.company, real: true, loop: true, realStops: r.keys ? [...r.stops, ...r.stops.slice(0, -1).reverse()] : r.stops, keys: !!r.keys, stopDB: r.keys ? stopDB : null, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
 }
 // 지역 노선 정의 → 노선 자료 (지도를 받기 전에도 목록에 보이게)

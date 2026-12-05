@@ -161,7 +161,7 @@ const RENDER = {
     $$('#modes-grid .mode-card').forEach((b) => b.onclick = () => {
       const m = MODES.find((x) => x.id === b.dataset.mode);
       if (m.veh === 'bus') return busSetup(m.id);
-      app.startMode(m.id, {});
+      (app.startModeUI || app.startMode)(m.id, {});
     });
   },
   shop() { renderShop(); },
@@ -189,12 +189,12 @@ function busSetup(modeId) {
   $('#bs-title').textContent = mode.name;
   const buses = S.owned.filter((o) => BY_ID[o.id] && BY_ID[o.id].type === 'bus');
   // 지도가 아직 준비 중이면(노선이 비어 있으면) 기본 노선 목록으로 — 빈 목록이면 오류가 났었음
-  const routes0 = () => { const W = app.W; const l = W && W.routes ? [...W.routes, ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
+  const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
   const routes = () => { const l = routes0(); if (modeId !== 'realbus') return l; const r = l.filter((x) => x.real && !x.regionName); return r.length ? r : l.filter((x) => x.real); }; // 실제 노선 운행: 광주 실제 노선만
   const coName = (r) => app.companyName ? app.companyName(r) : (COMPANY_INFO.find((c) => c.id === r.company) || COMPANY_INFO[0]).name;
   const draw = () => {
     const all = routes();
-    if (!all.length) { $('#bs-routes').innerHTML = '<div class="tip">🗺️ 지도를 준비하고 있어요… 잠시만요</div>'; $('#bs-buses').innerHTML = ''; setTimeout(() => { if (current === 'bussetup') draw(); }, 600); return; }
+    if (!all.length) { const p = Math.round(((app.G && app.G.worldP) || 0) * 100); $('#bs-routes').innerHTML = `<div class="tip">🗺️ 광주 실제 지도와 실제 버스 노선을 준비하고 있어요… <b>${p}%</b><div class="gl-bar" style="margin-top:8px"><i style="width:${p}%"></i></div></div>`; $('#bs-buses').innerHTML = ''; setTimeout(() => { if (current === 'bussetup') { draw(); drawDir(); } }, 600); return; }
     if (!all.find((r) => r.id === busPick.route)) busPick.route = all[0].id;
     const sel = all.find((r) => r.id === busPick.route);
     const T = BUS_TYPES[sel.type] || BUS_TYPES.trunk;
@@ -205,9 +205,18 @@ function busSetup(modeId) {
     $('#bs-buses').innerHTML = `<div class="tip">🚌 <b>${T.ko}버스</b> — ${T.desc}${T.stopEvery > 1 ? '<br>⚡ 급행·좌석은 주요 정류장에만 서요.' : ''}</div>` + [`<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:${T.color}">회사</span><span><b>${coName(sel)} 배차 버스 · ${vehTitle(BY_ID[model])}</b><small>노선 유형에 맞는 회사 버스로 무료 운행</small></span></button>`,
       ...buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${vehTitle(BY_ID[o.id])}</b><small>${o.plate} · ${o.company}</small></span></button>`)].join('');
     $$('#bs-routes [data-t]').forEach((b) => b.onclick = () => { busPick.type = b.dataset.t; draw(); });
-    $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); });
+    $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); drawDir(); });
     $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
   };
+  function drawDir() {
+    let box = $('#bs-dir'); if (!box) { box = document.createElement('div'); box.id = 'bs-dir'; box.className = 'bs-fuel bs-dir'; $('#bs-start').before(box); }
+    const sel = routes().find((r) => r.id === busPick.route);
+    if (!sel || !sel.from || !sel.to) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    const d = busPick.dir ? 1 : 0;
+    box.innerHTML = `<b>➡️ 운행 방향</b>${[[0, `${sel.from} → ${sel.to}`], [1, `${sel.to} → ${sel.from}`]].map(([k, n]) => `<button data-dir="${k}" class="${d === k ? 'sel' : ''}">${n}</button>`).join('')}<small>실제 노선처럼 한 방향 끝까지 (종점에서 끝나요)</small>`;
+    $$('#bs-dir [data-dir]').forEach((b) => b.onclick = () => { busPick.dir = Number(b.dataset.dir); $$('#bs-dir [data-dir]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  }
   draw();
   // 연료 고르기 (디젤 · CNG) — 전기버스는 전기 그대로
   { const fz = S.settings.busFuel || 'auto';
@@ -221,12 +230,14 @@ function busSetup(modeId) {
     box.innerHTML = `<b>🕐 운행 시간</b>${[['now', '지금'], ['first', '🌅 첫차 05:20'], ['last', '🌙 막차 23:10']].map(([k, n]) => `<button data-sh="${k}" class="${sh === k ? 'sel' : ''}">${n}</button>`).join('')}<small>첫차 · 막차는 손님이 적고 길이 한산해요 · 완주하면 수당 +50%</small>`;
     $$('#bs-shift [data-sh]').forEach((b) => b.onclick = () => { busPick.shift = b.dataset.sh; $$('#bs-shift [data-sh]').forEach((x) => x.classList.toggle('sel', x === b)); });
   }
+  // 운행 방향 (실제 노선: 기점 → 종점 / 종점 → 기점 — 한 방향씩 운행해요)
+  drawDir();
   // 내 노선 만들기 (지도에서 교차로를 찍어서) → 관리자 노선 편집기
   { let b = $('#bs-make'); if (!b) { b = document.createElement('button'); b.id = 'bs-make'; b.className = 'bs-make'; $('#bs-start').before(b); }
     b.innerHTML = '🛠️ 내 노선 만들기 <small>지도에서 교차로를 차례로 눌러 나만의 노선 · 번호 · 색 정하기</small>';
     b.onclick = () => app.openAdmin && app.openAdmin('editor');
   }
-  $('#bs-start').onclick = () => app.startMode(modeId, { route: busPick.route, bus: busPick.bus, fuel: S.settings.busFuel || 'auto', shift: busPick.shift && busPick.shift !== 'now' ? busPick.shift : null });
+  $('#bs-start').onclick = () => (app.startModeUI || app.startMode)(modeId, { route: busPick.route, dir: busPick.dir ? 1 : 0, bus: busPick.bus, fuel: S.settings.busFuel || 'auto', shift: busPick.shift && busPick.shift !== 'now' ? busPick.shift : null });
 }
 
 // ===== 판매점 =====
