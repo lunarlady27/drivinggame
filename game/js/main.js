@@ -465,7 +465,12 @@ function setPlayer(own) {
   mShiftUI(); retUI();
   if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 클러치(왼쪽 페달 · 왼쪽 Shift)를 밟고 → 기어 1단 → 클러치를 천천히 떼면서 엑셀. 변속도 클러치를 밟고 (R 윗단 · F 아랫단 · 화면 기어판)', 'info', 6500), 1200);
 }
-function placeAt(sp) { placePlayer(sp.x, sp.z, sp.heading, sp.level); }
+// 출발 지점이 없으면 (태블릿 가벼운 지도에서 그 길이 빠진 경우 등) 다른 출발 지점 → 지금 자리
+function placeAt(sp) {
+  if (!sp || !isFinite(sp.x)) sp = Object.values(W.spawns || {}).find((q) => q && isFinite(q.x) && !q.lazy);
+  if (!sp) { const s = G.P && G.P.sim; if (s) placePlayer(s.x, s.z, s.heading); return; }
+  placePlayer(sp.x, sp.z, sp.heading, sp.level);
+}
 // 구성(튜닝) 설정: 내 차는 차마다, 회사 버스는 차종마다 저장
 function cfgOwn(own, spec) {
   if (own.cfg) return own;
