@@ -231,8 +231,8 @@ export class BusRouteMission {
           this.stats.sat += Math.abs(diff) > 30 ? -5 : 3;
         }
       }
-      // 통과 판정
-      if (along > 14 && Math.abs(lat) < 25) {
+      // 통과 판정: 정류장 길을 같은 방향으로 실제로 지나쳤을 때만 (옆길 · 맞은편 · 교차로에서 스치는 건 통과 아님)
+      if ((along > 14 && Math.abs(lat) < 12 && this.passedStop(ctx, st, sim)) || this.farPast(ctx, st)) {
         const waiting = st.waiting;
         if (waiting > 0 || alighting > 0) { ctx.fine(200000, `무정차 통과! ${st.name}에 승객이 있었어요`); this.stats.fines += 200000; this.stats.skipped++; this.stats.sat -= 10; this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1; }
         else ctx.toast(`${st.name} — 타고 내릴 승객이 없어 통과`, 'info');
@@ -492,6 +492,27 @@ export class BusRouteMission {
       this.termMsg = this.idx;
       this.dispatch(ctx, '다음이 종점입니다. 도착 후 회차지에서 5분 대기 · 행선지판을 "회차"로 바꿔 주세요 (🎛 스위치)');
     }
+  }
+  // 정류장을 놓치고 노선을 따라 한참 더 갔으면 (다음 정류장으로 넘김)
+  farPast(ctx, st) {
+    const info = ctx.road, R = this.route;
+    if (!info || !info.link) return false;
+    const sk = R.links.indexOf(st.link), k = R.links.indexOf(info.link);
+    if (sk < 0 || k < 0) return false;
+    const d = (k - sk + R.links.length) % R.links.length;
+    return d >= 6 && d <= 60;
+  }
+  passedStop(ctx, st, sim) {
+    const L = st.link, hd = Math.sin(sim.heading) * L.dir.x + Math.cos(sim.heading) * L.dir.z;
+    if (hd < 0.3) return false; // 반대 방향 · 옆으로 가로지르는 중
+    const info = ctx.road, R = this.route;
+    if (!info || !info.link) return false;
+    if (info.link === L) return true;
+    // 노선 순서상 정류장 길 바로 다음 몇 개 길에 있을 때만
+    const sk = R.links.indexOf(L), k = R.links.indexOf(info.link);
+    if (sk < 0 || k < 0) return false;
+    const d = (k - sk + R.links.length) % R.links.length;
+    return d > 0 && d <= 4;
   }
   guide(ctx) {
     const info = ctx.road;
