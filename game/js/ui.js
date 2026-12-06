@@ -134,6 +134,7 @@ const RENDER = {
     { const e = $('#t3-stamp small'); if (e) e.textContent = `${stampCount()} / ${STAMPS.length} 모음`; }
     $('#t-acct').textContent = !fbConfigured() ? '' : FB.user ? '☁️' : '로그인';
     $('#t-acct').classList.toggle('in', !!FB.user);
+    { const b = $('#t3-acct'); if (b) { b.style.display = fbConfigured() ? '' : 'none'; b.querySelector('b').textContent = FB.user ? `${FB.nick || FB.id} (로그인됨)` : '로그인 · 회원가입'; b.classList.toggle('in', !!FB.user); } }
     $('#t-car').textContent = spec ? vehTitle(spec) : '-';
     $('#t-kind').textContent = spec ? `${spec.cls} · ${S.owned.indexOf(own) + 1} / ${S.owned.length}대 보유` : '';
     $('#t-plate').textContent = own ? own.plate : '';
