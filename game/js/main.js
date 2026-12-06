@@ -389,7 +389,7 @@ async function boot() {
     app.mp = mp;
     mp.onChat = (n, m) => chatLine(n, m);
     race = new Race({
-      scene, mp, toast, nav: null,
+      scene, mp, toast, nav: null, spec: () => G.P && G.P.spec, py: () => (G.P && G.P.y) || 0, own: () => G.P && G.P.own,
       sim: () => G.P.sim, link: () => G.road && G.road.link, name: () => S.mp.name || '드라이버',
       place: (x, z, h) => { placePlayer(x, z, h); },
       navTo: (d) => { if (nav) nav.start(d, app.playerPose(), 'fast'); },
@@ -1419,6 +1419,7 @@ const app = {
   goLoad, startModeUI, G,
   openRace() { if (race) return race.open(); return false; },
   raceObj() { return race; },
+  timeTrial() { if (race) return race.solo(); return false; },
   startMode, resume, toMenu, toast, openAdmin,
   navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
   stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
@@ -1868,10 +1869,11 @@ function updatePlay(dt) {
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
   traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
-  if (!mp.active && race && race.on) race.clear();
+  if (!mp.active && race && race.on && !race.R.solo) race.clear();
+  if (race && race.on && (race.R.solo || !mp.active)) race.update(dt);
   if (mp.active) {
     mp.update(dt, (G.simT % 0.75) < 0.4);
-    if (race && race.on) race.update(dt);
+    if (race && race.on && !race.R.solo) race.update(dt);
     const o = P.obj;
     mp.publish(dt, { name: S.mp.name, v: P.own.id, c: P.own.color, l: P.own.livery, rt: G.routeForSign ? G.routeForSign.id : null, x: P.onFoot ? P.px : sim.x, z: P.onFoot ? P.pz : sim.z, h: sim.heading, y: P.y, s: sim.kmh, d: (o.doors[0]?.target ? 1 : 0) | (o.doors[1]?.target ? 2 : 0), lt: P.lights, b: (P.blink === -1 || P.hazard ? 1 : 0) | (P.blink === 1 || P.hazard ? 2 : 0) });
     if (G.frame % 30 === 0) { const n = mp.list().length; $('#mpbox').textContent = `👥 채널 ${mp.channel} · ${n}명`; $('#qchat').classList.remove('hidden'); }
@@ -2596,6 +2598,7 @@ function chatLine(name, msg) {
 // 빠른 채팅 (패드: 버튼으로 고르는 말)
 const QCHAT = ['안녕하세요 👋', '같이 달려요! 🚗', '따라와요!', '잠깐만요 ✋', '먼저 가세요 🙂', '고마워요 🙏', '최고예요 👍', '잘 가요 👋'];
 $('#race-open').onclick = () => { if (race) race.open(); };
+$('#tt-open').onclick = () => { if (race) { if (race.on) race.quit(); else race.solo(); } };
 $('#qchat-btn').onclick = () => {
   const L = $('#qchat-list');
   if (!L.classList.contains('hidden')) { L.classList.add('hidden'); return; }

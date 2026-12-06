@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildVehicle } from './models.js';
 
 // ===== 친구랑 시합 (멀티플레이 채널 안에서) =====
 // 방장이 지금 자리에서 시합을 열면 → 같은 채널 사람들에게 "참가" 알림 → 출발선에 모여 카운트다운 → 체크포인트를 차례로 지나 결승 → 순위
@@ -8,7 +9,7 @@ const CP_R = 16; // 체크포인트 통과 반경 (m)
 const fmt = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
 
 // 지금 길에서 앞으로 쭉 달리는 코스를 만들어요 (큰길 위주, 유턴 · 막다른 길 X)
-export function makeCourse(link, km = 3) {
+export function makeCourse(link, km = 3, rnd = Math.random) {
   if (!link) return null;
   const pts = [];
   let L = link, run = 0, next = 450, guard = 0;
@@ -16,7 +17,7 @@ export function makeCourse(link, km = 3) {
   while (run < km * 1000 && guard++ < 4000) {
     seen.add(L.id);
     run += L.len;
-    if (run >= next) { const p = { x: L.to.x, z: L.to.z }; pts.push([Math.round(p.x), Math.round(p.z)]); next = run + 450 + Math.random() * 200; }
+    if (run >= next) { const p = { x: L.to.x, z: L.to.z }; pts.push([Math.round(p.x), Math.round(p.z)]); next = run + 450 + rnd() * 200; }
     let outs = L.to.out.filter((O) => O !== L.rev && O.to.out.length > 1 && O.edge.kind !== 'alley' && !O.edge.ramp);
     if (!outs.length) outs = L.to.out.filter((O) => O !== L.rev);
     if (!outs.length) outs = L.to.out; // 막다른 길: 돌아 나오기
@@ -25,7 +26,7 @@ export function makeCourse(link, km = 3) {
     let best = null, bs = -1e9;
     for (const O of outs) {
       const d = O.dir.x * L.dir.x + O.dir.z * L.dir.z;
-      const sc = d * 2 + (6 - Math.min(6, O.edge.osm ?? 4)) * 0.35 + (O.edge.kind === 'alley' ? -3 : 0) + (seen.has(O.id) || seen.has(O.rev && O.rev.id) ? -6 : 0) + Math.random() * 1.6 + (d < -0.3 ? -4 : 0);
+      const sc = d * 2 + (6 - Math.min(6, O.edge.osm ?? 4)) * 0.35 + (O.edge.kind === 'alley' ? -3 : 0) + (seen.has(O.id) || seen.has(O.rev && O.rev.id) ? -6 : 0) + rnd() * 1.6 + (d < -0.3 ? -4 : 0);
       if (sc > bs) { bs = sc; best = O; }
     }
     L = best;
@@ -57,6 +58,31 @@ export class Race {
     toast('🏁 시합을 열었어요! 20초 뒤 출발 — 같은 채널 친구들에게 참가 알림이 갔어요', 'good', 4000);
     return true;
   }
+  // 혼자 기록 도전: 같은 출발 자리에서는 늘 같은 코스 → 내 최고 기록이 반투명 "유령 차"로 같이 달려요
+  solo() {
+    const L = this.c.link();
+    if (!L) { this.c.toast('길 위에서 시작해 주세요', 'bad', 2500); return false; }
+    let seed = (L.id * 2654435761) >>> 0;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const cp = makeCourse(L, 2.5, rnd);
+    if (!cp) { this.c.toast('여기서는 코스를 만들 수 없어요. 큰길로 나가서 다시 해 보세요', 'bad', 3000); return false; }
+    const s = this.c.sim(), key = 'tt' + L.id;
+    this.join({ id: key, host: this.c.name(), t0: Date.now() + 5000, cp, sx: s.x, sz: s.z, sh: s.heading, solo: true, key }, true, true);
+    let best = null; try { best = JSON.parse(localStorage.getItem('hanpan_' + key) || 'null'); } catch (e) { best = null; }
+    this.best = best; this.rec = []; this.recT = 0;
+    if (best && best.p && best.p.length > 2) this.makeGhost();
+    this.c.toast(best ? `⏱️ 기록 도전! 이 코스 내 최고 기록 ${fmt(best.ft)} — 유령 차를 이겨 보세요` : '⏱️ 기록 도전! 노란 고리를 차례로 지나 결승까지 (처음 기록이 유령 차가 돼요)', 'good', 4500);
+    return true;
+  }
+  makeGhost() {
+    const sp = this.c.spec(); if (!sp) return;
+    try {
+      const o = buildVehicle(sp, { color: '#9fe8ff', lod: true });
+      o.group.traverse((m) => { if (m.isMesh) { const mats = Array.isArray(m.material) ? m.material : [m.material]; m.material = mats.map((x) => { const y = x.clone(); y.transparent = true; y.opacity = 0.35; y.depthWrite = false; return y; }); if (m.material.length === 1) m.material = m.material[0]; m.castShadow = false; } });
+      this.ghost = o; this.c.scene.add(o.group);
+    } catch (e) { this.ghost = null; }
+  }
+  dropGhost() { if (this.ghost) { this.c.scene.remove(this.ghost.group); this.ghost = null; } }
   // 다른 사람이 연 시합이 보이면 (mp.js 가 알려 줌)
   offer(name, rc) {
     if (!rc || this.seenOffers.has(rc.id) || (this.R && this.R.id === rc.id)) return;
@@ -64,18 +90,17 @@ export class Race {
     this.seenOffers.add(rc.id);
     this.c.ask(`🏁 <b></b>님이 시합을 열었어요! (${rc.cp.length}개 체크포인트)`, name, () => this.join(rc, false));
   }
-  join(rc, mine) {
+  join(rc, mine, solo = false) {
     this.clear();
-    this.R = { ...rc, mine };
+    this.R = { ...rc, mine, solo };
     this.k = 0; this.ft = 0; this.endT = 0;
     // 출발선: 방장 뒤로 줄 서기 (이름 순서로 칸 나눔)
     const slot = mine ? 0 : 1 + (Math.abs([...this.c.name()].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7)) % 5);
     const fx = Math.sin(rc.sh), fz = Math.cos(rc.sh), rx = -fz, rz = fx;
     const back = slot * 9, side = slot % 2 ? -1.8 : 1.8;
     this.c.place(rc.sx - fx * back + rx * (slot ? side : 0), rc.sz - fz * back + rz * (slot ? side : 0), rc.sh);
-    this.c.mp.rk = { id: rc.id, k: 0, ft: 0 };
+    if (!solo) { this.c.mp.rk = { id: rc.id, k: 0, ft: 0 }; this.c.mp.sendT = 0; }
     this.makeMarks();
-    this.c.mp.sendT = 0;
   }
   makeMarks() {
     const { scene } = this.c;
@@ -99,6 +124,7 @@ export class Race {
     for (const m of this.marks) { this.c.scene.remove(m); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
     this.marks = [];
     this.R = null;
+    this.dropGhost(); this.goShown = false;
     if (this.c.mp) { this.c.mp.rk = null; if (this.c.mp.raceOffer) this.c.mp.raceOffer = null; this.c.mp.sendT = 0; }
     if (this.box) this.box.classList.add('hidden');
     const big = document.getElementById('racebig'); if (big) big.classList.add('hidden');
@@ -107,7 +133,8 @@ export class Race {
   ranking() {
     const R = this.R, me = { name: this.c.name() + ' (나)', k: this.k, ft: this.ft, me: true, d: this.distNext() };
     const list = [me];
-    for (const r of this.c.mp.remotes.values()) if (r.rk && r.rk.id === R.id) list.push({ name: r.name || '드라이버', k: r.rk.k || 0, ft: r.rk.ft || 0, d: Math.hypot((R.cp[r.rk.k] || R.cp[R.cp.length - 1])[0] - r.x, (R.cp[r.rk.k] || R.cp[R.cp.length - 1])[1] - r.z) });
+    if (R.solo && this.best) list.push({ name: '👻 내 최고 기록', k: R.cp.length, ft: this.best.ft, d: 0 });
+    if (!R.solo) for (const r of this.c.mp.remotes.values()) if (r.rk && r.rk.id === R.id) list.push({ name: r.name || '드라이버', k: r.rk.k || 0, ft: r.rk.ft || 0, d: Math.hypot((R.cp[r.rk.k] || R.cp[R.cp.length - 1])[0] - r.x, (R.cp[r.rk.k] || R.cp[R.cp.length - 1])[1] - r.z) });
     list.sort((a, b) => (a.ft && b.ft ? a.ft - b.ft : a.ft ? -1 : b.ft ? 1 : b.k - a.k || a.d - b.d));
     return list;
   }
@@ -129,6 +156,18 @@ export class Race {
       setTimeout(() => big.classList.add('hidden'), 1200);
       this.navNext();
     }
+    // 기록 도전: 내 주행 기록 + 유령 차
+    if (R.solo && now >= R.t0 && !this.ft) {
+      const el = (now - R.t0) / 1000;
+      this.recT -= dt; if (this.recT <= 0) { this.recT = 0.15; this.rec.push([+el.toFixed(2), +s.x.toFixed(1), +s.z.toFixed(1), +s.heading.toFixed(2)]); }
+      if (this.ghost && this.best) {
+        const P = this.best.p; let i = 0; while (i < P.length - 2 && P[i + 1][0] < el) i++;
+        const a = P[i], b = P[Math.min(i + 1, P.length - 1)], k = b[0] > a[0] ? Math.min(1, Math.max(0, (el - a[0]) / (b[0] - a[0]))) : 0;
+        let dh = b[3] - a[3]; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+        this.ghost.group.position.set(a[1] + (b[1] - a[1]) * k, this.c.py ? this.c.py() : 0, a[2] + (b[2] - a[2]) * k); this.ghost.group.rotation.y = a[3] + dh * k;
+        this.ghost.group.visible = el < P[P.length - 1][0] + 3;
+      }
+    }
     // 체크포인트
     this.marks.forEach((m, i) => { m.visible = i === this.k || i === this.k + 1; if (m.children[0]) m.children[0].material.opacity = i === this.k ? 0.85 : 0.3; });
     if (now >= R.t0 && !this.ft && this.k < R.cp.length) {
@@ -138,12 +177,17 @@ export class Race {
         if (this.k >= R.cp.length) {
           this.ft = now - R.t0;
           const rank = this.ranking().findIndex((e) => e.me) + 1;
-          this.c.toast(`🏆 결승! ${fmt(this.ft)} · ${rank}위`, 'good', 5000);
+          if (R.solo) {
+            const nb = !this.best || this.ft < this.best.ft;
+            if (nb) try { localStorage.setItem('hanpan_' + R.key, JSON.stringify({ ft: this.ft, p: this.rec.slice(0, 2000) })); } catch (e) { /* 저장 공간 부족 */ }
+            this.c.toast(nb ? `🎉 신기록! ${fmt(this.ft)}${this.best ? ` (${((this.best.ft - this.ft) / 1000).toFixed(1)}초 단축)` : ''} — 다음엔 이 기록이 유령 차로 달려요` : `🏁 결승! ${fmt(this.ft)} · 최고 기록 ${fmt(this.best.ft)}보다 ${((this.ft - this.best.ft) / 1000).toFixed(1)}초 느렸어요`, 'good', 6000);
+            this.endT = now + 8000;
+          } else this.c.toast(`🏆 결승! ${fmt(this.ft)} · ${rank}위`, 'good', 5000);
           if (this.c.beep) this.c.beep(true);
           if (this.c.nav) this.c.nav.stop();
-          this.endT = now + 90000;
+          if (!R.solo) this.endT = now + 90000;
         } else { this.c.toast(`✅ 체크포인트 ${this.k}/${R.cp.length}`, 'good', 1400); if (this.c.beep) this.c.beep(false); this.navNext(); }
-        this.c.mp.rk = { id: R.id, k: this.k, ft: this.ft }; this.c.mp.sendT = 0;
+        if (!R.solo) { this.c.mp.rk = { id: R.id, k: this.k, ft: this.ft }; this.c.mp.sendT = 0; }
       }
     }
     // 시합 상황판
@@ -151,7 +195,7 @@ export class Race {
     this.box.classList.remove('hidden');
     const rk = this.ranking();
     const t = now < R.t0 ? '출발 대기' : fmt(this.ft || now - R.t0);
-    this.box.innerHTML = `<div class="rb-h">🏁 시합 · ${Math.min(this.k, R.cp.length)}/${R.cp.length} · <b>${t}</b><button class="rb-x" title="그만하기">✕</button></div>` +
+    this.box.innerHTML = `<div class="rb-h">${R.solo ? '⏱️ 기록 도전' : '🏁 시합'} · ${Math.min(this.k, R.cp.length)}/${R.cp.length} · <b>${t}</b><button class="rb-x" title="그만하기">✕</button></div>` +
       rk.slice(0, 6).map((e, i) => `<div class="rb-r${e.me ? ' me' : ''}"><i>${i + 1}</i><span></span><small>${e.ft ? fmt(e.ft) : `${e.k}/${R.cp.length}`}</small></div>`).join('');
     this.box.querySelectorAll('.rb-r span').forEach((sp, i) => (sp.textContent = rk[i].name));
     this.box.querySelector('.rb-x').onclick = () => this.quit();
