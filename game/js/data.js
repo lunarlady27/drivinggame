@@ -392,7 +392,7 @@ export const BUS_TYPES = {
   trunk: { ko: '간선', color: '#2a63d4', livery: 'blue', models: ['hb_ecity_low', 'hb_super_low', 'nd_low', 'km_low', 'hb_h2_low', 'nd_ev_low'], fare: 1250, stopEvery: 1, interval: 10, desc: '생활권과 도심을 잇는 큰 길 노선 · 대형 저상버스' },
   branch: { ko: '지선', color: '#4bb048', livery: 'green', models: ['hb_ecity_low', 'km_low', 'hb_super_low', 'km_ev_low'], fare: 1250, stopEvery: 1, interval: 12, desc: '동네 안쪽까지 들어가는 노선 · 저상버스' },
   village: { ko: '마을', color: '#e0a800', livery: 'yellow', models: ['hb_country', 'hb_country_e'], fare: 1000, stopEvery: 1, interval: 15, desc: '아파트·골목을 도는 짧은 순환 · 중형버스' },
-  seat: { ko: '직행', color: '#8a5cc6', livery: 'purple', models: ['nd_high', 'hb_super_high', 'hb_double', 'hb_coach', 'km_coach'], fare: 2000, stopEvery: 2, interval: 20, desc: '인접 시·군 방면 직행 · 고속도로 경유 (2026년 10월 개편: 좌석 → 직행)' },
+  seat: { ko: '직행', color: '#8a5cc6', livery: 'purple', models: ['nd_high', 'hb_super_high', 'hb_double', 'hb_coach', 'km_coach'], fare: 2000, stopEvery: 2, interval: 20, desc: '출발지에서 도착지까지 중간에 서지 않고 바로 · 고속도로 경유' },
 };
 // 광주 실제 노선 색 (지도 · 행선판 글자)
 export const GJ_TYPE = { express: { livery: 'gj_express', color: '#d8262c' }, trunk: { livery: 'gj_trunk', color: '#f0a500' }, branch: { livery: 'gj_branch', color: '#5fae2e' }, village: { livery: 'gj_village', color: '#239a4b' } };

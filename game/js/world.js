@@ -622,6 +622,7 @@ export function registerRoute(R0) {
   // 직행 · 급행: 모든 정류장에 서지 않고 큰 정류장만 (직행 1.6km · 급행 0.7km 이상 간격, 처음 · 끝은 꼭)
   const thin = (st) => {
     const g = R0.type === 'seat' ? 1600 : R0.type === 'express' ? 700 : 0;
+    if (R0.type === 'seat' && st.length > 2) return [st[0], st[st.length - 1]]; // 직행: 말 그대로 출발 → 도착 바로 (중간 정류장 없음)
     if (!g || st.length < 4) return st;
     const out = [st[0]];
     for (let i = 1; i < st.length - 1; i++) { const a = out[out.length - 1].curb, b = st[i].curb; if (Math.hypot(b.x - a.x, b.z - a.z) >= g) out.push(st[i]); }
@@ -647,7 +648,7 @@ export function registerRoute(R0) {
     if (L.s1 - L.s0 < 36) continue;
     if (acc >= gap || (L.stop && acc > gap * 0.5)) { const st = ensureStop(L); if (!stops.includes(st)) { stops.push(st); acc = 0; } }
   }
-  return finishRoute(R0, loop, links, stops);
+  return finishRoute(R0, loop, links, R0.type === 'seat' && stops.length > 2 ? [stops[0], stops[stops.length - 1]] : stops);
 }
 // 실제 정류장 자리마다 그 정류장을 오른쪽에 두고 지나는 차선 → 차례로 이어 순환 노선
 function stopLinksAt(x, z) {
