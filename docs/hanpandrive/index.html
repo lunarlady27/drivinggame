@@ -3,7 +3,6 @@
 <head>
 <script>window.HP_STORE = 1</script>
 <script src="./i18n/portal.js"></script>
-<style>[data-go="mp"],#s-mp{display:none!important}</style>
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -64,7 +63,10 @@
   <div id="flash"></div>
   <div id="toasts"></div>
   <div id="mpbox"></div>
-  <div id="qchat" class="hidden"><button id="qchat-btn" title="빠른 채팅">💬</button><div id="qchat-list" class="hidden"></div></div>
+  <div id="qchat" class="hidden"><button id="race-open" title="친구랑 시합 열기">🏁</button><button id="qchat-btn" title="빠른 채팅">💬</button><div id="qchat-list" class="hidden"></div></div>
+  <div id="racebox" class="hidden"></div>
+  <div id="racebig" class="hidden"></div>
+  <div id="raceask" class="hidden"><span></span><button class="ra-y primary">참가하기</button><button class="ra-n">괜찮아요</button></div>
   <div id="chatlog"></div>
   <input id="chatin" class="hidden" maxlength="120" placeholder="메시지를 입력하고 Enter">
   <div id="hint" class="hidden"></div>
@@ -258,12 +260,13 @@
         <div id="mp-ch" class="opts small"></div>
         <div id="mp-status" class="tip"></div>
         <button id="mp-go" class="primary big" style="width:100%">함께 달리기 ▶</button>
+        <button id="mp-race" class="big" style="width:100%;margin-top:8px">🏁 친구랑 시합 열기</button>
         <button id="mp-leave" style="width:100%;margin-top:8px">멀티플레이 끄기</button>
       </div>
       <div>
         <h3>이 채널에 있는 사람</h3>
         <div id="mp-list" class="rows"></div>
-        <div class="tip" id="mp-howto">친구와 같이 하려면: 같은 게임 주소를 열고 로그인한 뒤 <b>같은 채널</b>에 들어오세요. 서로의 차가 보이고, 게임 중 💬 버튼(또는 <kbd>Enter</kbd>)으로 채팅할 수 있어요.</div>
+        <div class="tip" id="mp-howto">친구와 같이 하려면: 같은 게임 주소를 열고 로그인한 뒤 <b>같은 채널</b>에 들어오세요. 서로의 차가 보이고, 게임 중 💬 버튼(또는 <kbd>Enter</kbd>)으로 채팅할 수 있어요. <b>🏁 시합</b>: 한 사람이 시합을 열면 같은 채널 친구에게 참가 알림이 가요 → 출발선에 모여 카운트다운 → 노란 고리(체크포인트)를 차례로 지나 결승!</div>
       </div>
     </div>
   </div>

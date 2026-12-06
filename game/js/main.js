@@ -8,6 +8,7 @@ const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
 import { Multiplayer } from './mp.js';
+import { Race } from './race.js';
 import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied } from './firebase.js';
 import { ensureQuests, questAdd } from './quests.js';
 import { VehicleSim } from './physics.js';
@@ -281,7 +282,7 @@ const G = {
   dirtyVehicle: false, mirrorsOn: S.settings.mirrors, prevToll: null,
 };
 const CAMS = [['chase', '추적 카메라'], ['driver', '운전석 시점'], ['interior', '실내 시점'], ['orbit', '3인칭 외부 시점'], ['svm', '서라운드 뷰 (옵션)'], ['free', '자유 카메라']];
-let env, traffic, train, showroom, mp, nav, transit;
+let env, traffic, train, showroom, mp, nav, transit, race;
 const hazards = new Hazards();
 const autod = new AutoDrive();
 const audio = new GameAudio();
@@ -373,7 +374,7 @@ async function boot() {
     traffic = new Traffic(scene);
     traffic.weightFn = routeWeightOf; traffic.companyFn = companyNameOf; traffic.modelFn = routeModelOf; traffic.liveryFn = routeLiveryOf;
     app.traffic = traffic;
-    traffic.init(Q === 'low' ? 70 : 110, Q === 'low' ? 24 : 46);
+    traffic.init(Q === 'low' ? 90 : 170, Q === 'low' ? 24 : 46);
     train = new Train(scene, audio);
     transit = new Transit({
       scene, camera, audio, toast, traffic, G, quest: (id, n) => quest(id, n),
@@ -387,6 +388,20 @@ async function boot() {
     mp = new Multiplayer(scene);
     app.mp = mp;
     mp.onChat = (n, m) => chatLine(n, m);
+    race = new Race({
+      scene, mp, toast, nav: null,
+      sim: () => G.P.sim, link: () => G.road && G.road.link, name: () => S.mp.name || '드라이버',
+      place: (x, z, h) => { placePlayer(x, z, h); },
+      navTo: (d) => { if (nav) nav.start(d, app.playerPose(), 'fast'); },
+      beep: (hi) => { try { audio.tone(hi ? 1320 : 880, hi ? 0.35 : 0.12, 'square', 0.07); } catch (e) { /* 무시 */ } },
+      ask: (html, name, yes) => {
+        const el = $('#raceask'); el.querySelector('span').innerHTML = html; el.querySelector('span b').textContent = name; el.classList.remove('hidden');
+        el.querySelector('.ra-y').onclick = () => { el.classList.add('hidden'); if (G.state !== 'play') startMode('free', {}); setTimeout(yes, G.state === 'play' ? 0 : 400); };
+        el.querySelector('.ra-n').onclick = () => el.classList.add('hidden');
+        clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hidden'), 20000);
+      },
+    });
+    mp.onRace = (n, rc) => race.offer(n, rc);
     setPlayer(ownedBy(S.current));
     placeAt(W.spawns[S.world.spawn] || W.spawns.city);
     traffic.initialPlace(G.P.sim.x, G.P.sim.z, desiredTraffic());
@@ -774,13 +789,20 @@ function dashOverlay() {
   if (!on) { window.__dashWhy = 'off'; if (G.dashShrunk && o && o.dashMesh) { o.dashMesh.visible = true; if (o.dashHood) o.dashHood.visible = true; G.dashShrunk = false; } if (dashHi.style.display !== 'none') dashHi.style.display = 'none'; return; }
   // 계기판은 운전석 3D 계기판 자리에 붙여요 → 고개를 돌리면 실제처럼 차 안에 그대로 있어요 (화면에 붙어 따라오지 않게)
   const m = o.dashMesh;
-  if (G.dashShrunk) { m.visible = true; if (o.dashHood) o.dashHood.visible = true; G.dashShrunk = false; }
+  m.visible = true; if (o.dashHood) o.dashHood.visible = P.spec.type === 'bus'; // 승용차는 계기판 갓이 바늘을 가려서 숨김
   if (dashHi.style.maskImage) dashHi.style.webkitMaskImage = dashHi.style.maskImage = '';
   // 화면 위 겹침 그림은 고개를 돌리면 원근이 어긋나서 쓰지 않고, 3D 계기판 그대로 (선명하게: 비등방 필터)
+  if (P.spec.type !== 'bus') {
+    // 승용차: 계기판 그림을 3D 자리 위에 그대로 덮어 그림 (핸들 위로 보이고 선명, 고개 돌리면 차 안에 붙어서 같이 움직임)
+    m.visible = !placeOverlay(dashHi, m, o.dash.tex.userData.canvas);
+    window.__dashWhy = 'overlay';
+    G.dashLift = 0.04;
+    return;
+  }
   if (dashHi.style.display !== 'none') dashHi.style.display = 'none';
   const tx = o.dash.tex; if (tx.anisotropy !== MAXANI) { tx.anisotropy = MAXANI; tx.needsUpdate = true; }
   window.__dashWhy = '3d';
-  G.dashLift = P.spec.type === 'bus' ? 0.1 : 0.06; // 계기판이 보이게 시선을 살짝 아래로
+  G.dashLift = P.spec.type === 'bus' ? 0.03 : 0.04; // 앞 유리 너머 길이 주로 보이고, 계기판은 아래쪽에 살짝
 }
 
 // 엔진 연기 · 사진 모드
@@ -1297,7 +1319,7 @@ function toMenu() {
   show('title');
 }
 function desiredTraffic() {
-  const base = Math.round(({ low: 30, normal: 60, high: 95 }[S.settings.traffic] || 60) * (ULTRA ? 0.3 : LITE ? 0.45 : Q === 'low' ? 0.6 : Q === 'medium' ? 0.85 : 1));
+  const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[S.settings.traffic] || 75) * (ULTRA ? 0.4 : LITE ? 0.65 : Q === 'low' ? 0.7 : Q === 'medium' ? 0.9 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.3 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1;
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
@@ -1395,6 +1417,8 @@ const app = {
   W, audio, thumbs: makeThumbs, ready: false, waiters: [],
   whenReady(f) { if (app.ready) f(); else { app.waiters.push(f); goLoad(true, G.worldP || 0, '광주 실제 지도를 만드는 중이에요…'); } },
   goLoad, startModeUI, G,
+  openRace() { if (race) return race.open(); return false; },
+  raceObj() { return race; },
   startMode, resume, toMenu, toast, openAdmin,
   navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
   stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
@@ -1844,8 +1868,10 @@ function updatePlay(dt) {
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
   traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
+  if (!mp.active && race && race.on) race.clear();
   if (mp.active) {
     mp.update(dt, (G.simT % 0.75) < 0.4);
+    if (race && race.on) race.update(dt);
     const o = P.obj;
     mp.publish(dt, { name: S.mp.name, v: P.own.id, c: P.own.color, l: P.own.livery, rt: G.routeForSign ? G.routeForSign.id : null, x: P.onFoot ? P.px : sim.x, z: P.onFoot ? P.pz : sim.z, h: sim.heading, y: P.y, s: sim.kmh, d: (o.doors[0]?.target ? 1 : 0) | (o.doors[1]?.target ? 2 : 0), lt: P.lights, b: (P.blink === -1 || P.hazard ? 1 : 0) | (P.blink === 1 || P.hazard ? 2 : 0) });
     if (G.frame % 30 === 0) { const n = mp.list().length; $('#mpbox').textContent = `👥 채널 ${mp.channel} · ${n}명`; $('#qchat').classList.remove('hidden'); }
@@ -2569,6 +2595,7 @@ function chatLine(name, msg) {
 }
 // 빠른 채팅 (패드: 버튼으로 고르는 말)
 const QCHAT = ['안녕하세요 👋', '같이 달려요! 🚗', '따라와요!', '잠깐만요 ✋', '먼저 가세요 🙂', '고마워요 🙏', '최고예요 👍', '잘 가요 👋'];
+$('#race-open').onclick = () => { if (race) race.open(); };
 $('#qchat-btn').onclick = () => {
   const L = $('#qchat-list');
   if (!L.classList.contains('hidden')) { L.classList.add('hidden'); return; }

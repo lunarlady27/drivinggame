@@ -243,7 +243,7 @@ export class Traffic {
       let budget = 3;
       for (const a of this.cars) {
         if (active >= desired || budget <= 0) break;
-        if (!a.active) { if (this.placeNear(a, player.cx ?? player.x, player.cz ?? player.z, cam, 140, 520)) { active++; budget--; } }
+        if (!a.active) { const jam = desired > 130; if (this.placeNear(a, player.cx ?? player.x, player.cz ?? player.z, cam, jam ? 70 : 120, jam ? 380 : 480)) { active++; budget--; } }
       }
     }
     for (const a of this.cars) if (a.active) this.step(a, dt, nightF);

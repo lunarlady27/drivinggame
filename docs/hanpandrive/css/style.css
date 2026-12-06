@@ -1291,3 +1291,20 @@ body:not(.pads) #gearsel { display: none; }
 @media (max-width: 900px), (max-height: 560px) { .t3-home { bottom: 74px; gap: 10px; } .t3-big { width: 196px; height: 80px; padding: 0 12px; gap: 10px; } .t3-big i { font-size: 38px; } .t3-big b { font-size: 20px; } .t3-big small { display: none; } .t3-row { bottom: 12px; } .t3-small { padding: 7px 12px; } }
 .t3-home { bottom: 108px; }
 @media (max-width: 900px), (max-height: 560px) { .t3-home { bottom: 82px; } }
+/* 친구랑 시합 */
+#race-open { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(12,20,28,.78); color: #fff; font-size: 20px; margin-right: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+#racebox { position: fixed; left: 12px; top: 168px; z-index: 30; min-width: 210px; background: rgba(10,16,24,.86); color: #eef; border-radius: 14px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+#racebox .rb-h { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 4px; }
+#racebox .rb-h b { color: #ffd34d; margin-left: auto; }
+#racebox .rb-x { border: 0; background: rgba(255,255,255,.12); color: #fff; border-radius: 50%; width: 22px; height: 22px; font-size: 11px; }
+#racebox .rb-r { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+#racebox .rb-r i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: #2a3340; text-align: center; line-height: 20px; font-weight: 800; }
+#racebox .rb-r:first-of-type i { background: #f0b400; color: #3a2a00; }
+#racebox .rb-r.me span { color: #5ee6d8; font-weight: 800; }
+#racebox .rb-r small { margin-left: auto; color: #b9c4cf; }
+#racebig { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); z-index: 40; font: 900 34px "Noto Sans KR", sans-serif; color: #fff; text-shadow: 0 3px 12px rgba(0,0,0,.6); pointer-events: none; }
+#racebig.count { font-size: 110px; color: #ffd34d; }
+#raceask { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); z-index: 60; background: rgba(10,16,24,.94); color: #fff; border-radius: 16px; padding: 10px 12px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.4); font-size: 14px; }
+#raceask button { border-radius: 999px; padding: 7px 14px; border: 0; }
+#raceask .ra-n { background: rgba(255,255,255,.12); color: #fff; }
+#raceask.hidden, #racebox.hidden, #racebig.hidden { display: none; }

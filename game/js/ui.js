@@ -713,6 +713,14 @@ function renderMp() {
     if (!mp.active) return modal('<h3>연결할 수 없어요</h3><p>멀티플레이는 Claude에 로그인한 상태로 이 게임 페이지를 열었을 때만 쓸 수 있어요. 혼자서 자유 주행은 그대로 할 수 있어요!</p>');
     app.startMode('free', {});
   };
+  $('#mp-race').onclick = async () => {
+    S.mp.name = $('#mp-name').value.trim().slice(0, 12) || S.mp.name; save();
+    if (!mp.active) await mp.join(S.mp.ch);
+    if (!mp.active && mp.status === 'login') { show('acct'); return; }
+    if (!mp.active) return modal('<h3>연결할 수 없어요</h3><p>시합은 로그인하고 멀티플레이 채널에 들어가야 할 수 있어요.</p>');
+    app.startMode('free', {});
+    setTimeout(() => app.openRace(), 700);
+  };
   $('#mp-leave').onclick = async () => { await mp.leave(); $('#mpbox').textContent = ''; $('#qchat').classList.add('hidden'); draw(); };
 }
 
@@ -721,7 +729,7 @@ function renderSettings() {
   const st = S.settings;
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([val, lab]) => `<option value="${val}" ${String(v) === String(val) ? 'selected' : ''}>${lab}</option>`).join('')}</select>`;
   $('#set-body').innerHTML = `
-    <label>교통량 ${sel('st-traffic', [['low', '적음'], ['normal', '보통'], ['high', '많음']], st.traffic)}</label>
+    <label>교통량 (차 개수) ${sel('st-traffic', [['low', '적음 (30대)'], ['normal', '보통 (75대)'], ['high', '많음 (110대)'], ['jam', '엄청 많음 — 서울처럼 꽉 막힘 (165대)']], st.traffic)}</label>
     <label>보행자 ${sel('st-peds', [['true', '켜기'], ['false', '끄기']], st.peds)}</label>
     <label>그래픽 품질 ${sel('st-quality', [['high', '높음 (그림자·반사)'], ['medium', '보통'], ['low', '낮음 (빠름)']], st.quality)}</label>
     <label>사이드미러 화면 ${sel('st-mirrors', [['true', '켜기'], ['false', '끄기']], st.mirrors)}</label>

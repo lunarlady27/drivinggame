@@ -2584,7 +2584,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         const tt = new Inst(GEO.cyl8, CELL_TREE.trunk), tc = new Inst(CELL_TREE.crownGeo, CELL_TREE.leaf);
         for (let q = 0; q < out.trees.length; q += 2) {
           const x = out.trees[q], z = out.trees[q + 1], r = 0.85 + ((x * 7.3 + z * 3.1) % 1 + 1) % 1 * 0.4;
-          tt.add(x, 1.7 * r, z, 0, 0.2, 3.4 * r, 0.2); tc.add(x, 4.9 * r, z, x % 6, 2.2 * r, 2.2 * r, 2.2 * r);
+          const hh = ((x * 3.7 + z * 1.3) % 1 + 1) % 1, col = LEAF_COLS[Math.floor(hh * LEAF_COLS.length)], tall = 0.85 + hh * 0.35;
+          tt.add(x, 1.7 * r, z, 0, 0.18 + r * 0.04, 3.4 * r, 0.18 + r * 0.04); tc.add(x, 4.7 * r + tall * 0.4, z, x % 6, 2.1 * r, 2.2 * r * tall, 2.1 * r, col);
         }
         tt.build(group, { cast: true }); tc.build(group, { cast: true });
       }
@@ -3404,7 +3405,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // ---------- 나무 ----------
   {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 });
     W.mats.leaf = leafMat;
     const trunks = new Inst(GEO.cyl8, trunkMat);
     const crowns = new Inst(CROWN_GEO, leafMat);
@@ -3583,20 +3584,31 @@ function schoolZoneMats() {
   };
   return SZM;
 }
-// 가로수 수관: 덩어리 4개를 합친 뭉게뭉게한 모양 (인스턴스 하나로 그림)
+// 가로수 수관: 덩어리 7개를 합친 뭉게뭉게한 모양 + 아래쪽은 그늘져서 어둡게 (정점 색) — 인스턴스 하나로 그림
 function lumpyCrown() {
-  const parts = [[0, 0, 0, 1, 1], [0.55, -0.2, 0.25, 0.7, 0], [-0.5, -0.15, -0.3, 0.72, 0], [0.05, 0.45, -0.1, 0.62, 0]];
-  const pos = [], nor = [];
+  const parts = [[0, 0.05, 0, 0.95, 1], [0.62, -0.18, 0.2, 0.62, 0], [-0.58, -0.12, -0.25, 0.66, 0], [0.1, -0.2, 0.62, 0.6, 0], [-0.15, -0.22, -0.6, 0.58, 0], [0.25, 0.55, -0.15, 0.55, 0], [-0.3, 0.45, 0.3, 0.5, 0]];
+  const pos = [], nor = [], colr = [];
   for (const [x, y, z, r, d] of parts) {
-    const g = new THREE.IcosahedronGeometry(r, d); g.computeVertexNormals();
+    const g = new THREE.IcosahedronGeometry(r, d).toNonIndexed(); g.computeVertexNormals();
     const P = g.attributes.position.array, N = g.attributes.normal.array;
-    for (let i = 0; i < P.length; i += 3) { pos.push(P[i] + x, P[i + 1] + y, P[i + 2] + z); const k = Math.hypot(P[i], P[i + 1], P[i + 2]) || 1; nor.push(P[i] / k * 0.7 + N[i] * 0.3, P[i + 1] / k * 0.7 + N[i + 1] * 0.3, P[i + 2] / k * 0.7 + N[i + 2] * 0.3); }
+    for (let i = 0; i < P.length; i += 3) {
+      const vx = P[i] + x, vy = P[i + 1] + y, vz = P[i + 2] + z;
+      // 살짝 울퉁불퉁하게
+      const j = 1 + Math.sin(vx * 7.1 + vz * 5.3) * 0.06;
+      pos.push(vx * j, vy * j, vz * j);
+      const k = Math.hypot(P[i], P[i + 1], P[i + 2]) || 1;
+      nor.push(P[i] / k * 0.6 + N[i] * 0.4, P[i + 1] / k * 0.6 + N[i + 1] * 0.4, P[i + 2] / k * 0.6 + N[i + 2] * 0.4);
+      const t = Math.max(0, Math.min(1, (vy + 0.9) / 1.8)); // 아래 0 → 위 1
+      const c = 0.55 + t * 0.55; colr.push(c * 0.95, c, c * 0.9);
+    }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
   return g;
 }
 const CROWN_GEO = lumpyCrown();
-const CELL_TREE = { trunk: new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 }), leaf: new THREE.MeshStandardMaterial({ color: 0x4a8236, roughness: 0.9 }), crownGeo: CROWN_GEO };
+const CELL_TREE = { trunk: new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 }), leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 }), crownGeo: CROWN_GEO };
+// 가로수 잎 색: 은행 · 느티 · 벚 · 소나무 느낌 섞기 (계절 무관 초록 계열)
+const LEAF_COLS = ['#4f8a3a', '#5c9640', '#3f7a35', '#6aa048', '#4a7f3f', '#577f2e', '#3d6e3a'];
 // ===================== 출발 위치 =====================
 // 위도·경도 근처 도로의 오른쪽 차로, toward 방향을 향하도록
 function spawnAt(lat, lon, tlat, tlon, label, lane = 1, road = null) {

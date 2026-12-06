@@ -910,6 +910,8 @@ export function buildCar(spec, opts = {}) {
       dm.scale.set(0.38, 0.065, 1); dm.position.set(W * 0.22, cY + 0.175, dashZ + 0.0); dm.rotation.set(-0.3, Math.PI, 0, 'YXZ');
       cs.scale.set(0.44, 0.25, 1); cs.position.set(0, cY + 0.21, dashZ - 0.07); cs.rotation.set(0.16, Math.PI, 0, 'YXZ');
     }
+    // 계기판은 대시보드 윗판보다 살짝 위 · 운전자 쪽으로 (3D 그대로 보여 줄 때 바늘이 가리지 않게)
+    if (lay !== 'slim') { dm.position.y += 0.05; dm.position.z -= 0.07; }
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
     body.add(cs);
@@ -1137,6 +1139,18 @@ export function buildBus(spec, opts = {}) {
     // 색 띠: 앞판 아래를 가로지르는 곡선 (노선 색)
     g.fillStyle = liv.top;
     g.beginPath(); g.moveTo(0, Y(0.62)); g.quadraticCurveTo(cw / 2, Y(0.5), cw, Y(0.62)); g.lineTo(cw, Y(0.48)); g.quadraticCurveTo(cw / 2, Y(0.38), 0, Y(0.48)); g.closePath(); g.fill();
+    // 요즘 저상버스 앞모습: 헤드램프 높이로 가로지르는 검은 띠 + 램프 위 LED 주간등 (차체를 길쭉하고 날렵하게 보이게)
+    if (spec.style === 'hb' && !country) {
+      const by = Y(hlY + 0.26), bh = Y(hlY - 0.16) - by;
+      g.fillStyle = '#0f1113'; roundRect(g, S(k.tot * 0.02), by, S(k.tot * 0.96), bh, 22); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(S(k.tot * 0.05), by + 3, S(k.tot * 0.9), 2);
+      for (const side of [-1, 1]) {
+        const cx = X(side * (W / 2 - 0.5));
+        g.fillStyle = '#eaf6ff'; g.shadowColor = '#bfe6ff'; g.shadowBlur = 8;
+        g.beginPath(); g.moveTo(cx - side * 0.42 * 128, by + 6); g.lineTo(cx + side * 0.36 * 128, by + 6); g.lineTo(cx + side * 0.3 * 128, by + 12); g.lineTo(cx - side * 0.38 * 128, by + 12); g.closePath(); g.fill();
+        g.shadowBlur = 0;
+      }
+    }
     // 헤드램프 자리 (어두운 둥근 틀)
     for (const side of [-1, 1]) {
       const cx = X(side * (W / 2 - 0.55)), w = 0.78 * 128, h = 0.3 * 128, y = Y(hlY + 0.17);
@@ -1483,10 +1497,10 @@ export function buildBus(spec, opts = {}) {
     // 운전석 계기판 후드 (계기판을 감싸는 갓) — 따로 묶어서, 계기판을 작게 화면에 띄울 땐 숨겨 앞을 넓게
     const hoodM = new Merger();
     // 계기판 테두리(검은 판) · 위쪽 갓은 계기판보다 앞(차 앞쪽) · 위로 — 운전석 눈높이에서 바늘이 가리지 않게
-    hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.24, fz - 0.6, 0.42, 0, 0, 1.04, 0.44, 0.03));
-    hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.5, fz - 0.5, -0.25, 0, 0, 1.08, 0.03, 0.2));
-    hoodM.add(GEO.box, dashM, mx(dx + 0.53, dFloor + 1.27, fz - 0.58, -0.35, 0, 0, 0.04, 0.46, 0.22));
-    hoodM.add(GEO.box, dashM, mx(dx - 0.53, dFloor + 1.27, fz - 0.58, -0.35, 0, 0, 0.04, 0.46, 0.22));
+    hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.17, fz - 0.47, 0.42, 0, 0, 0.74, 0.31, 0.03));
+    hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.35, fz - 0.4, -0.25, 0, 0, 0.78, 0.03, 0.16));
+    hoodM.add(GEO.box, dashM, mx(dx + 0.38, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17));
+    hoodM.add(GEO.box, dashM, mx(dx - 0.38, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17));
     const hoodG = new THREE.Group(); hoodM.build(hoodG); body.add(hoodG); obj.dashHood = hoodG;
     // 운전석 오른쪽 스위치 판 (비스듬히)
     cockpit.add(GEO.box, dashM, mx(dx - 0.78, dFloor + 1.0, fz - 0.78, -1.0 + Math.PI / 2, 0.45, 0, 0.5, 0.42, 0.06));
@@ -1502,8 +1516,9 @@ export function buildBus(spec, opts = {}) {
     // 아날로그 계기판
     const dash = makeBusCluster(!!spec.ev);
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
-    dm.scale.set(0.98, 0.383, 1);
-    dm.position.set(dx, dFloor + 1.25, fz - 0.63);
+    // 실제 버스처럼: 눈보다 한참 아래, 핸들 너머 (앞 유리 시야를 가리지 않게 작고 낮게)
+    dm.scale.set(0.68, 0.266, 1);
+    dm.position.set(dx, dFloor + 1.17, fz - 0.5);
     dm.rotation.set(-0.42, Math.PI, 0, 'YXZ');
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;

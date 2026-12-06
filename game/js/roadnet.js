@@ -151,7 +151,7 @@ function ingestOSM(map, reg) {
     const kind = ramp ? 'ic' : cls === 1 && /순환|고속|자동차/.test(name) ? 'highway' : T0.kind;
     const r = {
       name, n, median: one ? -n * LANE_W : T0.median, limit: ramp ? 50 : cls === 1 && kind === 'highway' ? 80 : T0.limit, kind, shoulder: sh0, gap,
-      type: (one ? '일방통행 · ' : '') + (ramp ? '나들목 연결로' : T0.type), bus: cls === 2 && !one, osm: cls, oneway: one, bridge: !!(fl & 1), tunnel: !!(fl & 2),
+      type: (one ? '일방통행 · ' : '') + (ramp ? '나들목 연결로' : T0.type), bus: (cls === 1 || cls === 2 || cls === 3) && kind === 'city' && !ramp && !(fl & 2) && (one ? n >= 3 : T0.n >= 2), osm: cls, oneway: one, bridge: !!(fl & 1), tunnel: !!(fl & 2),
     };
     const pts = [base[ia], ...mid.map(([x, z]) => mkNode(x, z, 0)), base[ib]];
     for (let k = 0; k < pts.length - 1; k++) {

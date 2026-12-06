@@ -14,6 +14,7 @@ export class Multiplayer {
     this.status = 'off';
     this.onChat = null; this.onList = null;
     this.sendT = 0; this.lastMsg = null;
+    this.raceOffer = null; this.rk = null; this.onRace = null; // 친구랑 시합 (race.js)
   }
   get active() { return !!this.room; }
   async connect() {
@@ -80,6 +81,8 @@ export class Multiplayer {
       r.tx = +pr.p[0] || 0; r.tz = +pr.p[1] || 0; r.th = +pr.p[2] || 0; r.ty = +pr.p[3] || 0; r.v = +pr.s || 0;
       r.doors = +pr.d || 0; r.lights = !!pr.lt; r.blink = +pr.b || 0;
       if (pr.mt && pr.mt !== r.mt && typeof pr.m === 'string') { r.mt = pr.mt; if (r.seen && this.onChat) this.onChat(String(pr.n || '드라이버').slice(0, 16), pr.m.slice(0, 120)); }
+      r.rk = pr.rk && typeof pr.rk === 'object' ? pr.rk : null;
+      if (pr.rc && typeof pr.rc === 'object' && Array.isArray(pr.rc.cp) && this.onRace) this.onRace(String(pr.n || '드라이버').slice(0, 16), pr.rc);
       r.seen = true;
     }
     if (this.onList) this.onList(this.list());
@@ -102,6 +105,7 @@ export class Multiplayer {
     this.sendT = this.kind === 'fb' ? 0.15 : 0.1;
     const patch = { n: st.name, v: st.v, c: st.c, l: st.l, rt: st.rt || null, p: [+st.x.toFixed(2), +st.z.toFixed(2), +st.h.toFixed(3), +st.y.toFixed(2)], s: +st.s.toFixed(1), d: st.d, lt: st.lt ? 1 : 0, b: st.b };
     if (this.lastMsg) { patch.m = this.lastMsg.m; patch.mt = this.lastMsg.t; }
+    patch.rc = this.raceOffer || null; patch.rk = this.rk || null;
     this.room.presence(patch).catch(() => {});
   }
   say(text) { this.lastMsg = { m: String(text).slice(0, 120), t: Date.now() }; this.sendT = 0; }
