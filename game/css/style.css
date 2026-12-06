@@ -1325,3 +1325,8 @@ body:not(.pads) #gearsel { display: none; }
 .ev-grid .ev-t { display: flex; gap: 6px; margin-top: 4px; }
 .ev-grid button { border-radius: 999px; padding: 5px 12px; }
 #mission.empty { display: none; }
+.bs-vmax { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.bs-vmax .vm-row { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.06); border-radius: 999px; padding: 4px 6px 4px 12px; }
+.bs-vmax .vm-row b { min-width: 74px; text-align: center; }
+.bs-vmax .vm-row button { width: 30px; height: 30px; border-radius: 50%; padding: 0; }
+.bs-vmax > small { width: 100%; opacity: .7; }

@@ -209,6 +209,21 @@ function busSetup(modeId) {
     $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); drawDir(); });
     $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
   };
+  // 🚀 최고속도 설정 (뉴 슈퍼 에어로시티 저상 · 고상) — 회사 버스 · 내 버스 모두 이 차종이면 적용
+  function drawVmax() {
+    let box = $('#bs-vmax'); if (!box) { box = document.createElement('div'); box.id = 'bs-vmax'; box.className = 'bs-fuel bs-vmax'; $('#bs-start').before(box); }
+    const rows = [['hb_super_low', '뉴 슈퍼 에어로시티 저상'], ['hb_super_high', '뉴 슈퍼 에어로시티 고상']].filter(([id]) => BY_ID[id]);
+    box.innerHTML = `<b>🚀 최고속도</b>${rows.map(([id, n]) => { const D = cfgDefaults(BY_ID[id]); const v = (S.cfgBy && S.cfgBy[id] && S.cfgBy[id].vmax) || D.vmax; return `<span class="vm-row"><small>${n}</small><button data-vm="${id}" data-d="-10">−</button><b>${Math.round(v)} km/h</b><button data-vm="${id}" data-d="10">＋</button>${v !== D.vmax ? `<button data-vm="${id}" data-d="0" title="기본값 ${D.vmax}km/h">↺</button>` : ''}</span>`; }).join('')}<small>40 ~ 160 km/h · 실제 시내버스는 보통 80~90 km/h로 제한돼요</small>`;
+    $$('#bs-vmax [data-vm]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.vm, D = cfgDefaults(BY_ID[id]); S.cfgBy = S.cfgBy || {};
+      const cur = (S.cfgBy[id] && S.cfgBy[id].vmax) || D.vmax, d = Number(b.dataset.d);
+      const v = d === 0 ? D.vmax : clamp(Math.round((cur + d) / 10) * 10, 40, 160);
+      if (v === D.vmax && S.cfgBy[id]) { delete S.cfgBy[id].vmax; if (!Object.keys(S.cfgBy[id]).length) delete S.cfgBy[id]; }
+      else S.cfgBy[id] = { ...(S.cfgBy[id] || {}), vmax: v };
+      save(); drawVmax();
+    });
+  }
+  drawVmax();
   function drawDir() {
     let box = $('#bs-dir'); if (!box) { box = document.createElement('div'); box.id = 'bs-dir'; box.className = 'bs-fuel bs-dir'; $('#bs-start').before(box); }
     const sel = routes().find((r) => r.id === busPick.route);

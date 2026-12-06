@@ -43,7 +43,7 @@ export class VehicleSim {
     this.cfg = { shiftAt: 0.9, clutchAt: 0.5, nitro: !!spec.thrust, turbo: false, limiter: false, popcorn: false, ...(cf || {}) };
     if (cf) {
       if (cf.torque > 0) this.power *= clamp(cf.torque / this.def.torque, 0.3, 4);
-      if (cf.vmax > 0) this.vmax = clamp(cf.vmax, 20, isBus ? 180 : 420) / 3.6;
+      if (cf.vmax > 0) { this.vmax = clamp(cf.vmax, 20, isBus ? 180 : 420) / 3.6; if (this.mTop) { const k = Math.max(1, (this.vmax * 3.6) / this.mTop[this.mTop.length - 1]); this.mTop = this.mTop.map((v) => v * k); } } // 수동 변속 버스: 단마다 속도도 같이 늘려 최고속도까지 갈 수 있게
       if (cf.brake > 0) this.brakeDecel = clamp(cf.brake / this.mass, 2, 16);
       this.drag = Math.max(0.05, (this.power / this.vmax - this.roll) / (this.vmax * this.vmax));
     }

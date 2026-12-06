@@ -488,9 +488,9 @@ function placeAt(sp) {
 }
 // 구성(튜닝) 설정: 내 차는 차마다, 회사 버스는 차종마다 저장
 function cfgOwn(own, spec) {
-  if (own.cfg) return own;
   const base = String(spec.id).replace(/_(cng|diesel)$/, '');
   const c = S.cfgBy && S.cfgBy[base];
+  if (own.cfg) return c && c.vmax && !own.cfg.vmax ? { ...own, cfg: { ...own.cfg, vmax: c.vmax } } : own;
   return c ? { ...own, cfg: c } : own;
 }
 // 배기구 불꽃 (니트로 · 팝콘배기)
