@@ -6,6 +6,8 @@ import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } fr
 import { hasOpt, S as SAVE } from './state.js';
 import { BusGap } from './busgap.js';
 
+// 관리자 이벤트: 축제(승객 2~3배) · 무료 승차(1.5배)
+function evMul() { const L = (SAVE.events || []), now = Date.now(), on = (id) => L.some((e) => e.id === id && e.until > now); return on('festival') ? 2 + Math.random() : on('free') ? 1.5 : 1; }
 export const MODES = [
   { id: 'free', name: '자유 주행', icon: '🗺️', desc: '넓은 도시를 마음대로 달려요. 새로운 장소를 발견하면 보너스!', veh: 'any' },
   { id: 'bus', name: '버스 운전 모드', icon: '🚌', desc: '진짜 버스기사처럼 노선을 따라 정류장마다 승객을 태우고 내려요.', veh: 'bus' },
@@ -93,7 +95,8 @@ export class BusRouteMission {
     if (obj.setSign) obj.setSign(R.id, R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
     // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
     const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
-    for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : 1 + Math.floor(Math.random() * 5);
+    const evK = evMul();
+    for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : Math.round((1 + Math.floor(Math.random() * 5)) * evK);
     // 배차 시간표 (평균 22km/h + 정차 25초)
     let t = 0, prev = { x: p.x, z: p.z };
     for (let i = 0; i < this.maxStops; i++) {
@@ -546,7 +549,7 @@ export class BusRouteMission {
     this.state = 'drive'; this.bell = false;
     this.idx++;
     if (this.idx >= this.maxStops) return this.finish();
-    if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.3 : 0.7)) this.stop.waiting = 1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 4));
+    if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.3 : 0.7)) this.stop.waiting = Math.round((1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 4))) * evMul());
     this.announce(false);
   }
   finish() {

@@ -1313,3 +1313,15 @@ body:not(.pads) #gearsel { display: none; }
 #s-title .t3-acct.in { background: rgba(20,110,100,.75); }
 @media (max-height: 560px) { #s-title .t3-acct { top: 58px; padding: 7px 12px; font-size: 13px; } }
 .t3-row .t3-small b, .t3-row .t3-small small { white-space: nowrap; }
+/* 관리자 버튼 · 이벤트 */
+#s-title .t3-admin { top: 122px; background: rgba(120,70,10,.72); }
+@media (max-height: 560px) { #s-title .t3-admin { top: 98px; } }
+#evchip { margin-top: 6px; font-size: 12px; font-weight: 700; color: #ffd34d; }
+.ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.ev-grid .ev { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.ev-grid .ev.on { border-color: #ffd34d; background: rgba(255,211,77,.1); }
+.ev-grid .ev small { opacity: .8; }
+.ev-grid .ev em { color: #ffd34d; font-style: normal; font-weight: 700; }
+.ev-grid .ev-t { display: flex; gap: 6px; margin-top: 4px; }
+.ev-grid button { border-radius: 999px; padding: 5px 12px; }
+#mission.empty { display: none; }

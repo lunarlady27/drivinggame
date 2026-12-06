@@ -23,7 +23,7 @@ import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
-import { openAdmin } from './admin.js';
+import { openAdmin, evOn, evList, ADMIN_EVENTS } from './admin.js';
 import { DuoMission } from './duo.js';
 import { stampTick, renderStampBook, stampCount, STAMPS } from './stamps.js';
 import { openDepot } from './depot.js';
@@ -756,6 +756,7 @@ $('#t3-duo').onclick = () => startModeUI('duo', {});
 $('#t3-bus').onclick = () => { audio.init(); openBusSetup(); };
 $('#t3-free').onclick = () => startModeUI('free', {});
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
+$('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
 $('#t-easy').onclick = () => { S.settings.easy = !S.settings.easy; applyEasy(); save(); toast(S.settings.easy ? '🧒 쉬운 운전 모드 켜짐 — 최고 60km/h · 자동 긴급 제동 · 벌금·경찰 없음' : '쉬운 운전 모드 꺼짐', S.settings.easy ? 'good' : 'info', 3500); };
 applyEasy();
 
@@ -952,7 +953,7 @@ function fitHud() {
   document.documentElement.style.setProperty('--uz', compact ? (1 / z).toFixed(3) : '1');
   for (const id in HUD_SHORT) {
     const b = document.getElementById(id); if (!b) continue;
-    if (compact) { if (!b.dataset.full) b.dataset.full = b.textContent; b.textContent = HUD_SHORT[id]; b.dataset.noi18n = ''; }
+    if (true) { if (!b.dataset.full) b.dataset.full = b.textContent; b.textContent = HUD_SHORT[id]; b.dataset.noi18n = ''; }
     else if (b.dataset.full) { b.textContent = b.dataset.full; delete b.dataset.full; }
   }
 }
@@ -1140,7 +1141,7 @@ function toast(msg, kind = 'info', ms = 3200) {
 function hint(t) { const h = $('#hint'); if (h.textContent !== t) h.textContent = t; h.classList.remove('hidden'); G.hintT = 0.4; }
 // 돈 쉽게 벌기: 모든 보상 3배
 const EARN_MULT = 3;
-function addMoney(n, reason) { n = Math.round(n * EARN_MULT); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
+function addMoney(n, reason) { n = Math.round(n * EARN_MULT * (n > 0 ? (evOn('double') ? 2 : 1) * ((evOn('rain') || evOn('snow')) && G.mission && G.mission.route ? 1.5 : 1) * (evOn('night') && G.mission && G.mission.route ? 1.3 : 1) : 1)); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
 function fine(n, reason) {
   if (G.demo) return;
   if (ctx.sirenOn && !/충돌|사고/.test(reason)) return; // 긴급 출동 중 (사이렌): 신호 · 속도 위반 면제
@@ -1163,7 +1164,8 @@ const ctx = {
   get road() { return G.road; },
   get traffic() { return traffic; },
   get input() { return { handbrake: key('Space') || (G.P && G.P.park) }; },
-  setMission(html) { if (html !== G.missionHTML) { G.missionHTML = html; $('#mission').innerHTML = html; } },
+  // 자유 주행의 '새 장소 찾기' 카드는 화면을 가려서 숨김 (찾으면 알림으로만)
+  setMission(html) { if (G.modeId === 'free') html = ''; if (html !== G.missionHTML) { G.missionHTML = html; $('#mission').innerHTML = html; $('#mission').classList.toggle('empty', !html); } },
   placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv),
   get nav() { return nav; },
   laneNear: (x, z, R) => laneNear(x, z, R),
@@ -1319,7 +1321,7 @@ function toMenu() {
   show('title');
 }
 function desiredTraffic() {
-  const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[S.settings.traffic] || 75) * (ULTRA ? 0.4 : LITE ? 0.65 : Q === 'low' ? 0.7 : Q === 'medium' ? 0.9 : 1));
+  const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.4 : LITE ? 0.65 : Q === 'low' ? 0.7 : Q === 'medium' ? 0.9 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.3 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1;
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
@@ -1865,6 +1867,8 @@ function updatePlay(dt) {
   adminTick(env.hour); careerTick(env.hour);
   if (G.frame % 6 === 0) BC().tick(dt * 6, !!(G.mission && G.mission.gap), env);
   G.hintT -= dt; if (G.hintT <= 0) $('#hint').classList.add('hidden');
+  // 진행 중인 관리자 이벤트 표시 (왼쪽 위 정보판 아래 작게)
+  if (G.frame % 60 === 7) { const L = evList(), el = $('#evchip'); const t = L.map((e) => { const E = ADMIN_EVENTS.find((x) => x.id === e.id); return E ? `${E.icon} ${E.name} ${Math.ceil((e.until - Date.now()) / 60000)}분` : ''; }).join(' · '); if (el.textContent !== t) { el.textContent = t; el.classList.toggle('hidden', !t); } }
 
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
@@ -2158,7 +2162,7 @@ function updateCamera(dt) {
   if (G.shake > 0) { camera.position.x += (Math.random() - 0.5) * G.shake * 0.5; camera.position.y += (Math.random() - 0.5) * G.shake * 0.4; G.shake = Math.max(0, G.shake - dt * 2.5); }
   camera.updateProjectionMatrix();
   G.snap = false;
-  $('#camname').textContent = P.onFoot ? '🚶 걷기' : '📷 ' + CAMS[G.camMode][1];
+  $('#camname').textContent = P.onFoot ? '🚶' : '📷'; $('#camname').title = (P.onFoot ? '걷기' : CAMS[G.camMode][1]) + ' — 카메라 바꾸기 (C)';
 }
 
 // ===================== 렌더 =====================
@@ -2482,7 +2486,8 @@ function updateNavHud(info) {
   } else cw.classList.add('hidden');
   const bar = $('#nav-bar');
   if (!info) { ui.classList.add('hidden'); bar.classList.add('hidden'); lastNavHtml = ''; return; }
-  ui.classList.remove('hidden'); bar.classList.remove('hidden');
+  // 버스 운행 중엔 아래 목적지 줄을 빼요 (임무 카드 · 앞유리 HUD에 다음 정류장이 이미 있어서 겹침)
+  ui.classList.remove('hidden'); bar.classList.toggle('hidden', !!(G.mission && G.mission.route));
   const m = info.m, t = m.toHwy || m.offHwy ? (m.t === 'S' ? 'R' : m.t) : m.t;
   $('#nav-prog').style.width = Math.round(clamp(1 - info.dNext / 300, 0, 1) * 100) + '%';
   const key = t + '|' + Math.round(info.dNext / 10) + '|' + (info.m2 ? info.m2.t : '') + '|' + (info.lanes ? info.lanes.map((l) => (l.rec ? 1 : 0)).join('') : '') + '|' + Math.round(info.remain / 50) + '|' + Math.round(info.tRemain / 30);

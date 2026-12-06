@@ -318,7 +318,7 @@ function rollDay() {
 }
 
 // ---------- 공통 ----------
-const TABS = [['dash', '📊 대시보드'], ['invest', '📈 투자'], ['routes', '🚏 노선 관리'], ['companies', '🏢 버스회사'], ['drivers', '👷 기사 관리'], ['fleet', '🚌 차량 관리'], ['live', '🛰️ 실시간 관제'], ['editor', '✏️ 노선 만들기'], ['metro', '🚇 지하철 노선']];
+const TABS = [['dash', '📊 대시보드'], ['events', '🎉 이벤트'], ['invest', '📈 투자'], ['routes', '🚏 노선 관리'], ['companies', '🏢 버스회사'], ['drivers', '👷 기사 관리'], ['fleet', '🚌 차량 관리'], ['live', '🛰️ 실시간 관제'], ['editor', '✏️ 노선 만들기'], ['metro', '🚇 지하철 노선']];
 let drvFilter = 'all', drvSort = 'company', metroEd = null;
 let tab = 'dash', routeCity = 'all', metroCity = 'gwangju', routeFilter = 'all', routeQ = '', fleetFilter = 'all', liveSel = null, liveView = null, editor = null, fleetPage = 0;
 const typeChip = (t) => { const T = BUS_TYPES[t] || BUS_TYPES.trunk; return `<span class="tchip" style="background:${T.color}">${T.ko}</span>`; };
@@ -338,9 +338,47 @@ function renderAdmin() {
   $$('#ad-tabs [data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; renderAdmin(); });
   const body = $('#ad-body');
   cancelAnimationFrame(liveRaf);
-  ({ dash, invest: investTab, routes: routesTab, companies: companiesTab, drivers: driversTab, fleet: fleetTab, live: liveTab, editor: editorTab, metro: metroTab })[tab](body, A);
+  ({ dash, events: eventsTab, invest: investTab, routes: routesTab, companies: companiesTab, drivers: driversTab, fleet: fleetTab, live: liveTab, editor: editorTab, metro: metroTab })[tab](body, A);
 }
 export function openAdmin(t) { if (t) tab = t; show('admin'); }
+
+// ---------- 🎉 이벤트 (관리자가 켜면 게임 전체에 적용 · 정해진 시간 뒤 자동 종료) ----------
+export const ADMIN_EVENTS = [
+  { id: 'double', icon: '💰', name: '수입 2배', desc: '운전으로 버는 돈이 모두 2배', min: 30 },
+  { id: 'festival', icon: '🎆', name: '축제 — 승객 몰림', desc: '정류장마다 기다리는 승객이 2~3배', min: 30 },
+  { id: 'free', icon: '🆓', name: '무료 승차의 날', desc: '승객이 더 많이 타요 (요금은 시에서 대신 지원)', min: 60 },
+  { id: 'jam', icon: '🚗', name: '출퇴근 정체', desc: '길에 차가 아주 많아져요 (서울처럼)', min: 20 },
+  { id: 'rain', icon: '🌧️', name: '폭우', desc: '비가 쏟아져요 — 안전 운전 보너스 +50%', min: 20 },
+  { id: 'snow', icon: '❄️', name: '폭설', desc: '눈길이 미끄러워요 — 안전 운전 보너스 +50%', min: 20 },
+  { id: 'night', icon: '🌙', name: '심야 버스', desc: '바로 밤으로 — 야간 운행 수당 +30%', min: 30 },
+];
+export function evOn(id) { const L = S.events || []; const now = Date.now(); return L.some((e) => e.id === id && e.until > now); }
+export function evList() { const now = Date.now(); S.events = (S.events || []).filter((e) => e.until > now); return S.events; }
+export function evStart(id, min) {
+  const E = ADMIN_EVENTS.find((x) => x.id === id); if (!E) return;
+  const L = evList().filter((e) => e.id !== id);
+  L.push({ id, until: Date.now() + (min || E.min) * 60000 }); S.events = L; save();
+  if (id === 'rain' || id === 'snow') app.setTimeWeather && app.setTimeWeather(S.world.hour, id === 'rain' ? 'storm' : 'snow');
+  if (id === 'night') { S.settings.realTime = false; S.world.hour = 22; app.setTimeWeather && app.setTimeWeather(22, S.world.weather); }
+  app.toast(`${E.icon} 이벤트 시작! <b>${E.name}</b> — ${E.desc} (${min || E.min}분)`, 'good', 5000);
+}
+export function evStop(id) { S.events = evList().filter((e) => e.id !== id); save(); if (id === 'rain' || id === 'snow') app.setTimeWeather && app.setTimeWeather(S.world.hour, 'clear'); }
+function eventsTab(body, A) {
+  const L = evList(), now = Date.now();
+  // 배차 한눈에: 노선마다 버스 수 · 배차 간격 · 정시율
+  const rs = W.routes.filter((R) => R.real || !R.regionName).slice(0, 60);
+  body.innerHTML = `
+    <div class="card"><h3>🎉 이벤트 열기 <small class="muted">— 누르면 바로 시작, 시간이 지나면 저절로 끝나요</small></h3>
+      <div class="ev-grid">${ADMIN_EVENTS.map((E) => { const on = L.find((e) => e.id === E.id); return `<div class="ev ${on ? 'on' : ''}"><b>${E.icon} ${E.name}</b><small>${E.desc}</small>${on ? `<em>진행 중 · ${Math.ceil((on.until - now) / 60000)}분 남음</em><button data-evx="${E.id}">끝내기</button>` : `<span class="ev-t"><select data-evm="${E.id}">${[10, 20, 30, 60, 120].map((m) => `<option value="${m}" ${m === E.min ? 'selected' : ''}>${m}분</option>`).join('')}</select><button class="primary" data-ev="${E.id}">시작</button></span>`}</div>`; }).join('')}</div>
+    </div>
+    <div class="card"><h3>🚌 배차 확인 <small class="muted">— 노선별 운행 버스 · 배차 간격 · 정시율 (자세히는 🚏 노선 관리 / 🛰️ 실시간 관제)</small></h3>
+      <table class="tbl"><tr><th>노선</th><th>구간</th><th>운수사</th><th>버스</th><th>배차 간격</th><th>정시율</th><th></th></tr>
+      ${rs.map((R) => { const st = routeStats(R), c = routeCfg(R) || {}; const co = A.companies.find((x) => x.id === c.company); return `<tr><td><span class="rno sm" style="background:${R.color}">${esc(R.id)}</span></td><td>${esc(R.dest || '')}</td><td>${co ? esc(co.name) : '<span class="bad">없음</span>'}</td><td>${st.n}대</td><td>${hwText(st.headway)}</td><td>${c.ontime ?? '-'}%</td><td><button data-cfg="${esc(R.id)}">배차 설정</button></td></tr>`; }).join('')}
+      </table></div>`;
+  $$('[data-ev]', body).forEach((b) => b.onclick = () => { evStart(b.dataset.ev, +$(`[data-evm="${b.dataset.ev}"]`, body).value); renderAdmin(); });
+  $$('[data-evx]', body).forEach((b) => b.onclick = () => { evStop(b.dataset.evx); renderAdmin(); });
+  $$('[data-cfg]', body).forEach((b) => b.onclick = () => { tab = 'routes'; routeQ = b.dataset.cfg; renderAdmin(); });
+}
 
 // ---------- 대시보드 ----------
 function dash(body, A) {
