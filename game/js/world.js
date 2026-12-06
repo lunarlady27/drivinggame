@@ -509,7 +509,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
   }
   const st = ++PL.stamp, g = PL.g, prev = PL.prev, mark = PL.st, done = PL.done;
   const heap = new MinHeap();
-  const OSMW = [0.7, 0.72, 0.78, 0.95, 1.15, 1.9, 2.4];
+  const OSMW = [0.7, 0.72, 0.78, 0.95, 1.15, 2.6, 4.5]; // 내비 · 자율주행은 골목(주택가 · 이면도로)을 될 수 있으면 피해서 큰길로
   const GL = opts.goal || null; // 목표 링크 (그 링크로 들어가야 끝 — 이어지는 곳에서 유턴이 생기지 않게)
   const tx = GL ? GL.to.x : toNode.x, tz = GL ? GL.to.z : toNode.z, hk = GL ? 0.88 : W.osm ? 0.7 : 0.8; // 노선 잇기는 조금 욕심내서 빠르게
   const maxC = opts.maxCost || Infinity, noDead = !!opts.noDead;
@@ -619,7 +619,16 @@ export function registerRoute(R0) {
     if (links && ck) { rtLoad().r[ck] = { h: rtHash(R0), len: links.reduce((a, L) => a + L.len, 0), l: links.map((L) => L.id.toString(36)).join(',') }; rtDirty = true; }
   }
   if (!links) { console.warn('route invalid', R0.id); return null; }
-  if (R0.realStops && R0.keys && R0.stopDB) return finishRoute(R0, loop, links, realStopsOn(stopsAlong(links, R0.stopDB), links));
+  // 직행 · 급행: 모든 정류장에 서지 않고 큰 정류장만 (직행 1.6km · 급행 0.7km 이상 간격, 처음 · 끝은 꼭)
+  const thin = (st) => {
+    const g = R0.type === 'seat' ? 1600 : R0.type === 'express' ? 700 : 0;
+    if (!g || st.length < 4) return st;
+    const out = [st[0]];
+    for (let i = 1; i < st.length - 1; i++) { const a = out[out.length - 1].curb, b = st[i].curb; if (Math.hypot(b.x - a.x, b.z - a.z) >= g) out.push(st[i]); }
+    out.push(st[st.length - 1]);
+    return out;
+  };
+  if (R0.realStops && R0.keys && R0.stopDB) return finishRoute(R0, loop, links, thin(realStopsOn(stopsAlong(links, R0.stopDB), links)));
   if (R0.realStops) {
     const st = realStopsOn(R0.realStops, links, R0.fwdN || 0);
     const R = finishRoute(R0, loop, links, st);
@@ -629,7 +638,7 @@ export function registerRoute(R0) {
     }
     return R;
   }
-  const gap = (T.stopEvery > 1 ? 430 : R0.type === 'village' ? 170 : 210) * (W.osm ? 1.9 : 1);
+  const gap = (R0.type === 'seat' ? 900 : T.stopEvery > 1 ? 430 : R0.type === 'village' ? 170 : 210) * (W.osm ? 1.9 : 1);
   const stops = [];
   let acc = gap * 0.6;
   for (const L of links) {

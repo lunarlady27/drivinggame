@@ -96,7 +96,7 @@ export class BusRouteMission {
     // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
     const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
     const evK = evMul();
-    for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : Math.round((1 + Math.floor(Math.random() * 5)) * evK);
+    for (const st of R.stops) st.waiting = quiet ? (Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)) : (Math.random() < 0.5 ? 0 : Math.round((1 + Math.floor(Math.random() * 3)) * evK)); // 실제처럼 정류장 절반쯤은 기다리는 사람이 없어요
     // 배차 시간표 (평균 22km/h + 정차 25초)
     let t = 0, prev = { x: p.x, z: p.z };
     for (let i = 0; i < this.maxStops; i++) {
@@ -284,7 +284,7 @@ export class BusRouteMission {
         this.boardT = 1.0;
         st.waiting--;
         const ped = list.pop();
-        const dest = Math.min(this.idx + 1 + Math.floor(Math.random() * 5), this.maxStops - 1);
+        const dest = Math.min(this.idx + 2 + Math.floor(Math.random() * 9), this.maxStops - 1); // 손님은 몇 정류장 타고 가요 (하차벨이 덜 자주)
         const rider = { dest, mesh: null, spot: null };
         if (dest > this.idx) { this.onboard.push(dest); this.riders.push(rider); }
         // 서서 가는 손님이 많아지면 기사님이 "안쪽으로 들어가 주세요"
@@ -549,7 +549,7 @@ export class BusRouteMission {
     this.state = 'drive'; this.bell = false;
     this.idx++;
     if (this.idx >= this.maxStops) return this.finish();
-    if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.3 : 0.7)) this.stop.waiting = Math.round((1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 4))) * evMul());
+    if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.2 : 0.35)) this.stop.waiting = Math.round((1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 3))) * evMul());
     this.announce(false);
   }
   finish() {

@@ -1605,7 +1605,8 @@ function updatePlay(dt) {
   const uThr = control && key('KeyW', 'ArrowUp'), uBrk = control && key('KeyS', 'ArrowDown');
   let ad = null;
   if (autod.on) {
-    if (!control || P.onFoot || P.park || !P.engine || (P.gearMode !== 'auto' && P.gearMode !== 'D')) { autod.off(); toast('운전 보조가 꺼졌어요', 'info', 1400); }
+    // 카메라를 자유 카메라로 바꿔도 자율주행은 계속 (걷기 · 주차 · 시동 끔 · 기어 바꿈일 때만 꺼져요)
+    if (P.onFoot || P.park || !P.engine || (P.gearMode !== 'auto' && P.gearMode !== 'D')) { autod.off(); toast('운전 보조가 꺼졌어요', 'info', 1400); }
     else if (uBrk) { autod.off(); toast('🦶 브레이크를 밟아 운전 보조가 꺼졌어요', 'info', 1600); }
     else {
       ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
