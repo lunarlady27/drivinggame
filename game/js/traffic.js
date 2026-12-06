@@ -96,6 +96,11 @@ export class Traffic {
     let outs = L.to.out.filter((o) => o !== L.rev);
     if (!outs.length) outs = L.rev ? [L.rev] : [];
     if (!outs.length) { a.next = null; a.turn = 'S'; return; } // 일방통행 막다른 길
+    // 고속도로 · 나들목에서는 급하게 꺾지 않아요 (합류 · 분기점에서 차들이 옆으로 비틀려 엉키던 문제)
+    if (L.edge.kind === 'highway' || L.edge.kind === 'ic' || L.edge.ramp || L.edge.elevated) {
+      const gentle = outs.filter((o) => o.dir.x * L.dir.x + o.dir.z * L.dir.z > 0.35);
+      if (gentle.length) outs = gentle;
+    }
     const weights = outs.map((o) => {
       const t = turnType(L, o);
       let w = t === 'S' ? 0.56 : t === 'U' ? 0.01 : 0.22;
@@ -345,7 +350,7 @@ export class Traffic {
     if (gap < 0.3 && lv < 0.5) a.v = Math.min(a.v, 0.3);
     if (a.dwell > 0) a.v = 0;
     a.braking = acc < -0.6 || (a.v < 0.2 && gap < 6);
-    if (a.v < 0.15 && !atLight && a.dwell === 0) { a.stuck += dt; if (a.stuck > 9) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
+    if (a.v < 0.15 && !atLight && a.dwell === 0) { a.stuck += dt; if (a.stuck > (a.link && a.link.edge.kind === 'highway' ? 4 : 9)) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
 
     // 이동
     if (a.state === 'road') {

@@ -1868,7 +1868,7 @@ function updatePlay(dt) {
   if (G.frame % 6 === 0) BC().tick(dt * 6, !!(G.mission && G.mission.gap), env);
   G.hintT -= dt; if (G.hintT <= 0) $('#hint').classList.add('hidden');
   // 진행 중인 관리자 이벤트 표시 (왼쪽 위 정보판 아래 작게)
-  if (G.frame % 60 === 7) { const L = evList(), el = $('#evchip'); const t = L.map((e) => { const E = ADMIN_EVENTS.find((x) => x.id === e.id); return E ? `${E.icon} ${E.name} ${Math.ceil((e.until - Date.now()) / 60000)}분` : ''; }).join(' · '); if (el.textContent !== t) { el.textContent = t; el.classList.toggle('hidden', !t); } }
+  if (G.frame % 60 === 7) { const L = evList(), el = $('#evchip'); const t = L.map((e) => { const E = ADMIN_EVENTS.find((x) => x.id === e.id); return E ? (L.length > 2 ? `${E.icon}${Math.ceil((e.until - Date.now()) / 60000)}분` : `${E.icon} ${E.name} ${Math.ceil((e.until - Date.now()) / 60000)}분`) : ''; }).join(' · '); if (el.textContent !== t) { el.textContent = t; el.classList.toggle('hidden', !t); } }
 
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
