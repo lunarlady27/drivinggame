@@ -10,7 +10,7 @@ import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
 import { VehicleSim } from './physics.js';
 import { renderStampBook, stampCount, STAMPS } from './stamps.js';
-import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick } from './firebase.js';
+import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick, isAdmin } from './firebase.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WEATHER_LIST } from './env.js';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -134,6 +134,7 @@ const RENDER = {
     { const e = $('#t3-stamp small'); if (e) e.textContent = `${stampCount()} / ${STAMPS.length} 모음`; }
     $('#t-acct').textContent = !fbConfigured() ? '' : FB.user ? '☁️' : '로그인';
     $('#t-acct').classList.toggle('in', !!FB.user);
+    { const ad = isAdmin(); $$('#t3-admin, [data-go=admin]').forEach((e) => { e.style.display = ad ? '' : 'none'; }); }
     { const b = $('#t3-acct'); if (b) { b.style.display = fbConfigured() ? '' : 'none'; b.querySelector('b').textContent = FB.user ? `${FB.nick || FB.id} (로그인됨)` : '로그인 · 회원가입'; b.classList.toggle('in', !!FB.user); } }
     $('#t-car').textContent = spec ? vehTitle(spec) : '-';
     $('#t-kind').textContent = spec ? `${spec.cls} · ${S.owned.indexOf(own) + 1} / ${S.owned.length}대 보유` : '';
@@ -655,7 +656,7 @@ function renderAcct() {
     return;
   }
   if (FB.user) {
-    box.innerHTML = `<div class="me"><span style="font-size:34px">🧑‍✈️</span><div><b></b><small>아이디: <span id="ac-id"></span></small><small>☁️ 돈 · 차고 · 기록이 계정에 저장돼요</small></div></div>
+    box.innerHTML = `<div class="me"><span style="font-size:34px">🧑‍✈️</span><div><b></b><small>아이디: <span id="ac-id"></span>${isAdmin() ? ' · <b style="color:#ffd23f">👑 관리자</b>' : ''}</small><small>☁️ 돈 · 차고 · 기록이 계정에 저장돼요</small></div></div>
       <label>닉네임 바꾸기</label><input id="ac-nick" maxlength="12">
       <button id="ac-save" style="width:100%;margin-top:8px">닉네임 저장</button>
       <button id="ac-mp" class="primary big" style="width:100%;margin-top:14px">👥 멀티플레이 하러 가기</button>
@@ -670,7 +671,7 @@ function renderAcct() {
   }
   const up = acctTab === 'up';
   box.innerHTML = `<div class="tabs"><button data-t="in" class="${up ? '' : 'sel'}">로그인</button><button data-t="up" class="${up ? 'sel' : ''}">회원가입</button></div>
-    <label>아이디 (영어 소문자 · 숫자, 3~16자)</label><input id="ac-id" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16">
+    <label>아이디 (영어 소문자 · 숫자 3~16자) 또는 이메일</label><input id="ac-id" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="60">
     <label>비밀번호 (6자 이상)</label><input id="ac-pw" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" maxlength="64">
     ${up ? '<label>비밀번호 한 번 더</label><input id="ac-pw2" type="password" autocomplete="new-password" maxlength="64"><label>닉네임 (게임에서 보이는 이름)</label><input id="ac-nick" maxlength="12">' : ''}
     <div class="err" id="ac-err"></div>

@@ -49,7 +49,7 @@ function newDriver() {
 
 // ---------- 시작 ----------
 export function startCareer(name, livery) {
-  S.career = { on: true, name: name || '한판운수', livery: livery || 'teal', cash: 200000000, debt: 0, rep: 30, day: 1, buses: [], drivers: [], routes: [], log: [], hist: [], market: [], drive: { pax: 0, fare: 0 }, founded: Date.now() };
+  S.career = { on: true, name: name || '빛고을운수', livery: livery || 'teal', cash: 200000000, debt: 0, rep: 30, day: 1, buses: [], drivers: [], routes: [], log: [], hist: [], market: [], drive: { pax: 0, fare: 0 }, founded: Date.now() };
   const C = S.career;
   C.market = Array.from({ length: 4 }, newDriver);
   log(C, `🎉 ${C.name} 창업! 돈 2억 원으로 시작해요. ① 마을버스 노선 면허 → ② 중고 버스 → ③ 기사 고용 순서로 준비해요`, 'good');
@@ -158,7 +158,7 @@ function renderStart(el) {
     <div class="cr-hero">🚌</div>
     <h2>내 버스회사를 처음부터 키워 봐요</h2>
     <p>돈 <b>2억 원</b>으로 시작해요. 마을버스 노선 하나, 중고 버스 한 대, 기사 한 명으로 출발!<br>돈을 벌어 버스와 노선을 늘리면 <b>지선 → 간선 → 광역 → 공항 리무진</b> 회사가 돼요.</p>
-    <label>회사 이름 <input id="cr-name" maxlength="12" value="한판운수"></label>
+    <label>회사 이름 <input id="cr-name" maxlength="12" value="빛고을운수"></label>
     <div class="cr-livs">${LIVERIES.filter((l) => l.id !== 'school').map((l, i) => `<button data-liv="${l.id}" class="${i === 0 ? 'sel' : ''}" title="${esc(l.name)}"><i style="background:linear-gradient(${l.top} 0 35%, ${l.mid} 35% 70%, ${l.low} 70%)"></i></button>`).join('')}</div>
     <button id="cr-go" class="primary big">🏢 회사 세우기</button>
   </div>`;
@@ -283,7 +283,7 @@ function driversTab(el, C) {
   $$('[data-fire]', el).forEach((b) => b.onclick = () => { C.drivers = C.drivers.filter((x) => String(x.id) !== b.dataset.fire); save(); render(); });
 }
 function bank(el, C) {
-  el.innerHTML = `<div class="cr-card"><h3>🏦 한판은행</h3><p>빚 <b>${won(C.debt)}</b> · 하루 이자 0.3%</p>
+  el.innerHTML = `<div class="cr-card"><h3>🏦 빛고을은행</h3><p>빚 <b>${won(C.debt)}</b> · 하루 이자 0.3%</p>
     <div class="cr-bankbtns"><button data-loan="50000000">5천만 원 빌리기</button><button data-loan="100000000">1억 원 빌리기</button><button data-pay="50000000" ${C.debt <= 0 ? 'disabled' : ''}>5천만 원 갚기</button><button data-pay="all" ${C.debt <= 0 ? 'disabled' : ''}>전부 갚기</button></div>
     <small class="muted">빚은 최대 3억 원까지. 이자는 매일 정산 때 나가요.</small></div>
     <div class="cr-card"><h3>💰 내 지갑 ↔ 회사</h3><p>내 지갑 <b>${won(S.money)}</b></p><div class="cr-bankbtns"><button data-inv="10000000" ${S.money < 1e7 ? 'disabled' : ''}>내 돈 1천만 원 회사에 넣기</button><button data-div="10000000" ${C.cash < 1e7 ? 'disabled' : ''}>회사 돈 1천만 원 월급으로 받기</button></div></div>`;

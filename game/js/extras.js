@@ -160,7 +160,7 @@ export class PhotoMode {
         const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
         const c = cv.getContext('2d'); c.filter = FILTERS[this.f][1]; c.drawImage(img, 0, 0, W, H); c.filter = 'none';
         c.font = `700 ${Math.round(H * 0.026)}px sans-serif`; c.fillStyle = 'rgba(255,255,255,.75)'; c.textAlign = 'right';
-        c.fillText('HANPAN DRIVE', W - H * 0.03, H - H * 0.03);
+        c.fillText('BITGOEUL DRIVE', W - H * 0.03, H - H * 0.03);
         const big = cv.toDataURL('image/jpeg', 0.9);
         // 앨범에는 작은 사진으로 (기기 저장 공간 아끼기)
         const t = document.createElement('canvas'); t.width = 480; t.height = Math.round(480 * H / W);

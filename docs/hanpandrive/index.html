@@ -6,7 +6,7 @@
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>한판 드라이브 — 실제 지도 3D 오픈월드 드라이빙</title>
+<title>빛고을 드라이브 — 실제 지도 3D 오픈월드 드라이빙</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
@@ -121,7 +121,7 @@
 
 <!-- ===== 메뉴 화면들 ===== -->
 <section id="s-title" class="screen">
-  <div class="t2-brand"><b>HANPAN <i>DRIVE</i></b><small>한판 드라이브 · 실제 지도 3D</small></div>
+  <div class="t2-brand"><b>BITGOEUL <i>DRIVE</i></b><small>빛고을 드라이브 · 실제 지도 3D</small></div>
   <div class="t2-left">
     <button data-go="settings" class="t2-ic" title="설정">⚙️</button>
     <button data-go="map" class="t2-ic" title="맵 선택">🗺️</button>
@@ -139,7 +139,7 @@
     <button data-go="shop" class="t2-cart" title="자동차 상점">🛒<small>상점</small></button>
   </div>
   <button class="t2-quest" data-go="quest"><small>DAILY</small><b>일일 퀘스트</b><span id="t-quest"></span></button>
-  <div class="t2-bubble" id="t-bubble">한판 드라이브에 오신 것을 환영합니다.<small>광주 · 서울 · 대전 · 부산 · 대구 · 인천, 실제 지도로 이어진 3D 오픈월드</small></div>
+  <div class="t2-bubble" id="t-bubble">빛고을 드라이브에 오신 것을 환영합니다.<small>광주 · 서울 · 대전 · 부산 · 대구 · 인천, 실제 지도로 이어진 3D 오픈월드</small></div>
   <button class="t-arrow left" id="t-prev" title="이전 차">◀</button>
   <button class="t-arrow right" id="t-next" title="다음 차">▶</button>
   <div class="t2-car"><b id="t-car"></b><small id="t-kind"></small><span id="t-plate"></span><button id="t-garage">🔧 꾸미기</button></div>
@@ -314,7 +314,7 @@
 
 <section id="s-admin" class="screen">
   <div class="sheet wide adsheet">
-    <header><button data-go="back" class="back">←</button><h1>🏢 광주 시내버스 운영 관리자</h1><span class="muted" id="ad-day"></span><span class="money-chip">🏦 운영 자금 <b id="ad-cash"></b></span><span class="money-chip">💰 내 지갑 <b class="money-now"></b></span></header>
+    <header><button data-go="back" class="back">←</button><h1>👑 관리자</h1><span class="muted" id="ad-day"></span><span class="money-chip">🏦 운영 자금 <b id="ad-cash"></b></span><span class="money-chip">💰 내 지갑 <b class="money-now"></b></span></header>
     <div id="ad-tabs" class="tabs adtabs"></div>
     <div id="ad-body"></div>
   </div>
@@ -392,8 +392,8 @@
 
 <div id="loading">
   <canvas id="loadCv"></canvas>
-  <div class="ld-top"><span class="ld-brand">HANPAN GAMES</span><span class="ld-ver">v3 · 실제 지도</span></div>
-  <div class="ld-logo"><div class="ld-road">HANPAN</div><div class="ld-korea">DRIVE</div><div class="ld-kr">한 판 드 라 이 브</div></div>
+  <div class="ld-top"><span class="ld-brand">BITGOEUL DRIVE</span><span class="ld-ver">v3 · 실제 지도</span></div>
+  <div class="ld-logo"><div class="ld-road">BITGOEUL</div><div class="ld-korea">DRIVE</div><div class="ld-kr">빛 고 을 드 라 이 브</div></div>
   <div class="ld-cities"><span>광주</span><span>서울</span><span>대전</span><span>부산</span><span>대구</span><span>인천</span></div>
   <div class="ld-bottom">
     <div class="ld-row"><div id="loadText">엔진 시동 거는 중...</div><b id="loadPct">0%</b></div>
@@ -439,6 +439,5 @@
   window.addEventListener('unhandledrejection',function(e){__showErr(String(e.reason&&e.reason.stack||e.reason).slice(0,300));});
 </script>
 <script>window.__RK_CLASSIC = 1; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () { var s = document.createElement("script"); s.src = "js/app.js"; s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); }; document.body.appendChild(s); });</script>
-<a href="../index.html" id="hanpanHome" style="position:fixed;left:50%;bottom:6px;transform:translateX(-50%);z-index:9999;font:700 12px sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:99px;text-decoration:none;opacity:.7" data-noi18n>← HANPAN</a>
 </body>
 </html>

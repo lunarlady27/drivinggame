@@ -1,6 +1,6 @@
 // ===================== 버스 운영 관리자 모드 =====================
 // 운영 자금 · 노선(배차/요금/차종/회사) · 버스회사 설립 · 차량(구매/정비/배차) · 실시간 관제 · 정산
-import { S, save } from './state.js';
+import { S, save, newOwned } from './state.js';
 import { W, registerRoute, linksFromPts, nodeAt } from './world.js';
 import { BUS_TYPES, COMPANY_INFO, REGION_COMPANIES, OLD_CO, BY_ID, BUSES, DONG, ROUTES, LIVERIES, dongAt } from './data.js';
 import { registerScreen, show, modal } from './ui.js';
@@ -8,6 +8,7 @@ import { drawCityMap, mapView } from './mapdraw.js';
 import { randomPlate } from './models.js';
 import { SUBWAY, applyMetroCfg, lineKey, trainsNow } from './subway.js';
 import { won, clamp } from './util.js';
+import { isAdmin } from './firebase.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -318,9 +319,11 @@ function rollDay() {
 }
 
 // ---------- 공통 ----------
-const TABS = [['dash', '📊 대시보드'], ['events', '🎉 이벤트'], ['invest', '📈 투자'], ['routes', '🚏 노선 관리'], ['companies', '🏢 버스회사'], ['drivers', '👷 기사 관리'], ['fleet', '🚌 차량 관리'], ['live', '🛰️ 실시간 관제'], ['editor', '✏️ 노선 만들기'], ['metro', '🚇 지하철 노선']];
+// 탭은 5개만 — 나머지(장부·투자·회사·기사·차량·노선 만들기·지하철)는 🧰 더보기 안에
+const TABS = [['gm', '🎮 마스터'], ['events', '🎉 이벤트'], ['ops', '🚌 버스 운영'], ['live', '🛰️ 관제'], ['more', '🧰 더보기']];
+const MORE = [['dash', '📊', '회사 장부', '돈 흐름 · 하루 정산'], ['routes', '🚏', '노선 자세히', '요금 · 차종 · 회사 바꾸기'], ['companies', '🏢', '버스회사', '회사 세우기 · 인수'], ['drivers', '👷', '기사', '채용 · 배치'], ['fleet', '🚌', '차량', '버스 사기 · 정비'], ['invest', '📈', '투자', '전용차로 · 정비고'], ['editor', '✏️', '노선 만들기', '내 노선 그리기'], ['metro', '🚇', '지하철 노선', '지하철 배차']];
 let drvFilter = 'all', drvSort = 'company', metroEd = null;
-let tab = 'dash', routeCity = 'all', metroCity = 'gwangju', routeFilter = 'all', routeQ = '', fleetFilter = 'all', liveSel = null, liveView = null, editor = null, fleetPage = 0;
+let tab = 'gm', opsF = 'all', opsQ = '', routeCity = 'all', metroCity = 'gwangju', routeFilter = 'all', routeQ = '', fleetFilter = 'all', liveSel = null, liveView = null, editor = null, fleetPage = 0;
 const typeChip = (t) => { const T = BUS_TYPES[t] || BUS_TYPES.trunk; return `<span class="tchip" style="background:${T.color}">${T.ko}</span>`; };
 const coChip = (id) => { const c = companyById(id); return `<span class="cchip"><i style="background:${c.color}"></i>${esc(c.name)}</span>`; };
 function hwText(h) { return h === Infinity ? '<span class="bad">운행 없음</span>' : `${Math.round(h)}분`; }
@@ -334,13 +337,123 @@ function renderAdmin() {
   $('#ad-cash').textContent = won(A.cash);
   $$('.money-now').forEach((e) => (e.textContent = won(S.money)));
   $('#ad-day').textContent = `${A.day}일차 · ${String(Math.floor(S.world.hour)).padStart(2, '0')}시`;
-  $('#ad-tabs').innerHTML = TABS.map(([k, n]) => `<button class="${tab === k ? 'sel' : ''}" data-tab="${k}">${n}</button>`).join('');
+  if (!amAdmin()) { $('#ad-tabs').innerHTML = ''; $('#ad-body').innerHTML = `<div class="card" style="text-align:center;padding:28px"><h3>🔒 관리자 전용</h3><p>주인 계정으로 로그인해야 열려요.</p><button class="primary" id="ad-login">🔐 로그인하러 가기</button></div>`; $('#ad-login').onclick = () => show('acct'); return; }
+  const inMore = MORE.some((m) => m[0] === tab);
+  $('#ad-tabs').innerHTML = TABS.map(([k, n]) => `<button class="${tab === k || (k === 'more' && inMore) ? 'sel' : ''}" data-tab="${k}">${n}</button>`).join('');
   $$('#ad-tabs [data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; renderAdmin(); });
   const body = $('#ad-body');
   cancelAnimationFrame(liveRaf);
-  ({ dash, events: eventsTab, invest: investTab, routes: routesTab, companies: companiesTab, drivers: driversTab, fleet: fleetTab, live: liveTab, editor: editorTab, metro: metroTab })[tab](body, A);
+  ({ gm: gmTab, ops: opsTab, more: moreTab, dash, events: eventsTab, invest: investTab, routes: routesTab, companies: companiesTab, drivers: driversTab, fleet: fleetTab, live: liveTab, editor: editorTab, metro: metroTab })[tab](body, A);
 }
-export function openAdmin(t) { if (t) tab = t; show('admin'); }
+export function openAdmin(t) { if (!amAdmin()) { app.toast && app.toast('🔒 관리자는 주인 계정으로 로그인해야 열려요', 'warn', 3500); show('acct'); return; } if (t) tab = t; show('admin'); }
+const amAdmin = () => isAdmin();
+
+// ---------- 🧰 더보기 ----------
+function moreTab(body) {
+  body.innerHTML = `<div class="ad-more">${MORE.map(([k, i, n, d]) => `<button data-mt="${k}"><span>${i}</span><b>${n}</b><small>${d}</small></button>`).join('')}</div>`;
+  $$('[data-mt]', body).forEach((b) => b.onclick = () => { tab = b.dataset.mt; renderAdmin(); });
+}
+
+// ---------- 🎮 마스터: 게임 세상을 마음대로 ----------
+const GM_TIME = [[7, '🌅 아침'], [13, '☀️ 낮'], [18.5, '🌇 저녁'], [23, '🌙 밤']];
+const GM_WX = [['clear', '☀️ 맑음'], ['cloudy', '☁️ 흐림'], ['rain', '🌦️ 비'], ['storm', '⛈️ 폭우'], ['snow', '❄️ 눈'], ['fog', '🌫️ 안개']];
+const GM_TR = [['low', '🚗 한산'], ['normal', '🚙 보통'], ['high', '🚕 많이'], ['jam', '🚦 꽉 막힘']];
+const GM_GO = [['city', '🏙️ 시내'], ['terminal', '🚌 버스터미널'], ['gjstation', '🚆 광주역'], ['downtown', '🛍️ 충장로'], ['apartment', '🏢 아파트'], ['chumdan', '🔬 첨단'], ['airport', '✈️ 공항'], ['highway', '🛣️ 고속도로'], ['mountain', '⛰️ 무등산'], ['country', '🌾 시골길']];
+function gmTab(body, A) {
+  const inGame = app.inGame && app.inGame();
+  const wx = S.world.weather || 'clear', tr = S.settings.traffic || 'normal';
+  const nBus = A.fleet.filter((v) => v.route).length;
+  const g = (S.gm = S.gm || {});
+  body.innerHTML = `
+  <div class="gm-hero"><div><b>👑 게임 마스터</b><small>${inGame ? '지금 게임에 바로 적용돼요' : '게임을 시작하면 적용돼요 — 시간·날씨·차량은 미리 바꿔 둘 수 있어요'}</small></div>
+    <div class="gm-stat"><span>💰 ${won(S.money)}</span><span>🏦 ${won(A.cash)}</span><span>🚌 운행 ${nBus}대</span></div></div>
+  <div class="gm-grid">
+    <div class="card"><h3>⏰ 시간</h3><div class="gm-btns">${GM_TIME.map(([h, n]) => `<button data-gt="${h}" class="${Math.abs(S.world.hour - h) < 2 ? 'sel' : ''}">${n}</button>`).join('')}</div>
+      <label class="switch-l"><input type="checkbox" id="gm-real" ${S.settings.realTime ? 'checked' : ''}> 실제 시계 따라가기</label></div>
+    <div class="card"><h3>🌤️ 날씨</h3><div class="gm-btns">${GM_WX.map(([k, n]) => `<button data-gw="${k}" class="${wx === k ? 'sel' : ''}">${n}</button>`).join('')}</div></div>
+    <div class="card"><h3>🚗 도로 차량</h3><div class="gm-btns">${GM_TR.map(([k, n]) => `<button data-gr="${k}" class="${tr === k ? 'sel' : ''}">${n}</button>`).join('')}</div></div>
+    <div class="card"><h3>💰 돈</h3><div class="gm-btns"><button data-gm="m1">+100만원</button><button data-gm="m100">+1억</button><button data-gm="co">회사 자금 +100억</button></div>
+      <label class="switch-l"><input type="checkbox" id="gm-inf" ${S.infMoney ? 'checked' : ''}> ♾️ 돈 무제한</label></div>
+    <div class="card wide"><h3>📍 순간이동 ${inGame ? '' : '<small class="muted">— 게임 중에만</small>'}</h3><div class="gm-btns">${GM_GO.filter(([k]) => W.spawns && W.spawns[k]).map(([k, n]) => `<button data-gg="${k}" ${inGame ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>
+    <div class="card wide"><h3>✨ 재미 스위치</h3><div class="gm-sw">
+      <label class="switch-l"><input type="checkbox" data-gs="fuel" ${g.fuel ? 'checked' : ''}> ⛽ 기름 안 닳기</label>
+      <label class="switch-l"><input type="checkbox" data-gs="nofine" ${g.nofine ? 'checked' : ''}> 🚫 벌금·사고 감점 없음</label>
+
+      <label class="switch-l"><input type="checkbox" data-gs="tip" ${g.tip ? 'checked' : ''}> 🌟 버는 돈 2배</label>
+    </div></div>
+    <div class="card wide"><h3>🚌 버스 한 번에</h3><div class="gm-btns"><button data-gm="autoall" class="primary">🪄 모든 노선 자동 배차</button><button data-gm="fixall">🔧 모든 버스 정비</button><button data-gm="hire">👷 기사 부족한 만큼 채용</button><button data-gm="allbus">🎁 모든 버스 차종 내 차고에</button></div>
+      <p class="muted">광주 노선 ${W.routes.filter((R) => R.gj).length + (W.gjPending || []).length}개 · 회사가 정해진 노선은 배차 간격에 맞게 버스를 넣고, 없는 버스는 회사 자금으로 사요.</p></div>
+  </div>`;
+  const env = () => app.setTimeWeather && app.setTimeWeather(S.world.hour, S.world.weather);
+  $$('[data-gt]', body).forEach((b) => b.onclick = () => { S.settings.realTime = false; S.world.hour = +b.dataset.gt; env(); save(); renderAdmin(); });
+  $('#gm-real').onchange = (e) => { S.settings.realTime = e.target.checked; save(); };
+  $$('[data-gw]', body).forEach((b) => b.onclick = () => { S.world.weather = b.dataset.gw; env(); save(); renderAdmin(); });
+  $$('[data-gr]', body).forEach((b) => b.onclick = () => { S.settings.traffic = b.dataset.gr; save(); app.applySettings && app.applySettings(); app.toast(`🚗 도로 차량: ${b.textContent}`, 'info', 1800); renderAdmin(); });
+  $$('[data-gg]', body).forEach((b) => b.onclick = () => { app.teleport(b.dataset.gg); });
+  $('#gm-inf').onchange = (e) => { S.infMoney = e.target.checked; if (S.infMoney) { A.cash = Math.max(A.cash, 1e15); S.money = Math.max(S.money, 1e15); } save(); renderAdmin(); };
+  $$('[data-gs]', body).forEach((c) => c.onchange = () => { g[c.dataset.gs] = c.checked; save(); });
+  $$('[data-gm]', body).forEach((b) => b.onclick = () => {
+    const k = b.dataset.gm;
+    if (k === 'm1') S.money += 1e6; if (k === 'm100') S.money += 1e8; if (k === 'co') A.cash += 1e10;
+    if (k === 'autoall') { const n = autoAll(); app.toast(`🪄 노선 ${n}개 배차를 맞췄어요`, 'good', 3000); }
+    if (k === 'fixall') { for (const v of A.fleet) v.cond = 100; log('🔧 모든 버스 정비 완료', 'good'); }
+    if (k === 'hire') { hireShort(); }
+    if (k === 'allbus') { let n = 0; for (const b of BUSES) if (!S.owned.some((o) => o.id === b.id)) { S.owned.push(newOwned(b.id, { gift: '관리자 선물' })); n++; } app.toast(n ? `🎁 버스 ${n}대를 차고에 넣었어요` : '이미 모든 버스가 있어요', 'good', 2500); }
+    save(); renderAdmin();
+  });
+}
+function hireShort() {
+  let n = 0;
+  for (const v of S.admin.fleet) if (v.route && !driverOfVehicle(v)) { const d = makeDriver(v.company); d.vid = v.id; drv().push(d); n++; }
+  log(n ? `👷 기사 ${n}명 채용 · 바로 배치` : '👷 기사가 부족한 버스가 없어요', 'good');
+}
+function autoAll() {
+  const A = S.admin; let n = 0;
+  for (const R of W.routes) { const c = routeCfg(R); if (!c || !c.company || c.active === false) continue; c.target = c.target || R.interval || (R.type === 'branch' || R.type === 'village' ? 20 : 12); fitHeadway(R); n++; }
+  hireShort(); autoAssignDrivers();
+  return n;
+}
+
+// ---------- 🚌 버스 운영 (한 화면: 노선 카드 + 버스 넣기/빼기) ----------
+const OPS_F = [['all', '전체'], ['trunk', '간선'], ['express', '급행'], ['branch', '지선'], ['seat', '직행'], ['village', '마을']];
+function opsTab(body, A) {
+  const all = [...W.routes.filter((R) => R.gj || R.custom), ...(W.gjPending || [])];
+  const ok = (R) => (opsF === 'all' || R.type === opsF) && (!opsQ || (R.id + (R.dest || '')).includes(opsQ));
+  const list = all.filter(ok).sort((a, b) => String(a.id).localeCompare(String(b.id), 'ko', { numeric: true }));
+  const run = A.fleet.filter((v) => v.route).length, spare = A.fleet.filter((v) => !v.route).length;
+  const noDrv = A.fleet.filter((v) => v.route && !driverOfVehicle(v)).length;
+  body.innerHTML = `
+  <div class="ops-top"><div><b>${run}</b><small>운행 버스</small></div><div><b>${spare}</b><small>예비 버스</small></div><div><b>${won(A.cash)}</b><small>회사 자금</small></div><div class="${noDrv ? 'bad' : ''}"><b>${noDrv}</b><small>기사 없는 버스</small></div>
+    <button id="ops-auto" class="primary">🪄 전부 자동 배차</button></div>
+  <div class="ad-toolbar"><div class="tabs">${OPS_F.map(([k, n]) => `<button class="${opsF === k ? 'sel' : ''}" data-of="${k}">${n}</button>`).join('')}</div><input id="ops-q" placeholder="번호 찾기 (예: 66)" value="${esc(opsQ)}"></div>
+  <div class="ops-grid">${list.map((R) => {
+    const reg = !!R.stops, c = reg ? routeCfg(R) : null, st = reg && c ? routeStats(R) : null, n = reg ? fleetOf(R.id).length : 0;
+    const col = R.color || (BUS_TYPES[R.type] || BUS_TYPES.trunk).color;
+    const hw = st ? (st.headway === Infinity ? '운행 없음' : `${Math.round(st.headway)}분마다`) : '준비 중';
+    return `<div class="ops-c ${n ? '' : 'off'}" data-r="${esc(R.id)}"><span class="rno" style="background:${col}">${esc(R.id)}</span><div class="ops-i"><b>${esc(R.dest || R.name || '')}</b><small>${(BUS_TYPES[R.type] || {}).ko || ''} · ${hw}${c && c.sat ? ` · 만족 ${c.sat}` : ''}</small></div>
+      <div class="stepper"><button data-a="minus" ${reg ? '' : 'disabled'}>−</button><b>${n}</b><button data-a="plus">＋</button></div></div>`;
+  }).join('')}</div>
+  <p class="muted">＋ 를 누르면 예비 버스를 넣고, 없으면 회사 자금으로 새 버스를 사서 넣어요. 기사도 저절로 배치돼요.</p>`;
+  $('#ops-auto').onclick = () => { const n = autoAll(); app.toast(`🪄 노선 ${n}개 배차를 맞췄어요`, 'good', 3000); save(); renderAdmin(); };
+  $$('[data-of]', body).forEach((b) => b.onclick = () => { opsF = b.dataset.of; renderAdmin(); });
+  $('#ops-q').oninput = (e) => { opsQ = e.target.value.trim(); clearTimeout(opsTab.t); opsTab.t = setTimeout(() => { renderAdmin(); const i = $('#ops-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
+  $$('.ops-c', body).forEach((el) => {
+    const id = el.dataset.r;
+    const getR = () => { let R = W.routes.find((x) => x.id === id); if (!R && W.gjRegister) { R = W.gjRegister(id); if (R) syncAdminWithWorld(); } return R; };
+    $('[data-a=plus]', el).onclick = async () => {
+      const R = getR(); if (!R) return modal('<p>이 노선은 지금 지도에서 길을 못 찾았어요.</p>');
+      const c = routeCfg(R); if (!c) return;
+      if (!c.company) { c.company = (A.companies[0] || {}).id || null; if (!c.company) return modal('<p>버스회사가 없어요. 🧰 더보기 → 🏢 버스회사에서 먼저 세워 주세요.</p>'); }
+      c.active = true;
+      let v = A.fleet.find((x) => !x.route && x.cond > 15);
+      if (!v) { const spec = BY_ID[c.model] || BUSES[0]; if (A.cash < spec.price) return modal(`<p>회사 자금이 모자라요 (${won(spec.price)} 필요). 🎮 마스터에서 자금을 넣을 수 있어요.</p>`); A.cash -= spec.price; v = addVehicle(spec.id, c.company, null); }
+      v.route = R.id; v.company = c.company;
+      if (!driverOfVehicle(v)) { const d = drv().filter((x) => !x.vid && x.company === v.company).sort((a, b) => b.skill - a.skill)[0] || (() => { const d2 = makeDriver(v.company); drv().push(d2); return d2; })(); d.vid = v.id; }
+      log(`➡️ ${v.no} → ${R.id}번`); save(); renderAdmin();
+    };
+    $('[data-a=minus]', el).onclick = () => { const v = fleetOf(id).sort((a, b) => a.cond - b.cond)[0]; if (v) { v.route = null; save(); renderAdmin(); } };
+  });
+}
 
 // ---------- 🎉 이벤트 (관리자가 켜면 게임 전체에 적용 · 정해진 시간 뒤 자동 종료) ----------
 export const ADMIN_EVENTS = [

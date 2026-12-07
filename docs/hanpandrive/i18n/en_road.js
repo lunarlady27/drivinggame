@@ -1,10 +1,10 @@
-// 한판 드라이브 영어 사전 (메뉴 · HUD · 미션 · 내비 · 이동). 사전에 없는 지명은 로마자로 바뀌어요.
+// 빛고을 드라이브 영어 사전 (메뉴 · HUD · 미션 · 내비 · 이동). 사전에 없는 지명은 로마자로 바뀌어요.
 document.documentElement.setAttribute('data-romanize', '');
 HP_I18N.romanize = true;
 HP_I18N.add({
   exact: {
-    '한판 드라이브 — 실제 지도 3D 오픈월드 드라이빙': 'Hanpan Drive — 3D Open-World Driving on Real Maps',
-    '한판 드라이브': 'Hanpan Drive', '한 판 드 라 이 브': 'H A N P A N  D R I V E', 'v3 · 실제 지도': 'v3 · Real maps',
+    '빛고을 드라이브 — 실제 지도 3D 오픈월드 드라이빙': 'Bitgoeul Drive — 3D Open-World Driving on Real Maps',
+    '빛고을 드라이브': 'Bitgoeul Drive', '빛 고 을 드 라 이 브': 'B I T G O E U L  D R I V E', 'v3 · 실제 지도': 'v3 · Real maps',
     '내비게이션 (N)': 'Navigation (N)', '🧭 내비': '🧭 Nav', '스마트 크루즈 컨트롤 (O)': 'Smart cruise control (O)', '자율주행 (U)': 'Autopilot (U)',
     '🤖 자율주행': '🤖 Autopilot', '카메라 바꾸기 (C)': 'Change camera (C)', '도움말': 'Help', '일시정지': 'Pause', '남은 거리': 'Distance left',
     '도착': 'Arrival', '안내 종료': 'End guidance', '📷 과속 단속': '📷 Speed camera', '메시지를 입력하고 Enter': 'Type a message and press Enter',
@@ -15,7 +15,7 @@ HP_I18N.add({
     '스마트 크루즈 (O)': 'Smart cruise (O)', '설정 속도 -5 (-)': 'Set speed -5 (-)', '설정 속도 +5 (+)': 'Set speed +5 (+)', '자율': 'Auto',
     '기어 (G)': 'Gear (G)', '자동': 'Auto', '브레이크 (S)': 'Brake (S)', '엑셀 (W)': 'Throttle (W)', '설정': 'Settings', '맵 선택': 'Map',
     '멀티플레이': 'Multiplayer', '버스 관리자': 'Bus manager', '게임 종료': 'Quit', '자동차 상점': 'Car shop', '상점': 'Shop', '일일퀘스트': 'Daily quests',
-    '한판 드라이브에 오신 것을 환영합니다.': 'Welcome to Hanpan Drive.',
+    '빛고을 드라이브에 오신 것을 환영합니다.': 'Welcome to Bitgoeul Drive.',
     '광주 · 서울 · 대전 · 부산 · 대구 · 인천, 실제 지도로 이어진 3D 오픈월드': 'Gwangju · Seoul · Daejeon · Busan · Daegu · Incheon — a 3D open world on real maps',
     '이전 차': 'Previous car', '다음 차': 'Next car', '꾸미기': 'Customize', '퀘스트': 'Quests', '캐릭터 선택': 'Character', '차 선택': 'Pick car', '플레이': 'PLAY',
     '지도 데이터 © OpenStreetMap contributors (ODbL) · 타일 © OpenMapTiles / OpenFreeMap': 'Map data © OpenStreetMap contributors (ODbL) · Tiles © OpenMapTiles / OpenFreeMap',
@@ -151,7 +151,7 @@ HP_I18N.add({
     '자율주행': 'Autopilot', '왼쪽 차로로 변경': 'Changing to left lane', '오른쪽 차로로 변경': 'Changing to right lane', '앞차 추월': 'Overtaking', '주행 차로 복귀': 'Back to driving lane',
     '옆 차로에 차가 있어 기다리는 중': 'Waiting — car in next lane', '과속방지턱 감속': 'Slowing for speed bump', '🚧 막다른 길이라 멈췄어요. 직접 돌려서 가거나 내비 목적지를 정해 주세요': '🚧 Dead end. Turn around yourself or set a nav destination',
     '🏁 목적지에 도착해서 자율주행을 마쳤어요': '🏁 Arrived — autopilot finished', 'SCC 앞차 따라가기': 'SCC following', '고속도로 자율주행': 'Highway autopilot', 'HDA 속도 유지': 'HDA holding speed',
-    '어서 오세요 · 한판 드라이브': 'Welcome · Hanpan Drive', '수온': 'Temp', '공기압 1': 'Air 1', '공기압 2': 'Air 2', '전조': 'Lights', '공기': 'Air', '문': 'Door',
+    '어서 오세요 · 빛고을 드라이브': 'Welcome · Bitgoeul Drive', '수온': 'Temp', '공기압 1': 'Air 1', '공기압 2': 'Air 2', '전조': 'Lights', '공기': 'Air', '문': 'Door',
     '친환경 전기버스  ELECTRIC': 'ELECTRIC BUS', 'CNG 천연가스버스': 'CNG BUS', '♿ 저상버스': '♿ Low-floor', '회송': 'Not in service', '차고지': 'Depot', '비상등': 'Hazard',
     '실내등': 'Cabin', '냉방': 'A/C', '난방': 'Heat', '환기': 'Vent', '안개등': 'Fog', '경음': 'Horn', '무릎': 'Kneel', '정차벨': 'Stop bell', '교통카드': 'Transit card', '환승': 'Transfer',
     '짧은 머리': 'Short hair', '긴 머리': 'Long hair', '모자': 'Cap', '맑음': 'Clear', '흐림': 'Cloudy', '비': 'Rain', '폭우': 'Storm', '눈': 'Snow', '안개': 'Fog',
@@ -607,7 +607,7 @@ HP_I18N.add({
     // 정류장 전광판 · BIS 패널 · 무대 시연 · 쉬운 운전
     '운행 정보 없음': 'No service info', '분 후': ' min', '곧 도착': 'Arriving', '전 정류장 출발': 'Left previous stop', '내 버스': 'My bus', '다음 정류장': 'Next stop',
     '간격 좁음': 'Too close', '간격 벌어짐': 'Gap widening', '지남': 'passed', '배차 버스': 'Route bus', '운행': 'Running', '대': ' buses',
-    '한판 드라이브': 'Hanpan Drive', '실제 지도로 만든 3D 운전 게임': 'A 3D driving game built on real maps', '🤖 자율주행': '🤖 Autopilot', '신호를 보고 멈추고, 길을 따라 스스로 달려요': 'It stops at signals and follows the road by itself',
+    '빛고을 드라이브': 'Bitgoeul Drive', '실제 지도로 만든 3D 운전 게임': 'A 3D driving game built on real maps', '🤖 자율주행': '🤖 Autopilot', '신호를 보고 멈추고, 길을 따라 스스로 달려요': 'It stops at signals and follows the road by itself',
     '🚗 운전석': '🚗 Driver seat', '진짜 차처럼 계기판과 내비 지도가 움직여요': 'Gauges and the nav map move like a real car', '🏙️ 하늘에서 본 도시': '🏙️ The city from above', '도로와 건물이 실제 지도 그대로예요': 'Roads and buildings follow the real map',
     '🌧️ 밤 · 비': '🌧️ Night · Rain', '전조등을 켜고 와이퍼가 움직여요': 'Headlights on, wipers going', '🚌 버스 기사 체험': '🚌 Be a bus driver', '정류장마다 손님을 태우고, 앞차·뒷차 간격도 봐요': 'Pick up passengers and watch the gap to other buses',
     '👏 감사합니다!': '👏 Thank you!', '직접 운전해 보고 싶은 친구는 손을 들어 주세요': 'Raise your hand if you want to try driving!',

@@ -1002,7 +1002,7 @@ function busEnd(W, H, skirt, topY, cr, bulge, lean, wsBot, draw) {
 }
 
 // 가상 광고 (실제 회사 · 상표 아님)
-const BUS_ADS = [['🥛 빛고을 우유', '#2b7bd8', '#59b0ff', '아침마다 고소하게'], ['🎮 한판 게임즈', '#7b3fe4', '#ff5fa2', '친구랑 한 판 더!'], ['📚 무등 학원', '#1f8a5b', '#58c98f', '꿈을 키우는 공부방'], ['🍗 바삭 치킨', '#e0632b', '#ffb03b', '오늘 저녁은 치킨!'], ['🦷 웃음 치과', '#00a0b0', '#7fe0e8', '건강한 이, 환한 웃음'], ['🚲 초록 자전거', '#2e7d32', '#9ccc65', '가까운 길은 자전거로']];
+const BUS_ADS = [['🥛 빛고을 우유', '#2b7bd8', '#59b0ff', '아침마다 고소하게'], ['🎮 빛고을 게임방', '#7b3fe4', '#ff5fa2', '친구랑 한 번 더!'], ['📚 무등 학원', '#1f8a5b', '#58c98f', '꿈을 키우는 공부방'], ['🍗 바삭 치킨', '#e0632b', '#ffb03b', '오늘 저녁은 치킨!'], ['🦷 웃음 치과', '#00a0b0', '#7fe0e8', '건강한 이, 환한 웃음'], ['🚲 초록 자전거', '#2e7d32', '#9ccc65', '가까운 길은 자전거로']];
 let adSeed = 0;
 export function buildBus(spec, opts = {}) {
   const L = spec.len, W = spec.wid, H = spec.hei, low = spec.low, lod = !!opts.lod;

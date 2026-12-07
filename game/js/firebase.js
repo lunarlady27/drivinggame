@@ -8,7 +8,14 @@ const DOMAIN = 'hanpan.game';
 const UID_KEY = 'hanpan_fb_uid';
 const imp = (u) => import(/* @vite-ignore */ u);
 
-export const FB = { status: 'off', user: null, id: '', nick: '', err: '', onChange: new Set() };
+export const FB = { status: 'off', user: null, id: '', nick: '', err: '', admin: false, onChange: new Set() };
+// 관리자: 주인 계정 하나만 (이메일은 그대로 넣지 않고 해시만 비교)
+const ADMIN_H = '2f16fb95edb45488f955030476aebda554011a1ae34cec2d1fd25236e4920f95';
+async function adminCheck(u) {
+  if (!u || !u.email || !(crypto && crypto.subtle)) return false;
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rk-admin:' + u.email.toLowerCase())); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('') === ADMIN_H; } catch (e) { return false; }
+}
+export const isAdmin = () => !!(FB.user && FB.admin);
 let A = null, AU = null, D = null, auth = null, db = null, initP = null;
 const emit = () => { for (const f of FB.onChange) { try { f(FB); } catch (e) { /* 무시 */ } } };
 
@@ -47,7 +54,8 @@ export function fbInit() {
 
 async function onUser(u) {
   FB.user = u || null;
-  FB.id = u && u.email ? u.email.split('@')[0] : '';
+  FB.id = u && u.email ? (u.email.endsWith('@' + DOMAIN) ? u.email.split('@')[0] : u.email.split('@')[0]) : '';
+  FB.admin = await adminCheck(u);
   FB.nick = (u && u.displayName) || FB.id;
   FB.status = u ? 'in' : 'out';
   if (u) {
@@ -71,27 +79,31 @@ const ERR = {
 };
 const errMsg = (e) => ERR[e && e.code] || '잠시 후 다시 해 주세요. (' + ((e && (e.code || e.message)) || '오류') + ')';
 const ID_RE = /^[a-z0-9_]{3,16}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 아이디(영어) 또는 이메일 주소 둘 다 됨
+const toEmail = (id) => (EMAIL_RE.test(id) ? id : `${id}@${DOMAIN}`);
+const idOk = (id) => ID_RE.test(id) || EMAIL_RE.test(id);
 
 export async function signUp(id, pw, nick) {
   id = String(id || '').trim().toLowerCase(); nick = String(nick || '').trim().slice(0, 12);
-  if (!ID_RE.test(id)) throw new Error('아이디는 영어 소문자·숫자·_ 로 3~16자예요.');
+  if (!idOk(id)) throw new Error('아이디(영어 소문자·숫자·_ 3~16자)나 이메일 주소를 써 주세요.');
   if (String(pw || '').length < 6) throw new Error('비밀번호는 6자 이상이어야 해요.');
   if (!nick) throw new Error('닉네임을 써 주세요.');
   if (!(await fbInit())) throw new Error('서버에 연결할 수 없어요.');
   try {
-    const c = await AU.createUserWithEmailAndPassword(auth, `${id}@${DOMAIN}`, pw);
+    const c = await AU.createUserWithEmailAndPassword(auth, toEmail(id), pw);
     await AU.updateProfile(c.user, { displayName: nick });
     FB.nick = nick; S.mp.name = nick; save();
-    await D.set(D.ref(db, `users/${c.user.uid}/profile`), { id, nick, at: Date.now() });
+    await D.set(D.ref(db, `users/${c.user.uid}/profile`), { id: id.split('@')[0], nick, at: Date.now() });
     emit();
     return true;
   } catch (e) { throw new Error(errMsg(e)); }
 }
 export async function signIn(id, pw) {
   id = String(id || '').trim().toLowerCase();
-  if (!ID_RE.test(id)) throw new Error('아이디는 영어 소문자·숫자·_ 로 3~16자예요.');
+  if (!idOk(id)) throw new Error('아이디(영어 소문자·숫자·_ 3~16자)나 이메일 주소를 써 주세요.');
   if (!(await fbInit())) throw new Error('서버에 연결할 수 없어요.');
-  try { await AU.signInWithEmailAndPassword(auth, `${id}@${DOMAIN}`, pw); return true; } catch (e) { throw new Error(errMsg(e)); }
+  try { await AU.signInWithEmailAndPassword(auth, toEmail(id), pw); return true; } catch (e) { throw new Error(errMsg(e)); }
 }
 export async function signOut() {
   if (!auth) return;

@@ -87,7 +87,7 @@ export class Broadcast {
           const ch = B.ch;
           if (ch === 1) this.voice(this.traffic(), { rate: 1.08, queue: true });
           else if (ch === 2) this.voice(NEWS[Math.floor(Math.random() * NEWS.length)] + ' ' + this.weather(env), { queue: true });
-          else this.voice(`한판 FM, 지금 시각 ${Math.floor(env.hour)}시 ${Math.floor((env.hour % 1) * 60)}분입니다. 좋은 음악 이어서 들려 드릴게요.`, { queue: true });
+          else this.voice(`빛고을 FM, 지금 시각 ${Math.floor(env.hour)}시 ${Math.floor((env.hour % 1) * 60)}분입니다. 좋은 음악 이어서 들려 드릴게요.`, { queue: true });
         }
       }
     } else if (this.music) this.stopMusic();

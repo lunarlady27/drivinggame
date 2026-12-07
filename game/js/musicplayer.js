@@ -4,7 +4,7 @@ const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI → Hz
 const MAJ = [0, 2, 4, 5, 7, 9, 11], MIN = [0, 2, 3, 5, 7, 8, 10];
 
 export const SONGS = [
-  { t: '한판 드라이브 테마', a: '한판 밴드', bpm: 118, root: 60, sc: MAJ, prog: [0, 4, 5, 3], q: [[0, 2, 4], [4, 6, 8], [5, 7, 9], [3, 5, 7]], lead: 'square', pad: 'sawtooth', drum: 'pop', bass: 'eighth', seed: 3, mood: '신나는 팝' },
+  { t: '빛고을 드라이브 테마', a: '빛고을 밴드', bpm: 118, root: 60, sc: MAJ, prog: [0, 4, 5, 3], q: [[0, 2, 4], [4, 6, 8], [5, 7, 9], [3, 5, 7]], lead: 'square', pad: 'sawtooth', drum: 'pop', bass: 'eighth', seed: 3, mood: '신나는 팝' },
   { t: '밤의 고속도로', a: '네온 시티', bpm: 98, root: 63, sc: MAJ, prog: [3, 2, 1, 0], q: [[0, 2, 4, 6], [0, 2, 4, 6], [0, 2, 4, 6], [0, 2, 4, 6]], lead: 'triangle', pad: 'sawtooth', drum: 'funk', bass: 'funk', seed: 11, mood: '시티팝' },
   { t: '버스 창가에서', a: '로파이 정류장', bpm: 78, root: 65, sc: MAJ, prog: [0, 6, 5, 4], q: [[0, 2, 4, 6], [0, 2, 4, 6], [0, 2, 4, 6], [0, 2, 4, 6]], lead: 'sine', pad: 'triangle', drum: 'lofi', bass: 'half', seed: 21, mood: '잔잔한 로파이' },
   { t: '신나는 출발!', a: '꼬마 기사단', bpm: 132, root: 67, sc: MAJ, prog: [0, 3, 4, 0], q: [[0, 2, 4], [0, 2, 4], [0, 2, 4], [0, 2, 4]], lead: 'square', pad: 'triangle', drum: 'kids', bass: 'quarter', seed: 5, mood: '동요 · 신나는' },

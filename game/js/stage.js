@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const SCENES = [
-  { t: 10, veh: 'car', hour: 17.4, weather: 'clear', cam: 'orbit', cap: ['한판 드라이브', '실제 지도로 만든 3D 운전 게임'] },
+  { t: 10, veh: 'car', hour: 17.4, weather: 'clear', cam: 'orbit', cap: ['빛고을 드라이브', '실제 지도로 만든 3D 운전 게임'] },
   { t: 13, cam: 'chase', cap: ['🤖 자율주행', '신호를 보고 멈추고, 길을 따라 스스로 달려요'] },
   { t: 14, cam: 'driver', cap: ['🚗 운전석', '진짜 차처럼 계기판과 내비 지도가 움직여요'] },
   { t: 12, cam: 'driver', bca: true, hour: 14.5, cap: ['🛡️ 후측방 경고', '옆 뒤에 차가 오면 사이드미러에 주황 경고등이 켜져요'] },

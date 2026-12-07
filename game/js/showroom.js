@@ -56,8 +56,8 @@ export class Showroom {
     const signTex = canvasTex(2048, 420, (g, w, h) => {
       g.clearRect(0, 0, w, h);
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '900 150px "Noto Sans KR", sans-serif'; g.fillStyle = 'rgba(255,255,255,.96)'; g.fillText('HANPAN DRIVE', w / 2, h / 2 - 50);
-      g.font = '700 62px "Noto Sans KR", sans-serif'; g.fillStyle = 'rgba(140,220,255,.9)'; g.fillText('한판 드라이브  ·  실제 지도 3D', w / 2, h - 70);
+      g.font = '900 150px "Noto Sans KR", sans-serif'; g.fillStyle = 'rgba(255,255,255,.96)'; g.fillText('BITGOEUL DRIVE', w / 2, h / 2 - 50);
+      g.font = '700 62px "Noto Sans KR", sans-serif'; g.fillStyle = 'rgba(140,220,255,.9)'; g.fillText('빛고을 드라이브  ·  실제 지도 3D', w / 2, h - 70);
     });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(22, 4.5), new THREE.MeshBasicMaterial({ map: signTex, transparent: true, toneMapped: false }));
     sign.position.set(0, 6.2, -27.4); sign.visible = false; s.add(sign); // 이름은 화면 위 가운데 글자로
@@ -87,7 +87,7 @@ export class Showroom {
     const spec = BY_ID[own.id]; if (!spec) return;
     if (this.feat) this.turn.remove(this.feat.group);
     this.feat = buildVehicle(spec, { color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company, route: spec.type === 'bus' ? '금남55' : undefined, dest: '문화전당 ↔ 영산강', routeColor: '#2a63d4' });
-    if (this.feat.setInner) this.feat.setInner('어서 오세요 · 한판 드라이브');
+    if (this.feat.setInner) this.feat.setInner('어서 오세요 · 빛고을 드라이브');
     if (this.feat.setRoute) this.feat.setRoute('01', '광천터미널 ↔ 금남로');
     this.feat.group.position.y = 0.25;
     this.feat.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });

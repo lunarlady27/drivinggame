@@ -359,7 +359,7 @@ function waterAt(x, z) {
   if (!TG.water) return false;
   const i = Math.floor((x - TG.x0) / 8), j = Math.floor((z - TG.z0) / 8);
   if (i < 0 || j < 0 || i >= TG.wnx || j >= TG.wnz) return false;
-  return TG.water[j * TG.wnx + i] === 1;
+  { const k = j * TG.wnx + i; return ((TG.water[k >> 3] >> (k & 7)) & 1) === 1; }
 }
 
 // 위치 정보 (도로 · 주차장 · 휴게시설)
@@ -384,7 +384,7 @@ function inTunnel(x, z) {
   if (!TG.tun) return false;
   const i = Math.floor((x - TG.x0) / 4), j = Math.floor((z - TG.z0) / 4);
   if (i < 0 || j < 0 || i >= TG.tnx || j >= TG.tnz) return false;
-  return TG.tun[j * TG.tnx + i] === 1;
+  { const k = j * TG.tnx + i; return ((TG.tun[k >> 3] >> (k & 7)) & 1) === 1; }
 }
 const inTG = (x, z) => TG.h && x >= TG.x0 && z >= TG.z0 && x < TG.x0 + (TG.nx - 1) * TG.step && z < TG.z0 + (TG.nz - 1) * TG.step;
 export function groundY(x, z) {
@@ -590,7 +590,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a4';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a5';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -691,27 +691,34 @@ function linksFromStops(list0, step = 1, keep = []) {
     C = C.slice(0, 3); if (!C.length) { skip++; continue; }
     const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
     if (!layers.length) { layers.push({ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }); continue; }
-    const P = layers[layers.length - 1];
-    const cost = [], back = [], seg = [];
-    let minLen = Infinity;
-    for (let j = 0; j < C.length; j++) {
-      let bc = Infinity, bi = -1, bs = null;
-      for (let i = 0; i < P.C.length; i++) {
-        if (P.cost[i] === Infinity) continue;
-        const sg = join(P.C[i].L, C[j].L, Math.hypot(x - P.x, z - P.z)); if (!sg || sg.length > 400) continue;
-        const pl = plen(sg); if (pl < minLen) minLen = pl;
-        const v = P.cost[i] + pl + (P.C[i].L === C[j].L ? 0 : C[j].L.len * 0.3) + emit[j];
-        if (v < bc) { bc = v; bi = i; bs = sg; }
+    const step = (P) => {
+      const cost = [], back = [], seg = [];
+      let minLen = Infinity;
+      for (let j = 0; j < C.length; j++) {
+        let bc = Infinity, bi = -1, bs = null;
+        for (let i = 0; i < P.C.length; i++) {
+          if (P.cost[i] === Infinity) continue;
+          const sg = join(P.C[i].L, C[j].L, Math.hypot(x - P.x, z - P.z)); if (!sg || sg.length > 400) continue;
+          const pl = plen(sg); if (pl < minLen) minLen = pl;
+          const v = P.cost[i] + pl + (P.C[i].L === C[j].L ? 0 : C[j].L.len * 0.3) + emit[j];
+          if (v < bc) { bc = v; bi = i; bs = sg; }
+        }
+        cost.push(bc); back.push(bi); seg.push(bs);
       }
-      cost.push(bc); back.push(bi); seg.push(bs);
-    }
+      const bad = cost.every((v) => v === Infinity) || minLen > Math.hypot(x - P.x, z - P.z) * 4 + 2000;
+      return bad ? null : { cost, back, seg };
+    };
+    let r = step(layers[layers.length - 1]);
+    // 연달아 안 이어지면 바로 앞 정류장 차선이 막다른 곳일 수 있어요 → 그 정류장을 빼고 한 칸 앞에서 다시
+    if (!r && consec >= 1 && layers.length > 2) { const popped = layers.pop(); r = step(layers[layers.length - 1]); if (r) skip++; else layers.push(popped); }
     // 앞 정류장에서 너무 멀리 돌아야 닿는 정류장은 건너뜀 (지도 연결이 끊긴 곳)
-    if (cost.every((v) => v === Infinity) || minLen > Math.hypot(x - P.x, z - P.z) * 4 + 2000) {
+    if (!r) {
       skip++;
-      // 연달아 3곳이 안 이어지면 앞쪽이 지도 끝의 끊긴 섬 — 여기서 새로 시작 (더 긴 쪽을 씀)
-      if (++consec >= 3) { chains.push(layers); layers = [{ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }]; consec = 0; }
+      // 처음 몇 곳이 지도 끝의 끊긴 섬이면 여기서 새로 시작 (더 긴 쪽을 씀)
+      if (++consec >= 3 && layers.length <= 4) { chains.push(layers); layers = [{ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }]; consec = 0; }
       continue;
     }
+    const { cost, back, seg } = r;
     consec = 0;
     layers.push({ C, cost, back, seg, x, z });
   }
@@ -737,6 +744,8 @@ function linksFromStops(list0, step = 1, keep = []) {
     let sg = join(cur, first);
     // 끝 → 처음이 안 이어지면 (처음이 일방통행 섬) 앞쪽 몇 칸을 버리고 다시
     for (let cut = 1; !sg && cut < Math.min(40, out.length - 4); cut++) { const sg2 = join(cur, out[cut]); if (sg2) { out.splice(0, cut); sg = sg2; } }
+    // 끝 쪽이 막다른 곳이면 끝을 몇 칸 버리고
+    for (let cut = 1; !sg && cut < Math.min(40, out.length - 4); cut++) { const sg2 = join(out[out.length - 1 - cut], out[0]); if (sg2) { out.length -= cut; sg = sg2; } }
     if (!sg) return null;
     out.push(...sg);
   }
@@ -879,8 +888,8 @@ function makeTextures() {
   }, { repeat: true });
   for (const k of ['office', 'apt', 'shop', 'factory']) { T[k] = win(false, k); T[k + 'N'] = win(true, k); }
   // 1층 가게 줄 (8칸 × 2줄): 위쪽 간판 + 아래 유리 쇼윈도 · 문 (가상의 가게 이름)
-  const STORES = [['행복치킨', '#d62d20', '#fff'], ['빛고을약국', '#0f7a3d', '#fff'], ['무등부동산', '#1d4f91', '#fff'], ['24시 편의점', '#2b9a48', '#fff'], ['엄마손분식', '#f2b705', '#2a1a00'], ['헤어살롱', '#2a2a2a', '#f4d27a'], ['한빛수학학원', '#ffffff', '#1d3f8f'], ['정육식당', '#8e1b1b', '#fff'],
-    ['카페 무등', '#3b2a20', '#f6e7c8'], ['크린세탁', '#3a8fd8', '#fff'], ['밝은안경', '#ffffff', '#c8102e'], ['꽃집', '#f7c6d9', '#7a1f4a'], ['동네빵집', '#f6e2b8', '#7a4a14'], ['코인노래방', '#5b2a86', '#ffe14d'], ['한의원', '#ffffff', '#2f6e3a'], ['반찬가게', '#fff3d6', '#c25b12']];
+  const STORES = [['행복치킨', '#d62d20', '#fff'], ['빛고을약국', '#0f7a3d', '#fff'], ['든든김밥', '#1d4f91', '#fff'], ['24시 편의점', '#2b9a48', '#fff'], ['엄마손분식', '#f2b705', '#2a1a00'], ['헤어살롱', '#2a2a2a', '#f4d27a'], ['한빛수학학원', '#ffffff', '#1d3f8f'], ['정육식당', '#8e1b1b', '#fff'],
+    ['카페 무등', '#3b2a20', '#f6e7c8'], ['크린세탁', '#3a8fd8', '#fff'], ['밝은안경', '#ffffff', '#c8102e'], ['꽃집', '#f7c6d9', '#7a1f4a'], ['동네빵집', '#f6e2b8', '#7a4a14'], ['코인노래방', '#5b2a86', '#ffe14d'], ['김밥이랑', '#ffffff', '#2f6e3a'], ['반찬가게', '#fff3d6', '#c25b12']];
   const store = (night) => canvasTex(2048, 512, (g, w, h) => {
     const cw = w / 8, ch = h / 2;
     for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) {
@@ -1174,6 +1183,8 @@ function hull(pts) {
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
+// GPU에 올린 뒤 CPU 쪽 배열 버리기 (다시 안 고치는 고정 모양만)
+function freeOnUpload(g) { const free = function () { this.array = new this.array.constructor(0); }; for (const a of Object.values(g.attributes)) a.onUpload(free); if (g.index) g.index.onUpload(free); }
 // ===================== 점유 격자 (건물 겹침 방지) =====================
 const OG = { cell: 4, x0: 0, z0: 0, nx: 0, nz: 0, a: null };
 function ogInit(b) { OG.x0 = b.x0; OG.z0 = b.z0; OG.nx = Math.ceil((b.x1 - b.x0) / OG.cell); OG.nz = Math.ceil((b.z1 - b.z0) / OG.cell); OG.a = new Uint8Array(OG.nx * OG.nz); }
@@ -1353,7 +1364,7 @@ function boxOnRoad(cx, cz, hx, hz, ang) {
   return false;
 }
 let APT_OK = null;
-const REAL_ONLY = true; // 광주: 실제 건물만
+const REAL_ONLY = false; // 광주: 실제 건물 + 지도에 건물이 빠진 골목 동네만 집으로 채움 (실제 건물 있는 곳은 그대로)
 let ROAD_THRU = false; // 마지막 검사에서 도로 중심선이 건물을 지나갔는지
 let LITE_W = false; // 태블릿 가벼운 모드: 작은 집 일부 생략
 const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xbfc3c4, 0x9e7d68, 0xe9e4da];
@@ -1464,7 +1475,11 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   W.fillGaps = () => { // 노선 · 정류장을 만든 다음에 불러요 (정류장 자리에 건물이 서지 않게)
   const tf0 = performance.now();
   // 광주는 실제 건물(지도 데이터)만: 빈 곳을 채우는 가짜 건물은 세우지 않음
-  const n0 = blds.length, MAXF = REAL_ONLY ? 0 : LITE_W ? 12000 : 70000;
+  const n0 = blds.length, MAXF = REAL_ONLY ? 0 : LITE_W ? 6000 : 40000;
+  // 실제 건물 지도(OSM)가 잘 그려진 곳은 안 채워요: 100m 칸마다 실제 건물 수
+  const OB = new Map(), obk = (x, z) => Math.floor(x / 100) * 100003 + Math.floor(z / 100);
+  for (let i = 0; i < (GJ.nOsm || n0); i++) { const b = blds[i]; if (b) { const k = obk(b[1], b[2]); OB.set(k, (OB.get(k) || 0) + 1); } }
+  const mapped = (x, z) => { let t = 0; const i0 = Math.floor(x / 100), j0 = Math.floor(z / 100); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) t += OB.get((i0 + i) * 100003 + j0 + j) || 0; return t; };
   let fill = 0;
   // 길 밀도(100m 칸): 골목이 촘촘하면 시내로 봐요 (구역 원이 거칠어서 시내 한가운데가 '시골'로 잡히는 걸 막음)
   const DG = new Map(), DC = 100, dk = (x, z) => Math.floor(x / DC) * 100003 + Math.floor(z / DC);
@@ -1476,6 +1491,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     if (e.reg !== 'gwangju' || e.corr || e.elevated || e.ramp || e.bridge || e.tunnel || e.len < 16) continue;
     if (e.kind !== 'city' && e.kind !== 'alley') continue;
     const mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2, dn = dense(mx, mz);
+    if (e.osm <= 3 || mapped(mx, mz) > 25 || dn < 900) continue; // 큰길 · 실제 건물이 그려진 동네 · 길이 드문 곳은 그대로
     let zk = zoneOf(mx, mz);
     if ((zk === 'rural' || zk === 'mixed') && dn > 1400) zk = 'mixed'; else if (zk === 'rural' && dn > 700) zk = 'town';
     if (zk === 'park' || zk === 'campus') continue;
@@ -1506,7 +1522,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
           if (zk === 'cbd') h = big ? 24 + R3 * 50 : 12 + R3 * 22;
           else if (zk === 'ind') h = 9 + R3 * 4;
           else if (big) h = 15 + R3 * 30; // 큰길가: 상가 · 오피스 (5~15층)
-          else if (small) h = 9 + R3 * 6; // 골목: 다세대 · 빌라 (3~5층)
+          else if (small) h = 6.5 + R3 * 6; // 골목: 단독 · 다가구 · 빌라 (2~4층)
           else h = 10 + R3 * 12; // 이면도로: 근린 상가 (3~7층)
           const P = (a, l) => [Math.round((cx + dx * a + dz * l) * 10) / 10, Math.round((cz + dz * a - dx * l) * 10) / 10];
           const c4 = [P(-w / 2, -d / 2), P(w / 2, -d / 2), P(w / 2, d / 2), P(-w / 2, d / 2)];
@@ -1575,6 +1591,17 @@ function aptCrown(acc, b, n, h) {
   }
 }
 // 한 건물의 벽·지붕을 묶음 배열에 추가
+const SHOPS = new Map(); W._shops = SHOPS;
+// 가까운 가게 문 (걸어서 E로 들어가기)
+W.shopNear = (x, z, R = 2.6) => {
+  let best = null, bd = R;
+  const gx = Math.floor(x / 50), gz = Math.floor(z / 50);
+  for (let a = gx - 1; a <= gx + 1; a++) for (let b = gz - 1; b <= gz + 1; b++) for (const q of SHOPS.get(a * 100000 + b) || []) {
+    const dx = x - q.x, dz = z - q.z, front = dx * q.nx + dz * q.nz; if (front < -0.5) continue; // 가게 앞(길 쪽)에 서 있어야
+    const d = Math.hypot(dx, dz); if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+};
 function addBuildingGeo(acc, i, h, mi, colHex) {
   const b = GJ.blds[i], n = (b.length - 1) >> 1;
   const store = mi >= 10; if (store) mi -= 10;
@@ -1615,6 +1642,8 @@ function addBuildingGeo(acc, i, h, mi, colHex) {
         const r = hrand(i * 31 + k * 7 + j, 11), col = Math.floor(r * 8), row = hrand(i * 17 + k * 3 + j, 12) < 0.5 ? 0 : 1;
         const u0 = col / 8 + 0.002, u1 = (col + 1) / 8 - 0.002, v0 = row ? 0.5 : 0, v1 = row ? 1 : 0.5;
         const ax = px + dxs * j + nx * o, az = pz + dzs * j + nz * o, bx = ax + dxs, bz = az + dzs;
+        // 걸어서 들어갈 수 있게 가게 자리 기억 (50m 칸별)
+        { const sx = (ax + bx) / 2, sz = (az + bz) / 2, gk = Math.floor(sx / 50) * 100000 + Math.floor(sz / 50); let L = SHOPS.get(gk); if (!L) SHOPS.set(gk, L = []); const id = i * 1000 + k * 37 + j; if (!L.some((q) => q.id === id)) L.push({ id, x: sx, z: sz, nx, nz, w: Math.hypot(dxs, dzs), kind: row * 8 + col, bi: i }); }
         const w = (x, y, z, uu, vv) => { SF.pos.push(x, y, z); SF.nrm.push(nx, 0, nz); SF.uv.push(uu, vv); SF.col.push(1, 1, 1); };
         if (ccw) { w(ax, 0, az, u0, v0); w(bx, 0, bz, u1, v0); w(bx, H, bz, u1, v1); w(ax, 0, az, u0, v0); w(bx, H, bz, u1, v1); w(ax, H, az, u0, v1); }
         else { w(ax, 0, az, u0, v0); w(bx, H, bz, u1, v1); w(bx, 0, bz, u1, v0); w(ax, 0, az, u0, v0); w(ax, H, az, u0, v1); w(bx, H, bz, u1, v1); }
@@ -1765,6 +1794,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   if (GJ && GJ.nodes) { buildNetworkOSM(GJ); OG.cell = 5; } else buildNetwork(opts.extraRoads || []);
   // 지도 범위
   if (W.osm) { const b = GJ.bounds; W.bounds = { x0: b[0] - 300, x1: b[1] + 300, z0: b[2] - 300, z1: b[3] + 300 }; }
+  // 태블릿 가벼운 모드: 지도 범위도 내 동네(큰길 6km)만 — 땅 · 산 · 물 · 건물 격자가 1/4로 줄어 메모리가 훨씬 적어요
+  if (W.osm && opts.lite && W.liteC) { const b = W.bounds, C = W.liteC, R = 6400; W.bounds = { x0: Math.max(b.x0, C.x - R), x1: Math.min(b.x1, C.x + R), z0: Math.max(b.z0, C.z - R), z1: Math.min(b.z1, C.z + R) }; }
   else { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
@@ -1814,7 +1845,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     // 산 터널 위에는 능선을 덮음 (실제 산 높이 자료가 없어서 터널 길이에 맞춰 만듦)
     if (W.mtnTunnels && W.mtnTunnels.length) {
-      TG.tnx = Math.ceil((B.x1 - B.x0) / 4); TG.tnz = Math.ceil((B.z1 - B.z0) / 4); TG.tun = new Uint8Array(TG.tnx * TG.tnz);
+      TG.tnx = Math.ceil((B.x1 - B.x0) / 4); TG.tnz = Math.ceil((B.z1 - B.z0) / 4); TG.tun = new Uint8Array((TG.tnx * TG.tnz >> 3) + 1); // 1칸 1비트
       for (const ch of W.mtnTunnels) {
         const len = ch.reduce((a, e) => a + e.len, 0), H = clamp(len * 0.07, 22, 70), RW = 60 + H;
         for (const e of ch) {
@@ -1831,7 +1862,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
           for (let q = 0; q <= steps; q++) for (let l = -half; l <= half; l += 2) {
             const x = e.a.x + e.dir.x * (e.len * q / steps) - e.dir.z * l, z = e.a.z + e.dir.z * (e.len * q / steps) + e.dir.x * l;
             const ti = Math.floor((x - TG.x0) / 4), tj = Math.floor((z - TG.z0) / 4);
-            if (ti >= 0 && tj >= 0 && ti < TG.tnx && tj < TG.tnz) TG.tun[tj * TG.tnx + ti] = 1;
+            if (ti >= 0 && tj >= 0 && ti < TG.tnx && tj < TG.tnz) { const k = tj * TG.tnx + ti; TG.tun[k >> 3] |= 1 << (k & 7); }
           }
         }
       }
@@ -1853,8 +1884,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   W.rivers = riversW; W.lakes = lakesW;
   {
     TG.wnx = Math.ceil((B.x1 - B.x0) / 8); TG.wnz = Math.ceil((B.z1 - B.z0) / 8);
-    TG.water = new Uint8Array(TG.wnx * TG.wnz);
-    const markW = (x, z) => { const i = Math.floor((x - TG.x0) / 8), j = Math.floor((z - TG.z0) / 8); if (i >= 0 && j >= 0 && i < TG.wnx && j < TG.wnz) TG.water[j * TG.wnx + i] = 1; };
+    TG.water = new Uint8Array((TG.wnx * TG.wnz >> 3) + 1); // 1칸 1비트
+    const markW = (x, z) => { const i = Math.floor((x - TG.x0) / 8), j = Math.floor((z - TG.z0) / 8); if (i >= 0 && j >= 0 && i < TG.wnx && j < TG.wnz) { const k = j * TG.wnx + i; TG.water[k >> 3] |= 1 << (k & 7); } };
     for (const r of riversW) for (let k = 0; k < r.pts.length - 1; k++) {
       const a = r.pts[k], b = r.pts[k + 1], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
       const ww = r.hw * 0.62;
@@ -2027,6 +2058,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.computeVertexNormals();
+      g.computeBoundingSphere(); g.computeBoundingBox(); freeOnUpload(g);
       const m = new THREE.Mesh(g, mats.mountain); m.receiveShadow = true; scene.add(m);
     }
     for (let k = 0; k < 9000; k++) {

@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
 import { Multiplayer } from './mp.js';
 import { Race } from './race.js';
-import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied } from './firebase.js';
+import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied, isAdmin } from './firebase.js';
 import { ensureQuests, questAdd } from './quests.js';
 import { VehicleSim } from './physics.js';
 import { Traffic } from './traffic.js';
@@ -17,7 +17,8 @@ import { Env } from './env.js';
 import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
 import { S, load, save, ownedBy, hasOpt, initCloud, flushCloud } from './state.js';
-import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind } from './data.js';
+import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt } from './data.js';
+import { shopInfo, buildShopRoom, roomMove, KIMBAP } from './shopint.js';
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
 import { Broadcast } from './broadcast.js';
@@ -375,7 +376,7 @@ async function boot() {
     traffic = new Traffic(scene);
     traffic.weightFn = routeWeightOf; traffic.companyFn = companyNameOf; traffic.modelFn = routeModelOf; traffic.liveryFn = routeLiveryOf;
     app.traffic = traffic;
-    traffic.init(Q === 'low' ? 90 : 170, Q === 'low' ? 24 : 46);
+    traffic.init(ULTRA ? 48 : LITE ? 70 : Q === 'low' ? 90 : 170, ULTRA ? 12 : LITE ? 18 : Q === 'low' ? 24 : 46); // 태블릿: 차 · 사람 미리 만들어 두는 수를 줄여 메모리 아끼기
     train = new Train(scene, audio);
     transit = new Transit({
       scene, camera, audio, toast, traffic, G, quest: (id, n) => quest(id, n),
@@ -966,10 +967,12 @@ addEventListener('resize', fitHud); fitHud();
 function interact() {
   const P = G.P;
   if (P.onFoot) {
+    if (G.shop) return shopInteract();
     if (transit && transit.interact(P.px, P.pz)) return;
     const hub = hubNear(P.px, P.pz);
     if (hub) return openTickets(hub);
     const d = Math.hypot(P.px - P.sim.x, P.pz - P.sim.z);
+    { const sh = W.shopNear && W.shopNear(P.px, P.pz); if (sh && (d > P.len / 2 + 3 || Math.hypot(P.px - sh.x, P.pz - sh.z) < 1.6)) return enterShop(sh); }
     if (d < P.len / 2 + 3) exitFoot(false);
     else if (d > 60) callCar();
     else toast('차 가까이 가서 E를 누르면 탈 수 있어요', 'info');
@@ -1144,9 +1147,10 @@ function toast(msg, kind = 'info', ms = 3200) {
 function hint(t) { const h = $('#hint'); if (h.textContent !== t) h.textContent = t; h.classList.remove('hidden'); G.hintT = 0.4; }
 // 돈 쉽게 벌기: 모든 보상 3배
 const EARN_MULT = 3;
-function addMoney(n, reason) { n = Math.round(n * EARN_MULT * (n > 0 ? (evOn('double') ? 2 : 1) * ((evOn('rain') || evOn('snow')) && G.mission && G.mission.route ? 1.5 : 1) * (evOn('night') && G.mission && G.mission.route ? 1.3 : 1) : 1)); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
+function addMoney(n, reason) { n = Math.round(n * EARN_MULT * (n > 0 ? (evOn('double') ? 2 : 1) * (S.gm && S.gm.tip && isAdmin() ? 2 : 1) * ((evOn('rain') || evOn('snow')) && G.mission && G.mission.route ? 1.5 : 1) * (evOn('night') && G.mission && G.mission.route ? 1.3 : 1) : 1)); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
 function fine(n, reason) {
   if (G.demo) return;
+  if (S.gm && S.gm.nofine && isAdmin()) { toast(`👑 ${reason.replace(/^[^가-힣A-Za-z]*/, '')} — 마스터 모드라 벌금 없음`, 'info', 1800); return; }
   if (ctx.sirenOn && !/충돌|사고/.test(reason)) return; // 긴급 출동 중 (사이렌): 신호 · 속도 위반 면제
   if (S.settings.easy) { toast(`🙂 괜찮아요! ${reason.replace(/^[^가-힣A-Za-z]*/, '')} — 쉬운 운전 모드라 벌금은 없어요`, 'warn', 2600); return; }
   n = Math.round(n * 0.5); S.money = Math.max(0, S.money - n); toast(`<b>-${won(n)}</b> ${reason}`, 'bad'); saveSoon(); }
@@ -1309,7 +1313,7 @@ function resume() {
   $('#hud').classList.remove('hidden');
 }
 function toMenu() {
-  endMission(); G.shiftHour = null;
+  if (G.shop) exitShop(); endMission(); G.shiftHour = null;
   G.state = 'menu'; document.body.dataset.state = 'menu';
   $('#hud').classList.add('hidden');
   toggleBigMap(false);
@@ -1434,6 +1438,7 @@ const app = {
   toHub(id) { const h = HUBS.find((x) => x.id === id); if (!h) return; const q = hubCurb(h) || { x: h.x, z: h.z, heading: 0 }; placePlayer(q.x, q.z, q.heading); },
   teleport(k) {
     const sp = W.spawns[k]; if (!sp) return;
+    if (G.shop) exitShop();
     if (sp.lazy) { loadRegionThen(sp.lazy, () => app.teleport(k)); return; }
     if (G.mission && !(G.mission instanceof FreeMission)) { endMission(); G.mission = new FreeMission(); G.mission.start(ctx); }
     placeAt(sp);
@@ -1757,7 +1762,7 @@ function updatePlay(dt) {
   if (!P.onFoot) {
     const eco = { hev: 0.55, phev: 0.4, diesel: 0.8 }[trimKind(P.spec, P.own.trim)] || 1; // 하이브리드·디젤은 연비가 좋아요
     const used = Math.abs(sim.vl) * dt * (0.25 + 0.75 * G.thrIn) * (100 / (P.spec.type === 'bus' ? 45000 : 60000)) * eco;
-    P.own.fuel = Math.max(0, P.own.fuel - used);
+    if (!(S.gm && S.gm.fuel && isAdmin())) P.own.fuel = Math.max(0, P.own.fuel - used);
     addDirt(P, Math.abs(sim.vl) * dt, (env.w.rain || 0) + (env.weather === 'snow' ? 1 : 0));
     if (G.refuel) { G.refuel.t += dt; P.own.fuel = Math.min(100, P.own.fuel + dt * 35); if (P.own.fuel >= 100 || sim.kmh > 3) { G.refuel = null; toast('가득 찼어요! 👍', 'good', 1500); } }
   }
@@ -1940,10 +1945,85 @@ function checkViolations(prev, cur) {
   if (G.cbusT > 3) { G.mission?.onEvent?.('buslane'); G.cbusT = -25; if (strict) fine(50000, '📸 중앙버스전용차로 위반 (단속 카메라)'); else toast('📸 중앙버스전용차로예요! 빨간 차로는 버스만 다녀요', 'warn'); }
 }
 
+// ---- 🏪 가게 안 ----
+const SHOP_Y = -60; // 땅 밑에 방을 만들어요 (밖의 건물 · 길은 그대로)
+function enterShop(slot) {
+  const P = G.P;
+  const info = shopInfo(slot, dongAt(slot.x, slot.z));
+  const room = buildShopRoom(info);
+  room.group.position.set(slot.x, SHOP_Y, slot.z); scene.add(room.group);
+  G.shop = { slot, info, room, out: { x: P.px, z: P.pz } };
+  P.px = slot.x + room.door.x; P.pz = slot.z + room.door.z + 0.5; P.ph = 0; G.camHeading = 0; G.lookYaw = 0; G.lookPitch = 0;
+  S.visits = S.visits || {}; S.visits[info.name] = (S.visits[info.name] || 0) + 1;
+  toast(`🏪 <b>${info.name}</b>에 들어왔어요! 계산대 앞에서 <b>E</b>를 누르면 주문해요${info.special ? ` · ⭐ 대표 메뉴: <b>${info.special}</b>` : ''}`, 'info', 4500);
+  audio.tone && audio.tone(880, 0.08, 'sine', 0.04, 0);
+  snapCamera();
+}
+function exitShop() {
+  const P = G.P, sh = G.shop; if (!sh) return;
+  scene.remove(sh.room.group); sh.room.dispose();
+  P.px = sh.slot.x + sh.slot.nx * 1.4; P.pz = sh.slot.z + sh.slot.nz * 1.4; P.ph = Math.atan2(sh.slot.nx, sh.slot.nz); G.camHeading = P.ph;
+  G.shop = null; snapCamera();
+  toast('🚶 가게에서 나왔어요', 'info', 1500);
+}
+function shopLocal() { const sh = G.shop; return { x: G.P.px - sh.slot.x, z: G.P.pz - sh.slot.z }; }
+function shopInteract() {
+  const sh = G.shop, L = shopLocal(), R = sh.room;
+  if (Math.hypot(L.x - R.door.x, L.z - R.door.z) < 1.8) return exitShop();
+  if (Math.hypot(L.x - R.counter.x, L.z - R.counter.z) < 2.4) return shopOrder();
+  toast('계산대 앞에서 E: 주문 · 문 앞에서 E: 나가기', 'info', 1800);
+}
+function shopOrder() {
+  const sh = G.shop, info = sh.info, m = $('#modal');
+  const kimbapShop = info.kind === 'kimbap';
+  G.state = 'pause';
+  const draw = () => {
+    const got = S.foods || {}, kn = KIMBAP.filter((k) => got[k[0]]).length;
+    m.innerHTML = `<div class="modal-card shop-card"><h3>🏪 ${info.name}</h3><p class="muted">${info.owner}: "어서 오세요! ${info.special ? `오늘은 <b>${info.special}</b> 추천해요 😊` : '천천히 골라 보세요'}" · 영업 ${info.hours}</p>
+      <div class="shop-menu">${info.menu.map((it, i) => `<button data-o="${i}" class="${it.n === info.special ? 'sp' : ''}"><span>${it.e}</span><b>${it.n}</b><small>${it.p ? it.p.toLocaleString() + '원' : '무료'}</small>${got[it.n] ? `<em>×${got[it.n]}</em>` : ''}</button>`).join('')}</div>
+      ${kimbapShop ? `<p class="muted">🍙 김밥 도감 <b>${kn} / ${KIMBAP.length}</b> — 김밥집마다 파는 김밥이 달라요. 다른 동네 김밥집도 가 보세요!</p>` : ''}
+      <p class="muted">내 돈: <b>${S.money.toLocaleString()}원</b></p>
+      <div class="modal-btns"><button data-x="1" class="primary">다 골랐어요</button></div></div>`;
+    m.classList.remove('hidden');
+    m.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => {
+      const it = info.menu[+b.dataset.o];
+      if (S.money < it.p) { toast('돈이 모자라요 💸', 'warn', 1500); return; }
+      S.money -= it.p; S.foods = S.foods || {}; const first = !S.foods[it.n]; S.foods[it.n] = (S.foods[it.n] || 0) + 1;
+      const eat = /김밥|라면|떡볶이|순대|어묵|쫄면|찌개|돈까스|오므라이스|우동|라볶이|치킨|빵|케이크|크로플|삼겹살|목살|갈비|냉면|밥|핫바|도시락|과자|아이스크림|우유|아메리카노|라떼|스무디|아이스티|콜라|생수|음료/.test(it.n);
+      toast(`${it.e} <b>${it.n}</b> ${eat ? '냠냠! 맛있어요 😋' : '샀어요!'}${it.p ? ` (-${it.p.toLocaleString()}원)` : ''}${first && KIMBAP.some((k) => k[0] === it.n) ? ' · 🍙 김밥 도감에 새로 등록!' : ''}`, 'money', 2600);
+      audio.tone && audio.tone(660, 0.06, 'sine', 0.04, 0); saveSoon(); draw();
+    });
+    m.querySelector('[data-x]').onclick = () => { m.classList.add('hidden'); G.state = 'play'; };
+  };
+  draw();
+}
+function shopFoot(dt) {
+  const P = G.P, sh = G.shop, R = sh.room;
+  const run = key('ShiftLeft', 'ShiftRight') ? 3.2 : 1.6;
+  let mx = 0, mz = 0;
+  if (key('KeyW', 'ArrowUp')) mz += 1; if (key('KeyS', 'ArrowDown')) mz -= 1;
+  if (key('KeyA', 'ArrowLeft')) mx += 1; if (key('KeyD', 'ArrowRight')) mx -= 1;
+  const yaw = G.camHeading + G.lookYaw, moving = mx || mz;
+  if (moving) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let dx = fx * mz + rx * mx, dz = fz * mz + rz * mx; const l = Math.hypot(dx, dz); dx /= l; dz /= l;
+    const L = shopLocal();
+    const [nx, nz] = roomMove(R, L.x, L.z, L.x + dx * run * dt, L.z + dz * run * dt);
+    P.px = sh.slot.x + nx; P.pz = sh.slot.z + nz; P.ph = Math.atan2(dx, dz); P.pphase += dt * 7;
+  }
+  const L = shopLocal();
+  if (Math.hypot(L.x - R.counter.x, L.z - R.counter.z) < 2.4) hint('E: 🧾 주문하기');
+  else if (Math.hypot(L.x - R.door.x, L.z - R.door.z) < 1.8) hint('E: 🚪 밖으로 나가기');
+  P.person.position.set(P.px, SHOP_Y, P.pz); P.person.rotation.y = P.ph;
+  animPed(P.person, P.pphase, !!moving);
+  for (const q of R.people) if (q.userData && q.userData.idle !== undefined) animPed(q, (q.userData.idle += dt), false);
+}
+
 // ---- 걷기 ----
 const _cands = [];
 function updateFoot(dt) {
   const P = G.P;
+  if (G.shop) return shopFoot(dt);
   const run = key('ShiftLeft', 'ShiftRight') ? 4.5 : 1.7;
   let mx = 0, mz = 0;
   if (key('KeyW', 'ArrowUp')) mz += 1; if (key('KeyS', 'ArrowDown')) mz -= 1;
@@ -1969,6 +2049,8 @@ function updateFoot(dt) {
   P.person.position.set(P.px, pl.y, P.pz);
   P.person.rotation.y = P.ph;
   animPed(P.person, P.pphase, !!moving);
+  if (W.shopNear && (G.frame & 7) === 0) { const sh = W.shopNear(P.px, P.pz); G.shopHint = sh ? sh.kind : -1; }
+  if (G.shopHint >= 0) hint('E: 🏪 가게 들어가기');
 }
 
 // ---- 플레이어 모델 반영 ----
@@ -2099,12 +2181,12 @@ function updateCamera(dt) {
   if (document.body.dataset.cam !== name) document.body.dataset.cam = name;
   const isBus = P.spec.type === 'bus';
   if (o.frontMesh && name !== 'driver' && name !== 'interior') o.frontMesh.visible = true;
-  let hd = sim.heading;
-  if (sim.vl < -1 && name === 'chase') hd = sim.heading; // 후진 시에도 뒤에서
+  let hd = G.shop ? G.camHeading : sim.heading; // 가게 안: 내가 돌린 방향 그대로
+  if (sim.vl < -1 && name === 'chase' && !G.shop) hd = sim.heading; // 후진 시에도 뒤에서
   let d = hd - G.camHeading; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
   G.camHeading += d * Math.min(1, dt * (isBus ? 2.5 : 3.5));
   if (G.snap) { G.camHeading = hd; }
-  if (performance.now() - G.lastLook > 1800 && (name === 'chase')) { G.lookYaw *= 1 - Math.min(1, dt * 2); G.lookPitch *= 1 - Math.min(1, dt * 2); }
+  if (performance.now() - G.lastLook > 1800 && (name === 'chase') && !G.shop) { G.lookYaw *= 1 - Math.min(1, dt * 2); G.lookPitch *= 1 - Math.min(1, dt * 2); }
   camera.near = 0.1; camera.fov = 62;
   if (P.onFoot && transit && transit.camera(camera, dt)) {
     // 버스 승객 시점
@@ -2114,7 +2196,8 @@ function updateCamera(dt) {
     const dist = 4.5 * G.zoom;
     const py = P.person.position.y;
     _v.set(P.px - Math.sin(yaw) * dist, py + 2.0 + G.lookPitch * -3, P.pz - Math.cos(yaw) * dist);
-    if (P.plevel === 'ug') _v.y = Math.min(_v.y, -0.9);
+    if (P.plevel === 'ug' && !G.shop) _v.y = Math.min(_v.y, -0.9);
+    if (G.shop) { const sh = G.shop, R = sh.room; _v.x = clamp(_v.x, sh.slot.x - R.W / 2 + 0.25, sh.slot.x + R.W / 2 - 0.25); _v.z = clamp(_v.z, sh.slot.z - R.D / 2 + 0.25, sh.slot.z + R.D / 2 - 0.25); _v.y = clamp(_v.y, SHOP_Y + 1.2, SHOP_Y + R.H - 0.25); }
     camera.position.lerp(_v, G.snap ? 1 : Math.min(1, dt * 8));
     camera.lookAt(P.px, py + 1.4, P.pz);
   } else if (name === 'chase' || name === 'orbit') {

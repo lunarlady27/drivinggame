@@ -88,6 +88,15 @@ export function mx(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, 
   return new THREE.Matrix4().compose(_p, _q, _s);
 }
 
+const GEO_SHARE = new Map();
+function geoKey(g, mat) {
+  let h = 2166136261 >>> 0, n = 0;
+  for (const name of ['position', 'color', 'uv']) {
+    const a = g.attributes[name]; if (!a) continue; const arr = a.array; n += arr.length;
+    for (let i = 0; i < arr.length; i += 3) { h ^= Math.round(arr[i] * 1000) | 0; h = Math.imul(h, 16777619) >>> 0; }
+  }
+  return mat.uuid + ':' + n + ':' + h;
+}
 // Merges many small static parts into one mesh per material (fewer draw calls)
 export class Merger {
   constructor(opts = {}) { this.groups = new Map(); this.tile = opts.tile || 0; this.planar = opts.planar || null; this.deform = opts.deform || null; }
@@ -131,9 +140,11 @@ export class Merger {
     const meshes = [];
     for (const { mat, list, ox = 0, oz = 0 } of this.groups.values()) {
       if (!list.length) continue;
-      const merged = mergeGeometries(list, false);
+      let merged = mergeGeometries(list, false);
       list.forEach((x) => x.dispose());
       if (!merged) continue;
+      // 똑같은 모양(같은 차종 · 같은 색 차, 사람)은 하나만 메모리에 두고 같이 써요
+      if (!this.tile && opts.share !== false) { const k = geoKey(merged, mat); const old = GEO_SHARE.get(k); if (old) { merged.dispose(); merged = old; } else GEO_SHARE.set(k, merged); }
       const pl = opts.planar ?? this.planar;
       if (pl && mat.userData.planar !== false) {
         const pos = merged.attributes.position, uv = merged.attributes.uv;
