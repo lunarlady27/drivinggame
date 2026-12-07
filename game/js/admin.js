@@ -78,7 +78,7 @@ export function syncAdminWithWorld() {
   const A = ensureAdmin();
   // 광주는 실제 노선만: 예전 가상 노선 설정 · 차량은 정리 (내가 만든 노선은 그대로)
   if (W.routes.some((r) => r.real)) {
-    const known = new Set([...W.routes.map((r) => r.id), ...(W.pendingRoutes || []).map((r) => r.id), ...(A.custom || []).map((r) => r.id)]);
+    const known = new Set([...W.routes.map((r) => r.id), ...(W.gjPending || []).map((r) => r.id), ...(W.pendingRoutes || []).map((r) => r.id), ...(A.custom || []).map((r) => r.id)]);
     for (const id in A.routes) if (!known.has(id)) { delete A.routes[id]; A.fleet = A.fleet.filter((v) => v.route !== id); }
   }
   for (const R of W.routes) {
@@ -302,7 +302,7 @@ function rollDay() {
   if (Math.random() < 0.55) {
     const E = EVENTS[Math.floor(Math.random() * EVENTS.length)];
     const R0 = W.routes[Math.floor(Math.random() * W.routes.length)];
-    const ev = { id: E.id, k: E.k, until: A.day + 1 + E.days, msg: E.msg.replace('{r}', R0 ? R0.id : '').replace('{s}', (R0 && R0.stops[0] && R0.stops[0].name) || '시내'), route: E.route ? R0 && R0.id : null };
+    const ev = { id: E.id, k: E.k, until: A.day + 1 + E.days, msg: E.msg.replace('{r}', R0 ? R0.id : '').replace('{s}', (R0 && R0.stops && R0.stops[0] && R0.stops[0].name) || '시내'), route: E.route ? R0 && R0.id : null };
     A.events.push(ev); log(`📰 ${ev.msg}`, E.id === 'fuel' || E.id === 'jam' ? 'warn' : 'good');
   }
   driverDay();

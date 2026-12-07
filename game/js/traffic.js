@@ -46,7 +46,7 @@ export class Traffic {
   }
   init(maxCars, maxPeds) {
     for (let i = 0; i < maxCars; i++) {
-      const isBus = i % 7 === 3;
+      const isBus = i % 7 === 3 && W.routes.length > 0;
       let spec, opts = {}, R = null;
       if (isBus) {
         R = this.pickRoute(W.routes);

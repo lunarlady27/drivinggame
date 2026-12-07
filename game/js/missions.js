@@ -153,6 +153,8 @@ export class BusRouteMission {
     if (list) { for (const p of list) this.ctx.scene.remove(p.mesh); this.waitPeds.delete(st.id); }
   }
   update(dt, ctx) {
+    if (ctx.road && ctx.road.link && this.stop && ctx.road.link === this.stop.link) this.sawLink = this.idx;
+    if (this.skipT > 0) { this.skipT -= dt; if (this.skipT <= 0 && this.skipQuiet) { ctx.toast(`↪️ 노선을 벗어났다가 돌아와서 정류장 ${this.skipQuiet}곳을 건너뛰었어요 (벌금 없음)`, 'info', 3000); this.skipQuiet = 0; } }
     if (this.done) return;
     this.t += dt;
     const P = ctx.P, sim = P.sim, obj = P.obj;
@@ -235,7 +237,15 @@ export class BusRouteMission {
         }
       }
       // 통과 판정: 정류장 길을 같은 방향으로 실제로 지나쳤을 때만 (옆길 · 맞은편 · 교차로에서 스치는 건 통과 아님)
-      if ((along > 14 && Math.abs(lat) < 12 && this.passedStop(ctx, st, sim)) || this.farPast(ctx, st)) {
+      const drovePast = along > 14 && Math.abs(lat) < 12 && this.passedStop(ctx, st, sim);
+      if (!drovePast && this.farPast(ctx, st)) {
+        // 길을 돌아서 노선에 다시 들어왔을 때: 그 사이 정류장은 벌금 없이 조용히 건너뜀 (알림은 한 번만)
+        this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1;
+        this.skipQuiet = (this.skipQuiet || 0) + 1; this.skipT = 1.2;
+        this.next();
+        return;
+      }
+      if (drovePast) {
         const waiting = st.waiting;
         if (waiting > 0 || alighting > 0) { ctx.fine(200000, `무정차 통과! ${st.name}에 승객이 있었어요`); this.stats.fines += 200000; this.stats.skipped++; this.stats.sat -= 10; this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1; }
         else ctx.toast(`${st.name} — 타고 내릴 승객이 없어 통과`, 'info');
@@ -510,7 +520,8 @@ export class BusRouteMission {
     if (hd < 0.3) return false; // 반대 방향 · 옆으로 가로지르는 중
     const info = ctx.road, R = this.route;
     if (!info || !info.link) return false;
-    if (info.link === L) return true;
+    if (info.link === L) { this.sawLink = this.idx; return true; }
+    if (this.sawLink !== this.idx) return false; // 정류장 길을 실제로 달린 적이 없으면 (옆길로 돌아 들어옴) 통과 아님
     // 노선 순서상 정류장 길 바로 다음 몇 개 길에 있을 때만
     const sk = R.links.indexOf(L), k = R.links.indexOf(info.link);
     if (sk < 0 || k < 0) return false;

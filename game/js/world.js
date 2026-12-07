@@ -592,7 +592,8 @@ export function routeDir(R, dir) {
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
 const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a4';
 let rtCache = null, rtDirty = false;
-const rtSig = () => W.links.length + ':' + W.edges.length;
+// 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
+const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
 function rtLoad() {
   if (rtCache && rtCache.sig === rtSig()) return rtCache;
   try { rtCache = JSON.parse(localStorage.getItem(RT_KEY) || 'null'); } catch (e) { rtCache = null; }
@@ -681,7 +682,8 @@ function linksFromStops(list0, step = 1, keep = []) {
     return p ? p.slice(0, -1) : null;
   };
   // 정류장마다 후보 차선(양방향) 중, 앞뒤 정류장과 가장 자연스럽게 이어지는 조합 (비터비)
-  const layers = [];
+  let layers = [], consec = 0;
+  const chains = [];
   let skip = 0;
   for (const [, x, z] of list) {
     // 막다른 골목에서 나오는 차선(유턴해야만 탈 수 있음)은 다른 후보가 있으면 빼요
@@ -704,10 +706,18 @@ function linksFromStops(list0, step = 1, keep = []) {
       cost.push(bc); back.push(bi); seg.push(bs);
     }
     // 앞 정류장에서 너무 멀리 돌아야 닿는 정류장은 건너뜀 (지도 연결이 끊긴 곳)
-    if (cost.every((v) => v === Infinity) || minLen > Math.hypot(x - P.x, z - P.z) * 4 + 2000) { skip++; continue; }
+    if (cost.every((v) => v === Infinity) || minLen > Math.hypot(x - P.x, z - P.z) * 4 + 2000) {
+      skip++;
+      // 연달아 3곳이 안 이어지면 앞쪽이 지도 끝의 끊긴 섬 — 여기서 새로 시작 (더 긴 쪽을 씀)
+      if (++consec >= 3) { chains.push(layers); layers = [{ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }]; consec = 0; }
+      continue;
+    }
+    consec = 0;
     layers.push({ C, cost, back, seg, x, z });
   }
-  if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip });
+  for (const ch of chains) if (ch.length > layers.length) layers = ch;
+  skip = list.length - layers.length;
+  if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip, chains: chains.map((c) => c.length) });
   if (layers.length < 4 || skip > list.length * 0.4) return null;
   // 거꾸로 따라가며 고른 차선
   let k = layers.length - 1, j = 0;
@@ -723,7 +733,13 @@ function linksFromStops(list0, step = 1, keep = []) {
   }
   while (out.length > 1 && out[out.length - 1] === out[0]) out.pop();
   const first = out[0], cur = out[out.length - 1];
-  if (cur.to !== first.from || first === cur.rev) { const sg = join(cur, first); if (!sg) return null; out.push(...sg); }
+  if (cur.to !== first.from || first === cur.rev) {
+    let sg = join(cur, first);
+    // 끝 → 처음이 안 이어지면 (처음이 일방통행 섬) 앞쪽 몇 칸을 버리고 다시
+    for (let cut = 1; !sg && cut < Math.min(40, out.length - 4); cut++) { const sg2 = join(cur, out[cut]); if (sg2) { out.splice(0, cut); sg = sg2; } }
+    if (!sg) return null;
+    out.push(...sg);
+  }
   return out;
 }
 // 노선이 지나는 길 오른쪽의 실제 정류장들을 지나는 순서대로 (주요 경유지만 아는 노선용)
@@ -3334,10 +3350,19 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   {
     const t0 = performance.now(); let tk = t0; W.routeFail = [];
     const RS = (GP && GP.routes) || [];
-    for (let i = 0; i < RS.length; i++) {
-      const R = registerRoute({ ...realRoute(RS[i]), cacheKey: 'gj:' + RS[i].id }); if (!R) W.routeFail.push(RS[i].id);
-      if (performance.now() - tk > 350) { progress(0.83 + 0.07 * (i / RS.length), `실제 버스 노선 길 잇는 중... (${i + 1}/${RS.length})`); await tick(); tk = performance.now(); }
+    // 광주 실제 노선(110여 개)은 처음엔 목록만 — 길 잇기는 고를 때 · 쉬는 틈에 하나씩 (시작이 오래 걸리지 않게)
+    W.gjPending = RS.map((r) => ({ ...realRoute(r), cacheKey: 'gj:' + r.id }));
+    // 저장된 길이 있는 노선(두 번째부터)은 바로 등록 — 금방 끝나요
+    const c0 = rtLoad();
+    for (let i = 0; i < W.gjPending.length; i++) {
+      const R0 = W.gjPending[i], c = c0.r[R0.cacheKey];
+      if (c && c.h === rtHash(R0)) { W.gjRegister(R0.id); i--; }
+      if (performance.now() - tk > 350) { progress(0.85, '실제 버스 노선 불러오는 중...'); await tick(); tk = performance.now(); }
     }
+    // 처음 실행: 길에 다닐 버스가 있게 간선 몇 개만 먼저
+    const first = ['01', '54', '06', '45', '15', '18'];
+    if (LITE_W && W.liteC) { const C = W.liteC, cnt = (r) => r.realStops.filter((q) => (q[1] - C.x) ** 2 + (q[2] - C.z) ** 2 < 3200 * 3200).length; first.splice(0, 6, ...W.gjPending.filter((r) => r.type !== 'seat').map((r) => [r.id, cnt(r)]).sort((p, q) => q[1] - p[1]).slice(0, 10).map((p) => p[0])); }
+    for (const id of first) if (W.routes.filter((r) => r.gj).length < 6 && W.gjPending.some((r) => r.id === id)) { W.gjRegister(id); await tick(); }
     rtSave();
     W.tRoutes = Math.round(performance.now() - t0);
   }
@@ -3563,6 +3588,32 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 function buildRoutesLater() { /* 노선은 랜드마크가 생긴 뒤(정류장 이름) 등록 */ }
 
 // 실제 노선 자료 → 노선 정의 (정류장 순서대로 한 바퀴: 기점 → 회차 → 기점)
+// 광주 실제 노선 하나 길 잇기 (목록에서 꺼내 등록) — 없으면 null
+function liteClip(R0) {
+  const C = W.liteC, r2 = 3200 * 3200, ok = (q) => (q[1] - C.x) ** 2 + (q[2] - C.z) ** 2 < r2;
+  const run = (arr) => { let best = [], cur = []; for (const q of arr) { if (ok(q)) { cur.push(q); if (cur.length > best.length) best = cur; } else cur = []; } return best; };
+  const n = R0.fwdN || R0.realStops.length;
+  const a = run(R0.realStops.slice(0, n)), b = R0.fwdN ? run(R0.realStops.slice(n)) : [];
+  if (a.length < 4) return null;
+  if (a.length === n && (!R0.fwdN || b.length === R0.realStops.length - n)) return R0; // 다 들어 있음
+  const back = b.length >= 4 ? b : [...a].reverse();
+  return { ...R0, realStops: [...a, ...back], fwdN: a.length, cacheKey: R0.cacheKey + '@' + Math.round(C.x / 100) + ',' + Math.round(C.z / 100), dest: back[0][0] || R0.dest, liteCut: true };
+}
+W.gjRegister = (id) => {
+  const L = W.gjPending || [], i = L.findIndex((r) => r.id === id);
+  if (i < 0) return W.routes.find((r) => r.id === id) || null;
+  let R0 = L.splice(i, 1)[0];
+  // 태블릿 가벼운 모드: 지도가 내 동네 반경만 있어요 → 노선도 그 안의 구간만 (밖은 길이 없어서 길 찾기가 실패하고 느려져요)
+  if (LITE_W && W.liteC) {
+    R0 = liteClip(R0);
+    if (!R0) { (W.routeFail = W.routeFail || []).push(id); return null; }
+  }
+  const R = registerRoute(R0);
+  if (!R) (W.routeFail = W.routeFail || []).push(id);
+  rtDirty = true;
+  return R;
+};
+W.gjSave = () => rtSave();
 W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
 W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {

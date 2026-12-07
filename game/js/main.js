@@ -67,7 +67,7 @@ try {
   if (b && b.n >= 1 && Date.now() - b.t < 30 * 60 * 1000) {
     const before = S.settings.quality;
     S.settings.quality = 'low'; S.settings.fx = false; S.settings.mirrors = false;
-    if (b.n >= 2) { S.settings.traffic = 'low'; S.settings.peds = false; }
+    if (b.n >= 2) { S.settings.traffic = 'low'; S.settings.peds = false; localStorage.setItem('rk_ultra', JSON.stringify({ t: Date.now() })); }
     SAFE_NOTE = before !== 'low' || b.n >= 2 ? '⚠️ 지난번에 시작하다가 꺼져서 그래픽을 가볍게 바꿨어요 (설정에서 다시 바꿀 수 있어요)' : '';
     try { save(); } catch (e) { /* 무시 */ }
   }
@@ -78,7 +78,7 @@ addEventListener('pagehide', bootOk);
 const Q = S.settings.quality;
 // 태블릿 · 폰 + 낮음: 더 가볍게 (화면 해상도 1배 · 보이는 거리 짧게 · 거울 · 카메라 덜 자주)
 const LITE = Q === 'low' && (isTouch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
-let ULTRA = false; try { ULTRA = LITE && sessionStorage.getItem('rk_ultra') === '1'; } catch (e) { /* 무시 */ } // 화면이 한 번 사라졌으면 더 가볍게
+let ULTRA = false; try { const u = JSON.parse(localStorage.getItem('rk_ultra') || 'null'); ULTRA = LITE && !!u && Date.now() - u.t < 3 * 24 * 3600e3; } catch (e) { /* 무시 */ } // 화면이 한 번 사라졌으면 더 가볍게
 const QF = Q === 'high' ? 1 : Q === 'medium' ? 0.8 : ULTRA ? 0.32 : LITE ? 0.42 : 0.55; // 보이는 거리 비율
 
 // ===================== 렌더러 =====================
@@ -103,9 +103,10 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   glNote.style.display = 'grid';
   clearTimeout(glLostT);
   glLostT = setTimeout(() => {
-    let n = 0; try { n = +(sessionStorage.getItem('rk_gl') || 0) + 1; sessionStorage.setItem('rk_gl', n); sessionStorage.setItem('rk_ultra', '1'); } catch (er) { /* 무시 */ }
+    // 브라우저가 탭을 새로 열어도(삼성 인터넷 메모리 부족) 기억하도록 localStorage에 — 10분 안에 또 그러면 다시 시작하지 않고 안내만
+    let n = 0; try { const g = JSON.parse(localStorage.getItem('rk_gl') || 'null'); n = (g && Date.now() - g.t < 10 * 60e3 ? g.n : 0) + 1; localStorage.setItem('rk_gl', JSON.stringify({ n, t: Date.now() })); localStorage.setItem('rk_ultra', JSON.stringify({ t: Date.now() })); } catch (er) { /* 무시 */ }
     try { S.settings.quality = 'low'; S.settings.traffic = 'low'; S.settings.peds = false; S.settings.mirrors = false; S.settings.fx = false; save(); } catch (er) { /* 무시 */ }
-    if (n <= 2) { glNote.innerHTML = '🔧 그래픽 메모리가 부족해서<br>더 가볍게 바꿔 다시 시작해요…'; setTimeout(() => location.reload(), 1200); }
+    if (n <= 1) { glNote.innerHTML = '🔧 그래픽 메모리가 부족해서<br>더 가볍게 바꿔 다시 시작해요…'; setTimeout(() => location.reload(), 1200); }
     else glNote.innerHTML = '😥 이 기기의 그래픽 메모리가 부족해요<br><small>다른 앱과 브라우저 탭을 모두 닫은 뒤</small><br><button onclick="location.reload()" style="margin-top:14px;padding:12px 26px;border-radius:12px;border:0;background:#2fb8ff;color:#fff;font:800 18px sans-serif">다시 시작</button>';
   }, 4000);
 }, false);
@@ -416,6 +417,8 @@ async function boot() {
     try { for (const h of HUBS) if (!h.reg) { hubSign(scene, h); hubCurb(h); if (h.kind === 'air') decorateAirport(scene, h); } } catch (e) { console.warn('airport', e); }
     if (pill) pill.classList.add('hidden');
     for (const f of app.waiters.splice(0)) f();
+    // 나머지 광주 노선: 쉬는 틈에 하나씩 길 잇기 (운전 중엔 천천히)
+    { let n = 0; const bg = () => { if (!W.gjPending || !W.gjPending.length) { W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; setTimeout(bg, 1500); }
     setTimeout(() => { if (!GL.busy) goLoad(false); }, 200);
   } catch (e) {
     console.error(e);
@@ -1222,7 +1225,7 @@ function startMode(modeId, opts = {}) {
   let own = ownedBy(S.current);
   G.routeForSign = null;
   if (mode.veh === 'bus') {
-    const route = W.routes.find((r) => r.id === opts.route) || W.routes[0];
+    const route = W.routes.find((r) => r.id === opts.route) || (opts.route && W.gjRegister && W.gjRegister(opts.route)) || W.routes[0];
     G.routeForSign = route;
     const WR = withLinks(route) || route;
     const T = BUS_TYPES[route.type] || BUS_TYPES.trunk;
@@ -1277,7 +1280,7 @@ function startMode(modeId, opts = {}) {
   if (G.P.spec.type === 'bus') { G.camMode = 1; toast('🚌 운전석 시점이에요 (C로 카메라 바꾸기) · 1: 앞문 · 2: 뒷문', 'info', 5000); }
 }
 // 실제 노선은 한 방향씩 운행 (기점 → 종점 / 종점 → 기점) — 순환 X
-function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id); return R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; }
+function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id) || (W.gjRegister && W.gjRegister(r.id)); return R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; }
 function pause() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); show('pause'); }
 // 주행 중 🔧 → 구성(튜닝) 창: 지금 타는 차(회사 버스 포함)에 바로 적용
 function openCfg() {
