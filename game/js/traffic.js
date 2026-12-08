@@ -104,7 +104,7 @@ export class Traffic {
     const weights = outs.map((o) => {
       const t = turnType(L, o);
       let w = t === 'S' ? 0.56 : t === 'U' ? 0.01 : 0.22;
-      if (o.edge.kind === 'alley') w *= 0.2;
+      if (o.edge.kind === 'alley') w *= o.edge.parked ? 0.01 : 0.2; // 주차 차 있는 골목은 거의 안 들어감
       if (o.edge.kind === 'ic') w *= 0.35;
       if (o.edge.kind === 'highway') w *= a.isBus ? 0.2 : 0.8;
       if (o.edge.kind === 'mountain' || o.edge.kind === 'coast') w *= 0.6;
@@ -156,7 +156,7 @@ export class Traffic {
         const ls = ed ? [ed.fwd, ed.bwd].filter(Boolean) : [];
         L = ls.length ? ls[Math.floor(Math.random() * ls.length)] : W.links[Math.floor(Math.random() * W.links.length)];
       }
-      if (L.s1 - L.s0 < 6) continue;
+      if (L.s1 - L.s0 < 6 || (L.edge.parked && !a.isBus)) continue;
       const s = L.s0 + 5 + Math.random() * Math.max(1, L.s1 - L.s0 - 20);
       let lane = Math.floor(Math.random() * L.n);
       if (L.bus && !a.isBus && lane === L.n - 1 && L.n > 1) lane = L.n - 2;
