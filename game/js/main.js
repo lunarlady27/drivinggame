@@ -18,7 +18,7 @@ import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
 import { S, load, save, ownedBy, hasOpt, initCloud, flushCloud } from './state.js';
 import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt } from './data.js';
-import { shopInfo, buildShopRoom, roomMove, KIMBAP } from './shopint.js';
+import { shopInfo, buildShopRoom, buildHomeRoom, roomMove, KIMBAP } from './shopint.js';
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
 import { Broadcast } from './broadcast.js';
@@ -36,7 +36,7 @@ import { Hazards } from './hazards.js';
 import { AutoDrive } from './autodrive.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
-import { TaxiMission, DeliveryMission, LicenseMission } from './jobs.js';
+import { TaxiMission, DeliveryMission, LicenseMission, CharterMission, ExpressMission, TreasureMission } from './jobs.js';
 import { EmergencyMission } from './emergency.js';
 import { makeHeadUnit, huTheme } from './headunit.js';
 import { Stage } from './stage.js';
@@ -972,6 +972,7 @@ function interact() {
     const hub = hubNear(P.px, P.pz);
     if (hub) return openTickets(hub);
     const d = Math.hypot(P.px - P.sim.x, P.pz - P.sim.z);
+    { const hm = homeSpot(); if (hm && Math.hypot(P.px - hm.x, P.pz - hm.z) < 4) return enterShop(hm); }
     { const sh = W.shopNear && W.shopNear(P.px, P.pz); if (sh && (d > P.len / 2 + 3 || Math.hypot(P.px - sh.x, P.pz - sh.z) < 1.6)) return enterShop(sh); }
     if (d < P.len / 2 + 3) exitFoot(false);
     else if (d > 60) callCar();
@@ -1176,6 +1177,16 @@ const ctx = {
   placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv),
   get nav() { return nav; },
   laneNear: (x, z, R) => laneNear(x, z, R),
+  hubCurb: (h) => hubCurb(h),
+  // 이동 장면 (고속도로 빨리 가기 등): reg 가 있으면 그 도시 지도를 받으며 기다려요
+  tripScene: async (trip, from, reg) => {
+    const prev = G.state; G.state = 'trip'; $('#hud').classList.add('hidden');
+    let ok = true;
+    try { await playTrip(trip, from, async () => { if (reg) ok = !!(await W.ensureRegion(reg)); }); } catch (e) { ok = false; }
+    if (env) env.hour = (env.hour + trip.min / 60) % 24;
+    G.state = 'play'; $('#hud').classList.remove('hidden'); void prev;
+    return ok;
+  },
   get hour() { return env.hour; },
   say: (t) => { if (S.settings.voice !== false) audio.speak && audio.speak(t, true); },
   summary(d) {
@@ -1239,6 +1250,7 @@ function startMode(modeId, opts = {}) {
     if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
     else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: WR && WR.gj ? WR.livery : route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
     else own = ownedBy(opts.bus);
+    if (modeId === 'express' && own.uid === -1 && BY_ID.km_coach) { own.id = 'km_coach'; own.livery = BY_ID.km_coach.livery || 'sky'; } // 직행 · 시외: 우등 고상버스
   } else if (mode.veh === 'car' && BY_ID[own.id].type === 'bus') {
     own = S.owned.find((o) => BY_ID[o.id].type === 'car') || own;
   }
@@ -1256,7 +1268,9 @@ function startMode(modeId, opts = {}) {
   switch (modeId) {
     case 'bus': m = new BusRouteMission(withLinks(route, opts.dir), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift }); break;
     case 'stopping': m = new BusRouteMission(withLinks(route, opts.dir), { precision: true }); break;
-    case 'passenger': m = new BusRouteMission(withLinks(route, opts.dir), { schedule: true }); break;
+    case 'passenger': m = new CharterMission(); break;
+    case 'express': m = new ExpressMission({ lite: ULTRA }); break;
+    case 'treasure': m = new TreasureMission(); break;
     case 'highway': m = new CheckpointMission('highway'); break;
     case 'mountain': m = new CheckpointMission('mountain'); break;
     case 'parking': m = new ParkingMission(); break;
@@ -1271,17 +1285,26 @@ function startMode(modeId, opts = {}) {
     case 'realbus': m = new BusRouteMission(withLinks(route, opts.dir), { shift: opts.shift }); break;
     default: m = new FreeMission(mode.name);
   }
-  if (m instanceof FreeMission || m instanceof TaxiMission || m instanceof DeliveryMission || m instanceof LicenseMission || m instanceof EmergencyMission || m instanceof DuoMission) placeAt(W.spawns[S.world.spawn] || W.spawns.city);
+  if (m instanceof FreeMission || m instanceof TreasureMission || m instanceof TaxiMission || m instanceof DeliveryMission || m instanceof LicenseMission || m instanceof EmergencyMission || m instanceof DuoMission) placeAt(W.spawns[S.world.spawn] || W.spawns.city);
   G.mission = m;
   m.start(ctx);
   env.hour = S.world.hour; env.setWeather(S.world.weather);
   for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; }
   traffic.initialPlace(G.P.sim.x, G.P.sim.z, desiredTraffic());
   G.state = 'play';
+  try { homeMarker(); } catch (e) { /* 무시 */ }
   hideAll();
   $('#hud').classList.remove('hidden');
   toast(`<b>${mode.name}</b> 시작! W/S 가속·브레이크, A/D 핸들, C 카메라, F1 도움말`, 'info', 5000);
   if (G.P.spec.type === 'bus') { G.camMode = 1; toast('🚌 운전석 시점이에요 (C로 카메라 바꾸기) · 1: 앞문 · 2: 뒷문', 'info', 5000); }
+  // 🚇 지하철 타기: 가까운 역 입구 앞에 걸어서 서요
+  if (modeId === 'metro' && transit && transit.stations && transit.stations.length) {
+    const sim = G.P.sim, sts = transit.stations.slice().sort((a, b) => Math.hypot(a.x - sim.x, a.z - sim.z) - Math.hypot(b.x - sim.x, b.z - sim.z));
+    const s0 = sts[0], q = laneNear(s0.x, s0.z, 200);
+    if (q) placePlayer(q.x, q.z, q.heading);
+    enterFoot(); G.P.px = s0.x + Math.sin(s0.h || 0) * 3; G.P.pz = s0.z + Math.cos(s0.h || 0) * 3;
+    toast(`🚇 <b>${s0.name}역</b> 입구예요! 초록 지하철 표지판 앞에서 <b>E</b>를 누르면 표를 사고 타요 · 1,250원`, 'info', 6000);
+  }
 }
 // 실제 노선은 한 방향씩 운행 (기점 → 종점 / 종점 → 기점) — 순환 X
 function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id) || (W.gjRegister && W.gjRegister(r.id)); return R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; }
@@ -1847,7 +1870,7 @@ function updatePlay(dt) {
     const tp = transit ? transit.prompt(P.px, P.pz) : null;
     const dc = Math.hypot(P.px - sim.x, P.pz - sim.z);
     const hb = tp == null && G.frame % 1 === 0 ? hubNear(P.px, P.pz) : null;
-    prompt = tp != null ? tp : hb ? `E: ${hb.kind === 'air' ? '✈️ 항공권 사기' : hb.kind === 'xbus' ? '🚌 고속버스 표 사기' : '🚄 승차권 사기'} (${hb.name})` : dc < P.len / 2 + 3 ? 'E: 차에 타기' : dc > 60 ? 'E: 내 차 부르기' : '';
+    if (G.shop || (tp == null && !hb && (G.homeHint || G.shopHint >= 0))) prompt = ''; else prompt = tp != null ? tp : hb ? `E: ${hb.kind === 'air' ? '✈️ 항공권 사기' : hb.kind === 'xbus' ? '🚌 고속버스 표 사기' : '🚄 승차권 사기'} (${hb.name})` : dc < P.len / 2 + 3 ? 'E: 차에 타기' : dc > 60 ? 'E: 내 차 부르기' : '';
   }
   else if (sim.kmh < 2) {
     const fz = fuelZone();
@@ -1945,17 +1968,39 @@ function checkViolations(prev, cur) {
   if (G.cbusT > 3) { G.mission?.onEvent?.('buslane'); G.cbusT = -25; if (strict) fine(50000, '📸 중앙버스전용차로 위반 (단속 카메라)'); else toast('📸 중앙버스전용차로예요! 빨간 차로는 버스만 다녀요', 'warn'); }
 }
 
+// ---- 🏠 우리 집 자리: 아파트 단지 앞 보도 (현관 표시 기둥) ----
+let HOME_MK = null;
+function homeSpot() {
+  if (S.home && S.home.x !== undefined) return { ...S.home, kind: 'home', bi: 0 };
+  const sp = W.spawns && (W.spawns.apartment || W.spawns.city); if (!sp) return null;
+  const rx = Math.cos(sp.heading), rz = -Math.sin(sp.heading);
+  S.home = { x: sp.x + rx * 9, z: sp.z + rz * 9, nx: -rx, nz: -rz };
+  return { ...S.home, kind: 'home', bi: 0 };
+}
+function homeMarker() {
+  const h = homeSpot(); if (!h || HOME_MK) return;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96; const x = c.getContext('2d');
+  x.fillStyle = '#2b6cb0'; x.fillRect(0, 0, 256, 96); x.fillStyle = '#fff'; x.font = '900 46px "Noto Sans KR",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('🏠 우리 집', 128, 50);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  HOME_MK = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x555555 })); post.position.y = 1.2; HOME_MK.add(post);
+  for (const ry of [0, Math.PI]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), new THREE.MeshBasicMaterial({ map: t })); sg.position.y = 2.5; sg.rotation.y = ry; HOME_MK.add(sg); }
+  HOME_MK.position.set(h.x, groundY(h.x, h.z), h.z); HOME_MK.rotation.y = Math.atan2(h.nx, h.nz);
+  scene.add(HOME_MK);
+}
 // ---- 🏪 가게 안 ----
 const SHOP_Y = -60; // 땅 밑에 방을 만들어요 (밖의 건물 · 길은 그대로)
 function enterShop(slot) {
   const P = G.P;
-  const info = shopInfo(slot, dongAt(slot.x, slot.z));
-  const room = buildShopRoom(info);
+  const home = slot.kind === 'home';
+  const info = home ? { kind: 'home', name: '🏠 우리 집', menu: [], seed: 1 } : shopInfo(slot, dongAt(slot.x, slot.z));
+  const room = home ? buildHomeRoom(info) : buildShopRoom(info);
   room.group.position.set(slot.x, SHOP_Y, slot.z); scene.add(room.group);
   G.shop = { slot, info, room, out: { x: P.px, z: P.pz } };
   P.px = slot.x + room.door.x; P.pz = slot.z + room.door.z + 0.5; P.ph = 0; G.camHeading = 0; G.lookYaw = 0; G.lookPitch = 0;
   S.visits = S.visits || {}; S.visits[info.name] = (S.visits[info.name] || 0) + 1;
-  toast(`🏪 <b>${info.name}</b>에 들어왔어요! 계산대 앞에서 <b>E</b>를 누르면 주문해요${info.special ? ` · ⭐ 대표 메뉴: <b>${info.special}</b>` : ''}`, 'info', 4500);
+  if (home) toast('🏠 <b>우리 집</b>이에요! 침대에서 자면 아침이 되고, TV · 냉장고 · 옷장도 써 보세요 (가까이 가서 <b>E</b>)', 'info', 5000);
+  else toast(`🏪 <b>${info.name}</b>에 들어왔어요! 계산대 앞에서 <b>E</b>를 누르면 주문해요${info.special ? ` · ⭐ 대표 메뉴: <b>${info.special}</b>` : ''}`, 'info', 4500);
   audio.tone && audio.tone(880, 0.08, 'sine', 0.04, 0);
   snapCamera();
 }
@@ -1970,6 +2015,7 @@ function shopLocal() { const sh = G.shop; return { x: G.P.px - sh.slot.x, z: G.P
 function shopInteract() {
   const sh = G.shop, L = shopLocal(), R = sh.room;
   if (Math.hypot(L.x - R.door.x, L.z - R.door.z) < 1.8) return exitShop();
+  for (const sp of R.spots || []) if (Math.hypot(L.x - sp.x, L.z - sp.z) < sp.r) return homeAct(sp);
   if (Math.hypot(L.x - R.counter.x, L.z - R.counter.z) < 2.4) return shopOrder();
   toast('계산대 앞에서 E: 주문 · 문 앞에서 E: 나가기', 'info', 1800);
 }
@@ -1997,6 +2043,18 @@ function shopOrder() {
   };
   draw();
 }
+const SNACKS = [['🍎', '사과'], ['🥛', '우유'], ['🍙', '삼각김밥'], ['🍌', '바나나'], ['🍫', '초콜릿'], ['🧃', '주스'], ['🍕', '어제 남은 피자']];
+function homeAct(sp) {
+  if (sp.fn) { sp.fn(); toast('📺 채널을 바꿨어요', 'info', 1200); return; }
+  if (sp.act === 'fridge') { const s = SNACKS[Math.floor(Math.random() * SNACKS.length)]; toast(`${s[0]} 냉장고에서 <b>${s[1]}</b>을(를) 꺼내 먹었어요. 냠냠!`, 'good', 2200); return; }
+  if (sp.act === 'sleep') {
+    const f = document.createElement('div'); f.className = 'sleep-fade'; f.innerHTML = '<b>💤 쿨쿨...</b>'; document.body.appendChild(f);
+    setTimeout(() => { S.settings.realTime = false; S.world.hour = 7; env.hour = 7; if (G.P.own && !G.P.own.temp) G.P.own.fuel = Math.max(G.P.own.fuel || 0, 100); save(); }, 900);
+    setTimeout(() => { f.remove(); toast('☀️ 좋은 아침! 아침 7시예요 · 내 차 기름도 가득 채워 뒀어요', 'good', 3500); }, 2600);
+    return;
+  }
+  if (sp.act === 'wardrobe') { exitShop(); G.state = 'pause'; show('char'); return; }
+}
 function shopFoot(dt) {
   const P = G.P, sh = G.shop, R = sh.room;
   const run = key('ShiftLeft', 'ShiftRight') ? 3.2 : 1.6;
@@ -2012,7 +2070,9 @@ function shopFoot(dt) {
     P.px = sh.slot.x + nx; P.pz = sh.slot.z + nz; P.ph = Math.atan2(dx, dz); P.pphase += dt * 7;
   }
   const L = shopLocal();
-  if (Math.hypot(L.x - R.counter.x, L.z - R.counter.z) < 2.4) hint('E: 🧾 주문하기');
+  const sp = (R.spots || []).find((q) => Math.hypot(L.x - q.x, L.z - q.z) < q.r);
+  if (sp) hint('E: ' + sp.label);
+  else if (Math.hypot(L.x - R.counter.x, L.z - R.counter.z) < 2.4) hint('E: 🧾 주문하기');
   else if (Math.hypot(L.x - R.door.x, L.z - R.door.z) < 1.8) hint('E: 🚪 밖으로 나가기');
   P.person.position.set(P.px, SHOP_Y, P.pz); P.person.rotation.y = P.ph;
   animPed(P.person, P.pphase, !!moving);
@@ -2049,8 +2109,10 @@ function updateFoot(dt) {
   P.person.position.set(P.px, pl.y, P.pz);
   P.person.rotation.y = P.ph;
   animPed(P.person, P.pphase, !!moving);
-  if (W.shopNear && (G.frame & 7) === 0) { const sh = W.shopNear(P.px, P.pz); G.shopHint = sh ? sh.kind : -1; }
-  if (G.shopHint >= 0) hint('E: 🏪 가게 들어가기');
+  if (W.shopNear && (G.frame & 7) === 0) { const sh = W.shopNear(P.px, P.pz); G.shopHint = sh ? sh.kind : -1; const hm = homeSpot(); G.homeHint = !!(hm && Math.hypot(P.px - hm.x, P.pz - hm.z) < 4); }
+  const tpNear = transit && transit.prompt(P.px, P.pz);
+  if (tpNear) { /* 지하철 · 버스 정류장이 먼저 */ } else if (G.homeHint) hint('E: 🏠 우리 집 들어가기');
+  else if (G.shopHint >= 0) hint('E: 🏪 가게 들어가기');
 }
 
 // ---- 플레이어 모델 반영 ----

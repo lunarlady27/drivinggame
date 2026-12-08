@@ -1365,3 +1365,7 @@ body:not(.pads) #gearsel { display: none; }
 .ops-c .ops-i { flex: 1; min-width: 0; }
 .ops-c .ops-i b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ops-c .ops-i small { opacity: .75; font-size: 11px; }
+.sleep-fade { position: fixed; inset: 0; z-index: 9999; background: #05070d; display: flex; align-items: center; justify-content: center; animation: sleepFade 2.6s ease both; pointer-events: none; }
+.sleep-fade b { color: #fff; font-size: 34px; }
+@keyframes sleepFade { 0% { opacity: 0 } 25% { opacity: 1 } 75% { opacity: 1 } 100% { opacity: 0 } }
+.tip.big { line-height: 1.8; font-size: 14px; }

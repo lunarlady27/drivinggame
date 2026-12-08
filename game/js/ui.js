@@ -194,7 +194,16 @@ function busSetup(modeId) {
   const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.gjPending || []), ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
   const routes = () => { const l = routes0(); if (modeId !== 'realbus') return l; const r = l.filter((x) => x.real && !x.regionName); return r.length ? r : l.filter((x) => x.real); }; // 실제 노선 운행: 광주 실제 노선만
   const coName = (r) => app.companyName ? app.companyName(r) : (COMPANY_INFO.find((c) => c.id === r.company) || COMPANY_INFO[0]).name;
+  const noRoute = modeId === 'passenger' || modeId === 'express';
   const draw = () => {
+    if (noRoute) {
+      $('#bs-routes').innerHTML = modeId === 'express'
+        ? `<div class="tip big">🛣️ <b>직행 광주 → 서울</b><br>① 광천 종합버스터미널 승차장에서 <b>앞문을 열어</b> 손님 41명을 태워요<br>② 문을 닫고 시내를 빠져나가 <b>고속도로 나들목(IC)</b>까지 운전<br>③ 고속도로 구간은 빨리 가기 (휴게소에서 한 번 쉬어요)<br>④ 서울 시내에서 <b>서울고속버스터미널</b>까지 직접 운전해 도착!<br><small class="muted">직행이라 중간 정류장에 서지 않아요. 회사 버스는 우등 고상버스가 나와요.</small></div>`
+        : `<div class="tip big">👥 <b>단체 손님 전세버스</b><br>오늘 손님은 그때그때 달라요: 유치원 소풍 · 야구 응원단 · 어르신 나들이 · 결혼식 하객 · 수학여행<br>① 손님이 기다리는 곳에 멈추고 <b>앞문 열기</b> → 다 타면 출발<br>② 목적지까지 <b>부드럽게</b> — 손님 기분 😄 이 점수예요<br>③ 가는 길에 손님 <b>부탁</b>(화장실 · 사진 · 멀미)을 들어주면 보너스<br><small class="muted">노선 운행처럼 정류장마다 서는 게 아니에요.</small></div>`;
+      $('#bs-buses').innerHTML = `<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:#555">회사</span><span><b>회사 버스</b><small>${modeId === 'express' ? '우등 고상버스' : '시내 저상버스'}</small></span></button>` + buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${vehTitle(BY_ID[o.id])}</b></span></button>`).join('');
+      $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
+      return;
+    }
     const all = routes();
     if (!all.length) { const p = Math.round(((app.G && app.G.worldP) || 0) * 100); $('#bs-routes').innerHTML = `<div class="tip">🗺️ 광주 실제 지도와 실제 버스 노선을 준비하고 있어요… <b>${p}%</b><div class="gl-bar" style="margin-top:8px"><i style="width:${p}%"></i></div></div>`; $('#bs-buses').innerHTML = ''; setTimeout(() => { if (current === 'bussetup') { draw(); drawDir(); } }, 600); return; }
     if (!all.find((r) => r.id === busPick.route)) busPick.route = all[0].id;
@@ -227,7 +236,7 @@ function busSetup(modeId) {
   drawVmax();
   function drawDir() {
     let box = $('#bs-dir'); if (!box) { box = document.createElement('div'); box.id = 'bs-dir'; box.className = 'bs-fuel bs-dir'; $('#bs-start').before(box); }
-    const sel = routes().find((r) => r.id === busPick.route);
+    const sel = noRoute ? null : routes().find((r) => r.id === busPick.route);
     if (!sel || !sel.from || !sel.to) { box.style.display = 'none'; return; }
     box.style.display = '';
     const d = busPick.dir ? 1 : 0;

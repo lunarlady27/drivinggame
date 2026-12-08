@@ -125,7 +125,7 @@ export class Transit {
     W.landmarks.push({ name: `지하철 ${stn.name}역`, x: pos.x, z: pos.z, r: 18, metro: true });
   }
 
-  nearStation(x, z, r = 7) { let b = null, bd = r; for (const s of this.stations) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; b = s; } } return b; }
+  nearStation(x, z, r = 15) { let b = null, bd = r; for (const s of this.stations) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; b = s; } } return b; }
   nearStop(x, z, r = 7) {
     let b = null, bd = r;
     for (const st of W.stops) { if (!st.routes.length) continue; const d = Math.hypot(st.wait.x - x, st.wait.z - z); if (d < bd) { bd = d; b = st; } }

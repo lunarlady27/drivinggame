@@ -186,3 +186,63 @@ export function roomMove(room, x, z, nx, nz) {
   }
   return [nx, nz];
 }
+
+// ---- 🏠 우리 집 (거실 + 침실) ----
+function siTvTex(ch) {
+  const CH = [['📺 빛고을 뉴스', '#1d4f91', ['오늘 광주는 맑음 ☀️', '출근길 버스가 늘었어요', '무등산 단풍이 한창이에요']], ['🧸 만화 채널', '#e67e22', ['꼬마 버스의 모험 🚌', '빵빵! 출발합니다', '다음 정류장은 행복동!']], ['⚾ 야구 중계', '#1e8a3a', ['9회 말 2아웃 ⚾', '홈런!!! 🎉', '응원가가 울려 퍼져요']], ['🎵 음악 방송', '#8e44ad', ['오늘의 1위 🎤', '신나는 댄스 무대', '앵콜! 앵콜!']]];
+  const [t, c, lines] = CH[ch % CH.length];
+  return siCanvasTex(512, 288, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, c); gr.addColorStop(1, '#111'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 40px "Noto Sans KR", sans-serif'; g.fillText(t, w / 2, 60);
+    g.font = '700 30px "Noto Sans KR", sans-serif'; lines.forEach((l, i) => g.fillText(l, w / 2, 130 + i * 48));
+  });
+}
+export function buildHomeRoom(info) {
+  const g = new THREE.Group();
+  const W = 10, D = 11, H = 2.6;
+  const ft = siFloorTex('#c9a27a', '#bf976e'); ft.repeat.set(W / 1.5, D / 1.5);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: ft })); g.add(floor);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), siM(0xfafaf7)); ceil.position.y = H; g.add(ceil);
+  const wall = (x, z, w, ry, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), siM(c)); m.position.set(x, H / 2, z); m.rotation.y = ry; g.add(m); return m; };
+  wall(0, D / 2, W, Math.PI, 0xf3ede2); wall(-W / 2, 0, D, Math.PI / 2, 0xe8e1d4); wall(W / 2, 0, D, -Math.PI / 2, 0xe8e1d4); wall(0, -D / 2, W, 0, 0xf0eadf);
+  // 창문 (큰 거실창 — 밖이 밝게)
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), siM(0xbfe3f5)); win.position.set(W / 2 - 0.02, 1.35, 1.2); win.rotation.y = -Math.PI / 2; g.add(win);
+  // 현관문
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.1), siM(0x6b4a2f)); door.position.set(0, 1.05, -D / 2 + 0.03); g.add(door);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.3), new THREE.MeshBasicMaterial({ map: siCanvasTex(256, 56, (c, w, h) => { c.fillStyle = '#1f8a4c'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '900 30px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🚪 나가기 (E)', w / 2, h / 2 + 2); }) }));
+  sign.position.set(0, 2.3, -D / 2 + 0.05); g.add(sign);
+  siBlock(g, 0, 0, -D / 2 + 0.8, 1.6, 0.08, 1.2, 0x8a8a80); // 현관 바닥
+  const col = []; const solid = (x, z, sx, sz) => col.push({ x0: x - sx / 2, x1: x + sx / 2, z0: z - sz / 2, z1: z + sz / 2 });
+  // 거실: 소파 · 탁자 · TV
+  siBlock(g, -2.6, 0, -1.0, 2.4, 0.45, 0.9, 0x4a6a8a); siBlock(g, -2.6, 0.45, -1.4, 2.4, 0.5, 0.2, 0x3f5d7a); solid(-2.6, -1.0, 2.4, 0.9);
+  siBlock(g, -2.6, 0, 0.6, 1.2, 0.4, 0.7, 0x8a5a3a); solid(-2.6, 0.6, 1.2, 0.7);
+  siBlock(g, -2.6, 0, 2.6, 2.2, 0.5, 0.45, 0x2a2a2a); solid(-2.6, 2.6, 2.2, 0.45);
+  const tvMat = new THREE.MeshBasicMaterial({ map: siTvTex(0) });
+  const tv = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.07), tvMat); tv.position.set(-2.6, 1.15, 2.55); tv.rotation.y = Math.PI; g.add(tv);
+  siBlock(g, -2.6, 0.6, 2.62, 2.0, 1.15, 0.05, 0x111111);
+  // 부엌: 냉장고 · 싱크대 · 식탁
+  siBlock(g, 3.9, 0, -3.8, 1.0, 1.9, 0.8, 0xdde3e8); solid(3.9, -3.8, 1.0, 0.8);
+  siBlock(g, 3.9, 0, -2.2, 1.0, 0.9, 2.2, 0xe9e2d6); siBlock(g, 3.9, 0.9, -2.2, 1.05, 0.04, 2.25, 0x555555); solid(3.9, -2.2, 1.0, 2.2);
+  siBlock(g, 2.2, 0.72, -2.4, 1.2, 0.05, 0.9, 0xd8c3a0); siBlock(g, 2.2, 0, -2.4, 0.1, 0.72, 0.1, 0x555555); solid(2.2, -2.4, 1.2, 0.9);
+  for (const dz of [-0.6, 0.6]) siBlock(g, 2.2 + dz, 0, -3.15, 0.4, 0.45, 0.4, 0x8a5a3a);
+  // 침실(안쪽): 침대 · 옷장 · 책상
+  siBlock(g, 3.2, 0, 3.6, 2.0, 0.45, 2.3, 0xf2f2f2); siBlock(g, 3.2, 0.45, 4.5, 2.0, 0.15, 0.5, 0xffffff); siBlock(g, 3.2, 0.45, 3.2, 2.0, 0.12, 1.4, 0x5d8fd1); siBlock(g, 3.2, 0, 4.85, 2.1, 0.9, 0.12, 0x8a5a3a); solid(3.2, 3.6, 2.0, 2.3);
+  siBlock(g, 0.6, 0, 5.1, 1.8, 2.1, 0.6, 0xc9b38a); solid(0.6, 5.1, 1.8, 0.6);
+  siBlock(g, -4.3, 0.72, 4.2, 0.8, 0.05, 1.4, 0xd8c3a0); siBlock(g, -4.3, 0, 4.2, 0.7, 0.72, 0.1, 0x555555); solid(-4.3, 4.2, 0.8, 1.4);
+  // 화분 · 러그
+  siBlock(g, -4.5, 0, -4.6, 0.5, 0.5, 0.5, 0x8a5a3a); siBlock(g, -4.5, 0.5, -4.6, 0.7, 0.9, 0.7, 0x2f8a3a); solid(-4.5, -4.6, 0.5, 0.5);
+  siBlock(g, -2.6, 0, 0.6, 3.0, 0.01, 2.2, 0xb34a4a);
+  let ch = 0;
+  return {
+    group: g, W, D, H, col, people: [],
+    door: { x: 0, z: -D / 2 + 0.7 }, counter: { x: 999, z: 999 },
+    spots: [
+      { x: 3.9, z: -3.0, r: 1.6, label: '🧊 냉장고 열기 (간식)', act: 'fridge' },
+      { x: -2.6, z: 1.4, r: 1.5, label: '📺 TV 채널 바꾸기', act: 'tv', fn: () => { ch++; tvMat.map.dispose(); tvMat.map = siTvTex(ch); tvMat.needsUpdate = true; } },
+      { x: 3.2, z: 2.0, r: 1.6, label: '🛏️ 자고 일어나기 (아침 7시)', act: 'sleep' },
+      { x: 0.6, z: 4.4, r: 1.5, label: '👕 옷장 (옷 · 모습 바꾸기)', act: 'wardrobe' },
+    ],
+    dispose() { g.traverse((o) => { if (!o.isMesh) return; if (o.geometry && o.geometry !== siBOX) o.geometry.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.map && m.map.dispose) { m.map.dispose(); m.dispose(); } }); },
+  };
+}

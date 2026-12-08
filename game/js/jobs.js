@@ -4,6 +4,7 @@ import { W, groundY } from './world.js';
 import { buildPed, animPed, holdPed } from './models.js';
 import { clamp, angDiff, won } from './util.js';
 import { hasOpt } from './state.js';
+import { HUBS } from './travel.js';
 
 // ---------- 공통 ----------
 function marker(color, r = 3) {
@@ -395,3 +396,255 @@ export class LicenseMission {
   dispose(scene) { if (this.mk) scene.remove(this.mk); }
 }
 export { marker, bob, pickPlace, Comfort };
+
+// ===================== 👥 단체 손님 전세버스 (승객 운송) =====================
+// 노선 운행과 다르게: 정해진 정류장이 없고, 단체 손님 한 팀을 태워 목적지까지 편하게 모셔요.
+// 승차감 · 손님 기분 · 중간 부탁(화장실 · 사진)이 점수가 돼요.
+const CH_THEMES = [
+  { who: '🧒 유치원 소풍', n: 24, kw: /공원|동물원|박물관|과학관|호수/, fee: 900000, mood: ['🎵 아이들이 "버스 타고 가요~" 노래를 불러요', '🧒 "기사님 최고!" 아이들이 손을 흔들어요', '🍬 선생님이 사탕을 나눠 줘요'], ask: '🚻 "선생님 쉬 마려워요!" — 편의점 · 주유소에 잠깐 들러 주세요' },
+  { who: '⚾ 야구 응원단', n: 38, kw: /챔피언스|경기장|야구|월드컵/, fee: 1200000, mood: ['📣 응원가를 신나게 불러요', '🧢 "오늘은 꼭 이긴다!"', '🥁 북 치는 소리가 들려요'], ask: '🍗 "치킨 사 가야죠!" — 가게 앞에 잠깐 세워 주세요' },
+  { who: '👴 어르신 나들이', n: 30, kw: /사|공원|산|호수|시장|온천/, fee: 1000000, mood: ['🎶 트로트가 흘러나와요', '👵 "운전 참 얌전하게 하네~"', '🍊 귤을 나눠 드셔요'], ask: '📸 "여기서 사진 한 장 찍고 가세!" — 잠깐 세워 주세요', soft: 1.4 },
+  { who: '💒 결혼식 하객', n: 34, kw: /웨딩|컨벤션|호텔|센터|회관/, fee: 1100000, mood: ['💐 "신랑 신부가 참 잘 어울려요"', '👔 정장 입은 손님들이 조용히 가요', '📱 단체 사진을 돌려 봐요'], ask: '⏰ "식 시작 전에 도착해야 해요!" — 조금 서둘러 주세요', rush: true },
+  { who: '🎒 수학여행', n: 40, kw: /기념|문화|박물관|전당|대학/, fee: 1150000, mood: ['🎤 반 대항 노래자랑이 시작됐어요', '📸 창밖 사진을 찍어요', '🍪 과자 봉지 뜯는 소리'], ask: '🤢 "멀미 나요..." — 살살 운전해 주세요 (잠깐 승차감 2배로 중요해져요)' },
+];
+export class CharterMission {
+  constructor() { this.title = '단체 손님 전세버스'; this.t = 0; this.done = false; this.state = 'seek'; this.mood = 80; this.log = []; this.askOk = 0; this.askBad = 0; }
+  start(ctx) {
+    this.ctx = ctx; this.th = R(CH_THEMES);
+    this.mk = marker(0x36d1c4, 4); ctx.scene.add(this.mk);
+    this.pick();
+    ctx.toast(`👥 오늘의 손님: <b>${this.th.who}</b> ${this.th.n}명! 정류장이 아니라 손님이 기다리는 곳으로 가요`, 'info', 5000);
+  }
+  pick() {
+    const ctx = this.ctx, sim = ctx.P.sim;
+    const from = pickPlace(ctx, sim.x, sim.z, 250, 1200) || { name: '길가', x: sim.x, z: sim.z, curb: ctx.laneNear(sim.x + 300, sim.z, 500) };
+    if (!from.curb) { this.retry = 4; return; }
+    const all = ctx.nav.places().filter((p) => this.th.kw.test(p.name) && Math.hypot(p.x - from.x, p.z - from.z) > 1200);
+    let to = null;
+    for (let k = 0; k < 10 && all.length && !to; k++) { const p = all.splice(Math.floor(Math.random() * all.length), 1)[0]; const c = ctx.laneNear(p.x, p.z, 160); if (c) to = { name: p.name, icon: p.icon, x: p.x, z: p.z, curb: c }; }
+    to = to || pickPlace(ctx, from.curb.x, from.curb.z, 1500, 4500, [from.name]);
+    if (!to) { this.retry = 4; return; }
+    this.job = { from, to };
+    // 손님 무리 (인솔자 깃발 + 몇 명)
+    const c = from.curb, rx = Math.cos(c.heading), rz = -Math.sin(c.heading);
+    this.peds = [];
+    for (let i = 0; i < 6; i++) {
+      const p = buildPed(Math.random()); const a = (i - 2.5) * 1.1;
+      p.position.set(c.x + rx * (3.4 + (i % 2) * 0.8) + Math.sin(c.heading) * a, 0, c.z + rz * (3.4 + (i % 2) * 0.8) + Math.cos(c.heading) * a);
+      p.position.y = groundY(p.position.x, p.position.z); p.rotation.y = c.heading - Math.PI / 2; holdPed(p, i === 0);
+      ctx.scene.add(p); this.peds.push(p);
+    }
+    this.state = 'pickup'; this.stopT = 0;
+  }
+  navTarget() {
+    const J = this.job; if (!J || this.done) return null;
+    if (this.state === 'pickup') return { key: 'ch-p', dest: { name: this.th.who + ' · ' + J.from.name, x: J.from.curb.x, z: J.from.curb.z, icon: '🙋' } };
+    if (this.state === 'ride') return { key: 'ch-r', dest: { name: J.to.name, x: J.to.curb.x, z: J.to.curb.z, icon: J.to.icon || '📍' } };
+    return null;
+  }
+  onImpact(v) { if (this.state === 'ride' && v > 1.5) { this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); this.mood = Math.max(0, this.mood - 15); } }
+  doorOpen() { const d = this.ctx.P.obj && this.ctx.P.obj.doors; return d && d.length ? d[0].t > 0.7 : true; }
+  update(dt, ctx) {
+    this.t += dt; if (this.done) return;
+    if (this.retry !== undefined) { this.retry -= dt; if (this.retry <= 0) { this.retry = undefined; this.pick(); } ctx.setMission(this.box('손님을 찾는 중...', '')); return; }
+    const sim = ctx.P.sim, J = this.job; if (!J) return;
+    const tgt = this.state === 'pickup' || this.state === 'boarding' ? J.from.curb : J.to.curb;
+    this.mk.position.set(tgt.x, groundY(tgt.x, tgt.z), tgt.z); bob(this.mk, this.t);
+    const d = Math.hypot(sim.x - tgt.x, sim.z - tgt.z), stopped = Math.abs(sim.kmh) < 2;
+    const doorPos = () => { const h = sim.heading, L = (ctx.P.spec.len || 11) / 2 - 1.2, Wd = (ctx.P.spec.wid || 2.5) / 2 + 0.4; return { x: sim.x + Math.sin(h) * L + Math.cos(h) * Wd, z: sim.z + Math.cos(h) * L - Math.sin(h) * Wd }; };
+    let main = '', sub = '';
+    if (this.state === 'pickup') {
+      main = `손님 태우러: <b>${J.from.name}</b> <span class="m-dist">${Math.round(d)}m</span>`; sub = '손님 옆에 멈추고 앞문을 여세요 (1번 키 · 🚪 버튼)';
+      if (d < 16 && stopped) { if (this.doorOpen()) { this.state = 'boarding'; this.walkT = 0; ctx.toast(`🚌 ${this.th.who} 손님이 타요! (${this.th.n}명)`, 'good', 2500); } else sub = '👉 <b>앞문을 열어 주세요!</b>'; }
+    } else if (this.state === 'boarding') {
+      main = `<b>손님이 타는 중...</b> (${Math.min(this.th.n, Math.round(this.walkT * 6))}/${this.th.n}명)`;
+      this.walkT += dt;
+      const dp = doorPos();
+      for (const p of this.peds) { if (!p.visible) continue; const dx = dp.x - p.position.x, dz = dp.z - p.position.z, dd = Math.hypot(dx, dz); if (dd < 0.6) { p.visible = false; continue; } p.position.x += (dx / dd) * 1.5 * dt; p.position.z += (dz / dd) * 1.5 * dt; p.rotation.y = Math.atan2(dx, dz); animPed(p, this.walkT * 7, true); }
+      if (Math.abs(sim.kmh) > 3) { ctx.toast('아직 다 안 탔어요! 멈춰 주세요', 'warn', 1500); this.mood -= 10; }
+      if (this.walkT > Math.max(4, this.th.n / 6)) { this.clearPeds(); this.state = 'ride'; this.comfort = new Comfort(); if (this.th.soft) this.comfort.soft = this.th.soft; this.rideT = 0; this.nextTalk = 15; this.ask = null; ctx.toast(`🙋 인솔자: "<b>${J.to.name}</b>까지 잘 부탁드려요!" — 문 닫고 출발!`, 'info', 4000); }
+    } else if (this.state === 'ride') {
+      this.rideT += dt; this.comfort.step(dt, sim, ctx);
+      this.mood = clamp(this.mood + (this.comfort.v - this.mood) * dt * 0.02, 0, 100);
+      // 손님 이야기 · 부탁
+      this.nextTalk -= dt;
+      if (this.nextTalk <= 0) {
+        this.nextTalk = 25 + Math.random() * 20;
+        if (!this.ask && !this.asked && this.rideT > 30 && Math.random() < 0.6) { this.asked = true; this.ask = { t: 70, x: sim.x, z: sim.z, stopT: 0, sick: /멀미/.test(this.th.ask) }; ctx.toast(this.th.ask, 'warn', 5000); if (this.ask.sick) this.comfort.soft = 2; }
+        else ctx.toast(R(this.th.mood), 'info', 3000);
+      }
+      if (this.ask) {
+        this.ask.t -= dt;
+        if (this.ask.sick) { if (this.ask.t <= 0) { this.comfort.soft = this.th.soft || 1; this.askOk++; ctx.toast('😌 멀미가 가라앉았어요. 고마워요!', 'good', 2500); this.mood += 8; this.ask = null; } }
+        else if (stopped && Math.hypot(sim.x - this.ask.x, sim.z - this.ask.z) > 80) { this.ask.stopT += dt; if (this.ask.stopT > 4) { this.askOk++; this.mood = Math.min(100, this.mood + 15); ctx.toast('😊 "고마워요 기사님!" (손님 기분 +15)', 'good', 2500); this.ask = null; } }
+        else if (this.ask && this.ask.t <= 0) { this.askBad++; this.mood -= 15; ctx.toast('😞 부탁을 못 들어 드렸어요... (손님 기분 -15)', 'bad', 2500); this.ask = null; }
+      }
+      main = `목적지: <b>${J.to.name}</b> <span class="m-dist">${Math.round(d)}m</span>`;
+      sub = `${this.face()} 손님 기분 <b>${Math.round(this.mood)}</b> · 승차감 ${Math.round(this.comfort.v)}${this.ask && !this.ask.sick ? ` · 🙋 부탁: ${Math.ceil(this.ask.t)}초 안에 잠깐 정차` : ''}`;
+      if (d < 18 && stopped) { if (this.doorOpen()) this.arrive(); else sub = '👉 <b>도착! 앞문을 열어 주세요</b>'; }
+    }
+    ctx.setMission(this.box(main, sub));
+  }
+  face() { return this.mood >= 85 ? '😄' : this.mood >= 65 ? '🙂' : this.mood >= 45 ? '😐' : this.mood >= 25 ? '😟' : '😡'; }
+  box(main, sub) { return `<div class="m-route" style="background:#7a3fd1">👥</div><div class="m-body"><div class="m-title">${this.title} · ${this.th.who} ${this.th.n}명</div><div class="m-main">${main}</div><div class="m-sub">${sub}</div></div>`; }
+  clearPeds() { for (const p of this.peds || []) this.ctx.scene.remove(p); this.peds = []; }
+  arrive() {
+    const ctx = this.ctx;
+    const stars = Math.max(1, Math.min(5, Math.round(((this.comfort.v * 0.5 + this.mood * 0.5) / 20) * 2) / 2));
+    const tip = stars >= 4.5 ? Math.round(this.th.fee * 0.3) : stars >= 4 ? Math.round(this.th.fee * 0.12) : 0;
+    ctx.addMoney(this.th.fee + tip, `👥 ${this.th.who} 운송 완료${tip ? ' · 팁' : ''}`);
+    ctx.audio.coin(); this.done = true;
+    ctx.summary({ title: `${this.th.who} 운송 완료!`, grade: stars >= 4.5 ? 'S' : stars >= 4 ? 'A' : stars >= 3 ? 'B' : 'C', rows: [['목적지', this.job.to.name], ['별점', starStr(stars)], ['손님 기분', `${this.face()} ${Math.round(this.mood)}`], ['승차감', Math.round(this.comfort.v)], ['부탁 들어줌', `${this.askOk}번${this.askBad ? ` · 못 들어줌 ${this.askBad}번` : ''}`], ['번 돈', won(this.th.fee + tip)]] });
+  }
+  minimap() { const t = this.navTarget(); return t ? { target: t.dest } : {}; }
+  dispose(scene) { scene.remove(this.mk); this.clearPeds(); }
+}
+
+// ===================== 🚌 직행 시외버스: 광주 → 서울 =====================
+// 터미널 승차장에서 손님을 다 태우고 → 시내를 빠져나가 고속도로 IC → (고속도로 구간은 빨리 가기)
+// → 서울 고속버스터미널까지 직접 운전해 도착. 중간 정류장 없이 바로 가요.
+export class ExpressMission {
+  constructor(opts = {}) { this.title = '직행 시외버스 · 광주 → 서울'; this.t = 0; this.done = false; this.stage = 'board'; this.lite = !!opts.lite; this.n = 41; }
+  start(ctx) {
+    this.ctx = ctx;
+    this.from = HUBS.find((h) => h.id === 'gj_xbus'); this.to = HUBS.find((h) => h.id === 'se_xbus');
+    const c = ctx.hubCurb(this.from) || ctx.laneNear(this.from.x, this.from.z, 600);
+    if (c) ctx.placePlayer(c.x, c.z, c.heading);
+    this.mk = marker(0xff7a1a, 5); ctx.scene.add(this.mk);
+    // 시내를 빠져나가는 IC: 지도에 있는 나들목 중 터미널에서 2km 넘게 떨어진 가까운 곳
+    const an = (k) => W.anchorNode && (W.anchorNode[k + '@hi'] || W.anchorNode[k]);
+    const B = W.bounds || { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 };
+    const ics = ['동광주IC', '광산IC', '산월IC', '문흥IC', '동림IC', '서광주IC'].map((k) => { const n = an(k); return n ? { name: k.replace('IC', ' 나들목 (IC)'), x: n.x, z: n.z } : null; })
+      .filter((p) => p && p.x > B.x0 && p.x < B.x1 && p.z > B.z0 && p.z < B.z1 && Math.hypot(p.x - this.from.x, p.z - this.from.z) > 1500)
+      .sort((a, b) => Math.hypot(a.x - this.from.x, a.z - this.from.z) - Math.hypot(b.x - this.from.x, b.z - this.from.z));
+    this.ic = ics[0] || null;
+    if (!this.ic) { const q = ctx.laneNear(this.from.x + 2500, this.from.z + 800, 900) || ctx.laneNear(this.from.x - 2500, this.from.z, 900); this.ic = q ? { name: '시 외곽 큰길', x: q.x, z: q.z } : { name: '시 외곽', x: this.from.x + 2000, z: this.from.z }; }
+    this.comfort = new Comfort(); this.board = 0;
+    ctx.toast('🚌 <b>직행 시외버스</b>예요! 중간 정류장 없이 서울까지 바로 가요. 먼저 <b>앞문을 열고</b> 손님을 다 태우세요', 'info', 6000);
+  }
+  navTarget() {
+    if (this.done) return null;
+    if (this.stage === 'city') return { key: 'xp-ic', dest: { name: this.ic.name, x: this.ic.x, z: this.ic.z, icon: '🛣️' } };
+    if (this.stage === 'seoul' && this.goal) return { key: 'xp-se', dest: { name: this.to.name, x: this.goal.x, z: this.goal.z, icon: '🚌' } };
+    return null;
+  }
+  onImpact(v) { if (v > 1.5) this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); }
+  doorOpen() { const d = this.ctx.P.obj && this.ctx.P.obj.doors; return d && d.length ? d[0].t > 0.7 : true; }
+  update(dt, ctx) {
+    this.t += dt; if (this.done || this.stage === 'trip') return;
+    const sim = ctx.P.sim, stopped = Math.abs(sim.kmh) < 2;
+    let main = '', sub = '';
+    if (this.stage === 'board') {
+      this.mk.visible = false;
+      if (stopped && this.doorOpen()) { this.board = Math.min(this.n, this.board + dt * 7); }
+      main = `🎫 승차권 확인 · 탑승 <b>${Math.floor(this.board)}/${this.n}</b>명`; sub = this.doorOpen() ? '손님이 타고 있어요...' : '👉 <b>앞문을 열어 주세요</b> (1번 키 · 🚪 버튼)';
+      if (Math.abs(sim.kmh) > 4 && this.board < this.n) { this.board = Math.max(0, this.board - 3); ctx.toast('아직 손님이 다 안 탔어요!', 'warn', 1500); }
+      if (this.board >= this.n) { if (this.doorOpen()) sub = '✅ 다 탔어요! <b>문을 닫고 출발하세요</b>'; else { this.stage = 'city'; this.t0 = this.t; ctx.toast(`🛣️ 출발! 시내를 빠져나가 <b>${this.ic.name}</b>까지 가요 · 직행이라 중간에 안 서요`, 'good', 4500); ctx.say && ctx.say('이 버스는 서울로 가는 직행버스입니다. 안전벨트를 매 주세요'); } }
+    } else if (this.stage === 'city') {
+      this.comfort.step(dt, sim, ctx);
+      const d = Math.hypot(sim.x - this.ic.x, sim.z - this.ic.z);
+      this.mk.visible = true; this.mk.position.set(this.ic.x, groundY(this.ic.x, this.ic.z), this.ic.z); bob(this.mk, this.t);
+      main = `고속도로 입구: <b>${this.ic.name}</b> <span class="m-dist">${(d / 1000).toFixed(1)}km</span>`; sub = `승객 ${this.n}명 · 승차감 ${Math.round(this.comfort.v)} · 🚏 정류장에 서지 마세요 (직행)`;
+      if (d < 45) this.highway();
+    } else if (this.stage === 'seoul') {
+      this.comfort.step(dt, sim, ctx);
+      const g = this.goal, d = Math.hypot(sim.x - g.x, sim.z - g.z);
+      this.mk.visible = true; this.mk.position.set(g.x, groundY(g.x, g.z), g.z); bob(this.mk, this.t);
+      main = `🏁 <b>${this.to.name}</b> 하차장 <span class="m-dist">${Math.round(d)}m</span>`; sub = `서울 시내예요 · 승차감 ${Math.round(this.comfort.v)}`;
+      if (d < 22 && stopped) { if (this.doorOpen()) this.finish(true); else sub = '👉 <b>도착! 앞문을 열어 손님을 내려 주세요</b>'; }
+    }
+    ctx.setMission(`<div class="m-route" style="background:#c0392b">직행</div><div class="m-body"><div class="m-title">${this.title}</div><div class="m-main">${main}</div><div class="m-sub">${sub}</div></div>`);
+  }
+  async highway() {
+    const ctx = this.ctx;
+    this.stage = 'trip'; ctx.setMission('');
+    const trip = { svc: '직행 · 호남 → 경부고속도로', to: this.to, min: 205, fare: 0, kind: 'xbus' };
+    const ok = await ctx.tripScene(trip, this.from, this.lite ? null : this.to.reg);
+    this.comfort.v = Math.min(100, this.comfort.v + 5); // 휴게소에서 쉬었어요
+    ctx.toast('☕ 정안 휴게소에서 15분 쉬었어요 · 서울요금소 통과!', 'info', 3500);
+    if (!ok || this.lite) return this.finish(false);
+    const q = ctx.laneNear(this.to.x + 700, this.to.z + 500, 700) || ctx.laneNear(this.to.x - 700, this.to.z, 900);
+    const g = ctx.hubCurb(this.to);
+    if (!q || !g) return this.finish(false);
+    ctx.placePlayer(q.x, q.z, q.heading); this.goal = g; this.stage = 'seoul';
+    ctx.toast(`🏙️ 서울 시내! 마지막으로 <b>${this.to.name}</b>까지 직접 가요`, 'good', 4000);
+  }
+  finish(drove) {
+    const ctx = this.ctx; this.done = true;
+    const st = this.comfort.stars(), base = 4200000, bonus = drove ? 800000 : 0, tip = st >= 4.5 ? 600000 : 0;
+    ctx.addMoney(base + bonus + tip, `🚌 직행 광주 → 서울 운행 완료${tip ? ' · 칭찬 보너스' : ''}`);
+    ctx.audio.coin();
+    ctx.summary({ title: '직행 광주 → 서울 도착!', grade: st >= 4.5 ? 'S' : st >= 4 ? 'A' : st >= 3 ? 'B' : 'C', rows: [['승객', this.n + '명'], ['운행 시간', '3시간 25분 (고속도로 빨리 가기 포함)'], ['승차감', starStr(st)], ['서울 시내 운전', drove ? '✅ 직접 도착' : '— (가벼운 모드: 생략)'], ['번 돈', won(base + bonus + tip)]] });
+  }
+  minimap() { const t = this.navTarget(); return t ? { target: t.dest } : {}; }
+  dispose(scene) { scene.remove(this.mk); }
+}
+
+// ===================== 🎁 골목 보물찾기 =====================
+// 가까운 골목 곳곳에 선물 상자가 숨어 있어요. 걸어서든 차로든 가까이 가면 주워요.
+// 지도엔 안 나오고, '따뜻해요 / 뜨거워요'로만 알려 줘요.
+export class TreasureMission {
+  constructor() { this.title = '골목 보물찾기'; this.t = 0; this.done = false; this.got = 0; this.money = 0; this.limit = 420; }
+  start(ctx) {
+    this.ctx = ctx;
+    const sim = ctx.P.sim;
+    const es = W.edges.filter((e) => e.kind === 'alley' && !e.bridge && !e.tunnel && e.len > 20 && Math.hypot((e.a.x + e.b.x) / 2 - sim.x, (e.a.z + e.b.z) / 2 - sim.z) < 650 && Math.hypot((e.a.x + e.b.x) / 2 - sim.x, (e.a.z + e.b.z) / 2 - sim.z) > 60);
+    this.boxes = [];
+    const N = Math.min(10, es.length);
+    for (let i = 0; i < N; i++) {
+      const e = es.splice(Math.floor(Math.random() * es.length), 1)[0];
+      const s = 0.2 + Math.random() * 0.6, side = Math.random() < 0.5 ? 1 : -1;
+      const dx = (e.b.x - e.a.x) / e.len, dz = (e.b.z - e.a.z) / e.len;
+      const x = e.a.x + (e.b.x - e.a.x) * s + dz * side * (e.hw + 0.6), z = e.a.z + (e.b.z - e.a.z) * s - dx * side * (e.hw + 0.6);
+      const gold = i === 0;
+      const g = this.giftMesh(gold);
+      g.position.set(x, groundY(x, z) + 0.35, z); ctx.scene.add(g);
+      this.boxes.push({ x, z, g, gold, on: true });
+    }
+    if (!this.boxes.length) { ctx.toast('여기 근처엔 골목이 없어요. 주택가로 가서 다시 해 보세요!', 'warn', 4000); this.done = true; return; }
+    ctx.toast(`🎁 근처 골목에 선물 상자 <b>${this.boxes.length}개</b>가 숨어 있어요! 지도엔 안 나와요 — 화면 위 온도계를 보고 찾아요 (하나는 🏆 황금 상자)`, 'info', 6500);
+  }
+  giftMesh(gold) {
+    const g = new THREE.Group();
+    const c = gold ? 0xffc83d : [0xe74c3c, 0x3498db, 0x2ecc71, 0x9b59b6][Math.floor(Math.random() * 4)];
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: gold ? 0.6 : 0, emissive: gold ? 0x553300 : 0x000000 }));
+    const rib = new THREE.MeshStandardMaterial({ color: gold ? 0xffffff : 0xffd23f });
+    const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.12), rib), r2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 0.62), rib);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.04, 6, 12), rib); bow.position.y = 0.36; bow.rotation.x = Math.PI / 2;
+    g.add(box, r1, r2, bow);
+    return g;
+  }
+  update(dt, ctx) {
+    if (this.done) return;
+    this.t += dt;
+    const P = ctx.P, x = P.onFoot ? P.px : P.sim.x, z = P.onFoot ? P.pz : P.sim.z;
+    let near = Infinity;
+    for (const b of this.boxes) {
+      if (!b.on) continue;
+      b.g.rotation.y += dt * 1.5; b.g.position.y = groundY(b.x, b.z) + 0.35 + Math.sin(this.t * 3 + b.x) * 0.1;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < (P.onFoot ? 1.6 : 3.2)) {
+        b.on = false; ctx.scene.remove(b.g); this.got++;
+        const m = b.gold ? 5000000 : (1 + Math.floor(Math.random() * 5)) * 200000;
+        this.money += m; ctx.addMoney(m, b.gold ? '🏆 황금 상자 발견!' : '🎁 선물 상자');
+        ctx.audio.coin();
+        if (this.got >= this.boxes.length) return this.finish();
+        continue;
+      }
+      near = Math.min(near, d);
+    }
+    const left = this.limit - this.t;
+    if (left <= 0) return this.finish();
+    const temp = near < 25 ? ['🔥', '앗 뜨거워! 바로 근처예요', '#e74c3c'] : near < 70 ? ['♨️', '뜨거워요!', '#e67e22'] : near < 150 ? ['☀️', '따뜻해요', '#f1c40f'] : near < 300 ? ['🌤️', '미지근해요', '#95a5a6'] : ['🧊', '차가워요... 다른 골목으로', '#3498db'];
+    ctx.setMission(`<div class="m-route" style="background:${temp[2]}">${temp[0]}</div><div class="m-body"><div class="m-title">${this.title} · ${this.got}/${this.boxes.length}개</div>
+      <div class="m-main"><b>${temp[1]}</b></div><div class="m-sub">⏱️ ${fmtT(left)} · 주운 돈 ${won(this.money)} · 걸어 다니면 골목 구석구석 들어갈 수 있어요 (E: 내리기)</div></div>`);
+  }
+  finish() {
+    this.done = true;
+    for (const b of this.boxes) if (b.on) this.ctx.scene.remove(b.g);
+    const n = this.got, N = this.boxes.length;
+    this.ctx.summary({ title: '골목 보물찾기 끝!', grade: n >= N ? 'S' : n >= N * 0.7 ? 'A' : n >= N * 0.4 ? 'B' : 'C', rows: [['찾은 상자', `${n} / ${N}개`], ['황금 상자', this.boxes.some((b) => b.gold && !b.on) ? '🏆 찾았어요!' : '못 찾았어요'], ['걸린 시간', fmtT(Math.min(this.t, this.limit))], ['번 돈', won(this.money)]] });
+  }
+  minimap() { return {}; }
+  dispose(scene) { for (const b of this.boxes || []) if (b.on) scene.remove(b.g); }
+}
