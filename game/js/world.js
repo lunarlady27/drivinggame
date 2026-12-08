@@ -1475,7 +1475,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   W.fillGaps = () => { // 노선 · 정류장을 만든 다음에 불러요 (정류장 자리에 건물이 서지 않게)
   const tf0 = performance.now();
   // 광주는 실제 건물(지도 데이터)만: 빈 곳을 채우는 가짜 건물은 세우지 않음
-  const n0 = blds.length, MAXF = REAL_ONLY ? 0 : LITE_W ? 9000 : 70000;
+  const n0 = blds.length, MAXF = REAL_ONLY ? 0 : LITE_W ? 7000 : 70000;
   // 실제 건물 지도(OSM)가 잘 그려진 곳은 안 채워요: 100m 칸마다 실제 건물 수
   const OB = new Map(), obk = (x, z) => Math.floor(x / 100) * 100003 + Math.floor(z / 100);
   for (let i = 0; i < (GJ.nOsm || n0); i++) { const b = blds[i]; if (b) { const k = obk(b[1], b[2]); OB.set(k, (OB.get(k) || 0) + 1); } }
@@ -1485,7 +1485,8 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   const DG = new Map(), DC = 100, dk = (x, z) => Math.floor(x / DC) * 100003 + Math.floor(z / DC);
   for (const e of W.edges) if (e.reg === 'gwangju' && !e.corr && e.kind !== 'highway') { const k = dk((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2); DG.set(k, (DG.get(k) || 0) + e.len); }
   const dense = (x, z) => { let t = 0; const i0 = Math.floor(x / DC), j0 = Math.floor(z / DC); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) t += DG.get((i0 + i) * 100003 + j0 + j) || 0; return t; };
-  const fillEdges = W.edges.filter((e) => e.reg === 'gwangju').sort((p, q) => (p.a.x * p.a.x + p.a.z * p.a.z) - (q.a.x * q.a.x + q.a.z * q.a.z)); // 시내 중심부터
+  const FC = (LITE_W && W.liteC) || { x: 0, z: 0 }, fd = (n) => (n.x - FC.x) ** 2 + (n.z - FC.z) ** 2;
+  const fillEdges = W.edges.filter((e) => e.reg === 'gwangju').sort((p, q) => fd(p.a) - fd(q.a)); // 시내(태블릿은 내 동네) 중심부터
   for (const e of fillEdges) {
     if (fill >= MAXF) break;
     if (e.reg !== 'gwangju' || e.corr || e.elevated || e.ramp || e.bridge || e.tunnel || e.len < 16) continue;
@@ -1503,7 +1504,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const s0 = (e.a.r || 6) + 3, s1 = e.len - (e.b.r || 6) - 3;
     const seed = Math.round(e.a.x * 7.13 + e.a.z * 3.71 + e.b.x * 1.9);
     // 골목 길가에 세워 둔 차 (한쪽씩 번갈아, 골목이 아주 좁으면 안 세움)
-    if (small && e.hw >= 2.5 && e.len > 34 && !e.bridge && !e.tunnel && PARK_N < (LITE_W ? 2500 : 16000)) {
+    if (small && e.hw >= 2.5 && e.len > 34 && !e.bridge && !e.tunnel && PARK_N < (LITE_W ? 1600 : 16000)) {
       let s = s0 + 3 + hrand(seed, 91) * 8, q = 0;
       while (s < s1 - 5) {
         const R = hrand(seed, 100 + q++); if (R < 0.45) { s += 8 + R * 10; continue; }
