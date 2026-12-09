@@ -5,7 +5,7 @@ import { clamp, lerp, smooth, fbm, mulberry, pick, canvasTex, roundRect, GEO, mx
 import { ROUTES, ROUTE_COLORS, GJ_TYPE, CARS, BUS_TYPES, STOP_SUFFIX, dongAt, guAt, COMPANY_INFO, REGION_COMPANIES } from './data.js';
 import { buildCar } from './models.js';
 // 큰 지도 자료는 타이틀이 뜬 다음 따로 받음 (처음 화면이 바로 나오게)
-let GJ = null, GH = null, GD = null, GP = null, GB = null, GG = null, GI = null, stopDB = null;
+let GB2 = null, GJ = null, GH = null, GD = null, GP = null, GB = null, GG = null, GI = null, stopDB = null;
 // 다른 도시 (가까이 가면 그때 지도 자료를 받아 붙임) — 지명: [이름, 위도, 경도, 반경 m]
 export const REGION_DEFS = [
   {
@@ -1364,7 +1364,7 @@ function boxOnRoad(cx, cz, hx, hz, ang) {
   return false;
 }
 let APT_OK = null;
-const REAL_ONLY = false; // 광주: 실제 건물 + 지도에 건물이 빠진 골목 동네만 집으로 채움 (실제 건물 있는 곳은 그대로)
+const REAL_ONLY = true; // 광주: 실제 건물만 (오픈스트리트맵 + 위성사진 건물 윤곽 Overture) — 지어서 채우지 않아요
 let ROAD_THRU = false; // 마지막 검사에서 도로 중심선이 건물을 지나갔는지
 let LITE_W = false; // 태블릿 가벼운 모드: 작은 집 일부 생략
 const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xbfc3c4, 0x9e7d68, 0xe9e4da];
@@ -1417,7 +1417,12 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     } else if (h >= 30) { mi = zk === 'apt' || zk === 'mixed' ? 1 : 2; }
     const pk = (arr) => arr[Math.floor(r3 * arr.length) % arr.length];
     col = mi === 1 ? pk(aptColors) : mi === 2 ? pk(officeC) : mi === 3 ? pk(factC) : pk(shopColors);
-    if (i >= GJ.nOsm && mi === 0 && h < 16) col = pk(VILLA_C); // 골목 다세대 · 빌라: 붉은 벽돌 · 베이지 · 회색 타일
+    if ((i >= GJ.nOsm || OVSET.has(b)) && mi === 0 && h < 16) col = pk(VILLA_C); // 골목 다세대 · 빌라: 붉은 벽돌 · 베이지 · 회색 타일
+    // 위성사진 건물 중 작은 집: 옥상 난간 · 물탱크 · (2층 이하) 경사 지붕
+    if (OVSET.has(b) && mi === 0 && h < 16 && area < 450 && n <= 6 && fill > 0.75 && !HOUSE.has(i)) {
+      const ux2 = Math.sin(sa), uz2 = Math.cos(sa), ca = (u0 + u1) / 2, cl = (w0 + w1) / 2;
+      HOUSE.set(i, { t: h < 7.6 ? 1 : 2, cx: ca * ux2 - cl * uz2, cz: ca * uz2 + cl * ux2, ang: sa, w: bLen, d: bWid, fx: -uz2, fz: ux2, r: r1 * 0.7 + r3 * 0.3 });
+    }
     // 충돌 상자 (가장 긴 변 방향)
     let bl = 0, ang = 0;
     for (let k = 0; k < n; k++) { const k2 = (k + 1) % n, dx = b[1 + k2 * 2] - b[1 + k * 2], dz = b[2 + k2 * 2] - b[2 + k * 2], l = Math.hypot(dx, dz); if (l > bl) { bl = l; ang = Math.atan2(dx, dz); } }
@@ -1487,12 +1492,13 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   const dense = (x, z) => { let t = 0; const i0 = Math.floor(x / DC), j0 = Math.floor(z / DC); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) t += DG.get((i0 + i) * 100003 + j0 + j) || 0; return t; };
   const FC = (LITE_W && W.liteC) || { x: 0, z: 0 }, fd = (n) => (n.x - FC.x) ** 2 + (n.z - FC.z) ** 2;
   const fillEdges = W.edges.filter((e) => e.reg === 'gwangju').sort((p, q) => fd(p.a) - fd(q.a)); // 시내(태블릿은 내 동네) 중심부터
+  const PARK_MAX = LITE_W ? 1600 : 16000;
   for (const e of fillEdges) {
-    if (fill >= MAXF) break;
+    if (fill >= MAXF && PARK_N >= PARK_MAX) break;
     if (e.reg !== 'gwangju' || e.corr || e.elevated || e.ramp || e.bridge || e.tunnel || e.len < 16) continue;
     if (e.kind !== 'city' && e.kind !== 'alley') continue;
     const mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2, dn = dense(mx, mz);
-    if (e.osm <= 3 || mapped(mx, mz) > 25 || dn < 900) continue; // 큰길 · 실제 건물이 그려진 동네 · 길이 드문 곳은 그대로
+    if (e.osm <= 3 || dn < 700) continue;
     let zk = zoneOf(mx, mz);
     if ((zk === 'rural' || zk === 'mixed') && dn > 1400) zk = 'mixed'; else if (zk === 'rural' && dn > 700) zk = 'town';
     if (zk === 'park' || zk === 'campus') continue;
@@ -1504,7 +1510,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const s0 = (e.a.r || 6) + 3, s1 = e.len - (e.b.r || 6) - 3;
     const seed = Math.round(e.a.x * 7.13 + e.a.z * 3.71 + e.b.x * 1.9);
     // 골목 길가에 세워 둔 차 (한쪽씩 번갈아, 골목이 아주 좁으면 안 세움)
-    if (small && e.hw >= 2.5 && e.len > 34 && !e.bridge && !e.tunnel && PARK_N < (LITE_W ? 1600 : 16000)) {
+    if (small && e.hw >= 2.5 && e.len > 34 && !e.bridge && !e.tunnel && PARK_N < PARK_MAX && zk !== 'park' && zk !== 'rural') {
       let s = s0 + 3 + hrand(seed, 91) * 8, q = 0;
       while (s < s1 - 5) {
         const R = hrand(seed, 100 + q++); if (R < 0.45) { s += 8 + R * 10; continue; }
@@ -1517,6 +1523,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
         s += 7 + hrand(seed, 500 + q) * 14;
       }
     }
+    if (fill >= MAXF || mapped(mx, mz) > 25 || dn < 900) continue; // 실제 건물이 있는 동네는 그대로 (지어서 채우지 않음)
     for (const side of [1, -1]) {
       let s = s0, q = 0;
       while (s < s1 - 6 && fill < MAXF) {
@@ -1622,6 +1629,7 @@ W.shopNear = (x, z, R = 2.6) => {
 };
 // ---- 골목 집 꾸미기: 옥상 난간 · 물탱크 · 경사 지붕 · 담장과 대문 · 실외기 ----
 const HOUSE = new Map();
+const OVSET = new WeakSet(); // 위성사진 기반 건물 (Overture)
 const PARKC = new Map(); let PARK_N = 0;
 const PCAR_C = [0xf2f2f2, 0x1a1a1a, 0x9aa0a6, 0x2a3f6a, 0x6a1f1f, 0xd8d4c8, 0x3a3a3a, 0xbfc5cc, 0x355a3a, 0xe0b030];
 // 골목 주차 차 (가벼운 상자 모양 · 칸과 같이 만들고 지움)
@@ -1699,7 +1707,8 @@ function houseExtras(acc, i, hs, h, colHex) {
     // 다가구: 실외기 · 가스 배관 (옆벽)
     if (hs.t === 2) { const fl = Math.max(2, Math.floor(h / 2.9)); for (let k = 1; k < fl; k++) { const y = k * 2.9 + 0.2; box(W2, W2 + 0.45, -D2 + 1 + (k % 2) * 1.5, -D2 + 1.8 + (k % 2) * 1.5, y, y + 0.6, 0xe6e6e2); } box(-W2 - 0.12, -W2, D2 - 0.6, D2 - 0.48, 0, h, 0xd4a017, false); }
   }
-  // 1층 현관 · 대문 쪽
+  // 1층 현관 · 대문 쪽 (골목 방향을 아는 집만)
+  if (hs.gap === undefined) return;
   if (hs.t === 1) {
     // 담장 + 대문 (집 앞 골목 쪽, 마당을 두고)
     const L = D2 + hs.gap - 0.35, wh = 1.7, wcol = WALL_C[Math.floor(r * 131) % WALL_C.length], gc = GATE_C[Math.floor(r * 53) % GATE_C.length];
@@ -1901,7 +1910,7 @@ export const buildingProgress = () => (BG.cells.length ? BG.done / BG.cells.leng
 
 export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const tick = () => new Promise((r) => setTimeout(r, 0));
-  if (!GJ) { progress(0.02, '광주 실제 지도 자료를 받는 중...'); [GJ, GH, GD, GP, GB, GG, GI] = await Promise.all([loadData('gjmap'), loadData('gjhwy').catch(() => null), loadData('hw_daejeon').catch(() => null), loadData('rp_gwangju').catch(() => null), loadData('hw_busan').catch(() => null), loadData('hw_daegu').catch(() => null), loadData('hw_incheon').catch(() => null)]); }
+  if (!GJ) { progress(0.02, '광주 실제 지도 자료를 받는 중...'); [GJ, GH, GD, GP, GB, GG, GI, GB2] = await Promise.all([loadData('gjmap'), loadData('gjhwy').catch(() => null), loadData('hw_daejeon').catch(() => null), loadData('rp_gwangju').catch(() => null), loadData('hw_busan').catch(() => null), loadData('hw_daegu').catch(() => null), loadData('hw_incheon').catch(() => null), loadData('gjbld2').catch(() => null)]); }
   // 실제 지도(오픈스트리트맵) 데이터가 있으면 그걸로 도로망을 만듦
   // 태블릿 가벼운 모드: 짧은 골목길(전체 길의 60%)은 빼고 만듦 → 차선 · 표지 · 메모리가 크게 줄어요
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
@@ -1915,6 +1924,13 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     blds: m.blds.filter((b) => inR(b[1], b[2])),
     water: m.water.filter((w) => { for (let i = 1; i < w.length; i += 2) if (inR(w[i], w[i + 1])) return true; return false; }),
     rail: m.rail.filter((r) => { for (let i = 0; i < r.length; i += 2) if (inR(r[i], r[i + 1])) return true; return false; }) });
+  if (GJ && GB2 && !GJ.ovMerged) {
+    // 위성사진 건물 합치기 — 태블릿은 내 동네 것만 남기고, 받은 원본은 바로 버려 메모리 아끼기
+    const keep = opts.lite && W.liteC ? GB2.filter((b) => inR(b[1], b[2])) : GB2;
+    for (const b of keep) OVSET.add(b);
+    GJ = { ...GJ, blds: GJ.blds.concat(keep), ovMerged: true }; GB2 = null;
+    try { const D = globalThis.__RKD; if (D) { delete D.gjbld2; if (opts.lite) delete D.gjmap; } } catch (e) { /* 무시 */ }
+  }
   if (GJ && GJ.nodes && opts.lite) GJ = liteMap(GJ);
   if (GJ && GJ.nodes) { buildNetworkOSM(GJ); OG.cell = 5; } else buildNetwork(opts.extraRoads || []);
   // 지도 범위
