@@ -1,5 +1,6 @@
 // ===================== 월드 (실제 광주 지도) =====================
 import { loadData } from './dataload.js';
+import REGION_ROUTES from './regionroutes.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth, fbm, mulberry, pick, canvasTex, roundRect, GEO, mx, Merger, boxUV, TAU, MinHeap } from './util.js';
 import { ROUTES, ROUTE_COLORS, GJ_TYPE, CARS, BUS_TYPES, STOP_SUFFIX, dongAt, guAt, COMPANY_INFO, REGION_COMPANIES } from './data.js';
@@ -323,6 +324,13 @@ export const REGION_DEFS = [
     routes: [],
   },
 ];
+// 다른 도시 실제 노선 (오픈스트리트맵): 목록 합치고, 노선 자료 파일 연결
+for (const d of REGION_DEFS) {
+  const L = REGION_ROUTES[d.id]; if (!L) continue;
+  const have = new Set((d.real || []).map((r) => r[1]));
+  d.real = [...(d.real || []), ...L.filter((r) => !have.has(r[1]))];
+  if (!d.extra) d.extra = `./rp_${d.id}.js`;
+}
 import { initCorridor, corrGround, registerCorridor, CORR } from './corridor.js';
 import { initRegion, regionAt, regionWater } from './region.js';
 import { addPlaces, markSchoolZones } from './places.js';

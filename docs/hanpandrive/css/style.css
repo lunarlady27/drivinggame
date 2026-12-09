@@ -1369,3 +1369,5 @@ body:not(.pads) #gearsel { display: none; }
 .sleep-fade b { color: #fff; font-size: 34px; }
 @keyframes sleepFade { 0% { opacity: 0 } 25% { opacity: 1 } 75% { opacity: 1 } 100% { opacity: 0 } }
 .tip.big { line-height: 1.8; font-size: 14px; }
+.ctabs { flex-wrap: wrap; margin-bottom: 6px; }
+.ctabs button { font-weight: 800; }

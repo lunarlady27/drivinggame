@@ -183,7 +183,7 @@ const RENDER = {
 
 // ===== 버스 운행 준비 =====
 export const openBusSetup = () => busSetup('bus');
-let busPick = { route: ROUTES[0].id, bus: 'company', type: 'all' };
+let busPick = { route: ROUTES[0].id, bus: 'company', type: 'all', city: 'gwangju' };
 function busSetup(modeId) {
   current = 'bussetup';
   $$('.screen').forEach((s) => s.classList.toggle('show', s.id === 's-bussetup'));
@@ -192,7 +192,11 @@ function busSetup(modeId) {
   const buses = S.owned.filter((o) => BY_ID[o.id] && BY_ID[o.id].type === 'bus');
   // 지도가 아직 준비 중이면(노선이 비어 있으면) 기본 노선 목록으로 — 빈 목록이면 오류가 났었음
   const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.gjPending || []), ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
-  const routes = () => { const l = routes0(); if (modeId !== 'realbus') return l; const r = l.filter((x) => x.real && !x.regionName); return r.length ? r : l.filter((x) => x.real); }; // 실제 노선 운행: 광주 실제 노선만
+  // 🏙️ 도시 고르기: 광주 + 다른 도시(그 도시 지도는 출발할 때 받아요)
+  const cityOf = (x) => x.region || 'gwangju';
+  const routesAll = () => { const l = routes0(); return modeId === 'realbus' ? l.filter((x) => x.real || x.region) : l; };
+  const routes = () => { const l = routesAll().filter((x) => cityOf(x) === (busPick.city || 'gwangju')); return l.length ? l : routesAll().filter((x) => cityOf(x) === 'gwangju'); };
+  const cities = () => { const cnt = {}; for (const x of routesAll()) cnt[cityOf(x)] = (cnt[cityOf(x)] || 0) + 1; const defs = (app.W && app.W.regionDefs) || []; return [['gwangju', '광주'], ...defs.map((d) => [d.id, d.name])].filter(([k]) => cnt[k]).map(([k, n]) => [k, n, cnt[k]]); };
   const coName = (r) => app.companyName ? app.companyName(r) : (COMPANY_INFO.find((c) => c.id === r.company) || COMPANY_INFO[0]).name;
   const noRoute = modeId === 'passenger' || modeId === 'express';
   const draw = () => {
@@ -211,11 +215,13 @@ function busSetup(modeId) {
     const T = BUS_TYPES[sel.type] || BUS_TYPES.trunk;
     const model = (app.routeModel && app.routeModel(sel)) || T.models[0];
     const tabs = [['all', '전체', '#36d1c4'], ...Object.entries(BUS_TYPES).map(([k, v]) => [k, v.ko, v.color])];
-    $('#bs-routes').innerHTML = `<div class="tabs rtabs">${tabs.map(([k, n, c]) => `<button class="${busPick.type === k ? 'sel' : ''}" data-t="${k}"><i style="background:${c}"></i>${n} <small>${k === 'all' ? all.length : all.filter((r) => r.type === k).length}</small></button>`).join('')}</div>
+    const cs = cities();
+    $('#bs-routes').innerHTML = (cs.length > 1 ? `<div class="tabs ctabs">${cs.map(([k, n, c]) => `<button class="${(busPick.city || 'gwangju') === k ? 'sel' : ''}" data-city="${k}">🏙️ ${n} <small>${c}</small></button>`).join('')}</div>${(busPick.city || 'gwangju') !== 'gwangju' ? `<div class="tip">🗺️ <b>${(cs.find((c) => c[0] === busPick.city) || [])[1] || ''}</b> 지도는 출발할 때 받아요 (처음엔 조금 걸려요)</div>` : ''}` : '') + `<div class="tabs rtabs">${tabs.map(([k, n, c]) => `<button class="${busPick.type === k ? 'sel' : ''}" data-t="${k}"><i style="background:${c}"></i>${n} <small>${k === 'all' ? all.length : all.filter((r) => r.type === k).length}</small></button>`).join('')}</div>
       <div class="rlist">${all.filter((r) => busPick.type === 'all' || r.type === busPick.type).map((r) => `<button class="route-row ${busPick.route === r.id ? 'sel' : ''}" data-r="${r.id}"><span class="rno" style="background:${r.color}">${r.id}</span><span><b>${r.name}${r.custom ? ' <em class="tag">내 노선</em>' : ''}${r.real ? ` <em class="tag real">실제 노선${(S.realDone || {})[r.id] ? ' · 🏅 완주 ' + S.realDone[r.id] + '번' : ''}</em>` : ''}</b><small>${r.dest}</small><small class="rmeta">${r.regionName && !r.stops ? `🗺️ ${r.regionName} — 고르면 ${r.regionName} 지도를 받아요 · ` : r.regionName ? `${r.regionName} · ` : ''}${BUS_TYPES[r.type]?.ko || ''} · 정류장 ${r.stops ? r.stops.length : '-'}곳 · ${r.len ? (r.len / 1000).toFixed(1) + 'km' : ''} · ${coName(r)}</small></span></button>`).join('')}</div>`;
     $('#bs-buses').innerHTML = `<div class="tip">🚌 <b>${T.ko}버스</b> — ${T.desc}${T.stopEvery > 1 ? '<br>⚡ 급행·좌석은 주요 정류장에만 서요.' : ''}</div>` + [`<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:${T.color}">회사</span><span><b>${coName(sel)} 배차 버스 · ${vehTitle(BY_ID[model])}</b><small>노선 유형에 맞는 회사 버스로 무료 운행</small></span></button>`,
       ...buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${vehTitle(BY_ID[o.id])}</b><small>${o.plate} · ${o.company}</small></span></button>`)].join('');
     $$('#bs-routes [data-t]').forEach((b) => b.onclick = () => { busPick.type = b.dataset.t; draw(); });
+    $$('#bs-routes [data-city]').forEach((b) => b.onclick = () => { busPick.city = b.dataset.city; busPick.type = 'all'; busPick.route = null; draw(); drawDir(); });
     $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); drawDir(); });
     $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
   };
