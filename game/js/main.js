@@ -84,7 +84,7 @@ const QF = Q === 'high' ? 1 : Q === 'medium' ? 0.8 : ULTRA ? 0.32 : LITE ? 0.42 
 
 // ===================== 렌더러 =====================
 const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low', powerPreference: 'high-performance', stencil: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.75 : LITE ? 1 : 1.15)); // 앞 화면이 흐리지 않게 (예전보다 선명하게)
+renderer.setPixelRatio(Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15)); // 앞 화면이 흐리지 않게 (예전보다 선명하게)
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -797,12 +797,12 @@ function dashOverlay() {
   m.visible = true; if (o.dashHood) o.dashHood.visible = P.spec.type === 'bus'; // 승용차는 계기판 갓이 바늘을 가려서 숨김
   if (dashHi.style.maskImage) dashHi.style.webkitMaskImage = dashHi.style.maskImage = '';
   // 화면 위 겹침 그림은 고개를 돌리면 원근이 어긋나서 쓰지 않고, 3D 계기판 그대로 (선명하게: 비등방 필터)
-  if (P.spec.type !== 'bus') {
-    // 승용차: 계기판 그림을 3D 자리 위에 그대로 덮어 그림 (핸들 위로 보이고 선명, 고개 돌리면 차 안에 붙어서 같이 움직임)
+  {
+    // 버스·승용차 모두: 계기판 그림을 3D 자리 위에 그대로 덮어 그림 (핸들 위로 보이고 선명, 고개 돌리면 차 안에 붙어서 같이 움직임)
     m.visible = !placeOverlay(dashHi, m, o.dash.tex.userData.canvas);
     window.__dashWhy = 'overlay';
-    G.dashLift = 0.04;
-    return;
+    G.dashLift = P.spec.type === 'bus' ? 0.03 : 0.04;
+    if (dashHi.style.display !== 'none') return;
   }
   if (dashHi.style.display !== 'none') dashHi.style.display = 'none';
   const tx = o.dash.tex; if (tx.anisotropy !== MAXANI) { tx.anisotropy = MAXANI; tx.needsUpdate = true; }
@@ -1456,7 +1456,7 @@ const app = {
   navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
   stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
   inGame: () => G.state === 'play' || G.state === 'pause',
-  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.75 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
+  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
   toHub(id) { const h = HUBS.find((x) => x.id === id); if (!h) return; const q = hubCurb(h) || { x: h.x, z: h.z, heading: 0 }; placePlayer(q.x, q.z, q.heading); },
   teleport(k) {
@@ -2455,6 +2455,7 @@ addEventListener('resize', () => {
 
 // ===================== HUD =====================
 const speedo = $('#speedo'), sg = speedo.getContext('2d');
+const SPD_SC = Math.max(2, Math.min(3, Math.ceil(devicePixelRatio || 1))); speedo.width = 300 * SPD_SC; speedo.height = 230 * SPD_SC; // 화면 픽셀에 맞춰 선명하게 (태블릿에서 흐릿하던 문제)
 const mini = $('#minimap'), mg = mini.getContext('2d');
 function updateRoadHud() {
   const r = G.road;
@@ -2483,8 +2484,8 @@ function updateHud(dt) {
     if ($('#status').innerHTML !== html) $('#status').innerHTML = html;
   }
   // 속도계
-  const w = speedo.width, h = speedo.height;
-  sg.clearRect(0, 0, w, h);
+  const w = 300, h = 230;
+  sg.setTransform(SPD_SC, 0, 0, SPD_SC, 0, 0); sg.clearRect(0, 0, w, h);
   const kmh = sim.kmh, max = P.spec.type === 'bus' ? 120 : 260;
   const cx = w / 2, cy = h * 0.62, r = h * 0.48;
   sg.lineWidth = 16; sg.lineCap = 'round';
@@ -2513,12 +2514,13 @@ function updateHud(dt) {
   sg.font = '900 40px "Noto Sans KR", sans-serif'; sg.fillStyle = gear === 'R' ? '#ffb21a' : '#fff'; sg.fillText(gear, cx, cy - 66);
   // rpm / 연료
   const rp = P.spec.ev ? Math.max(0, G.thrIn) : sim.rpm / sim.redline;
-  sg.fillStyle = 'rgba(255,255,255,0.12)'; sg.fillRect(cx - 120, h - 34, 240, 10);
-  sg.fillStyle = P.spec.ev ? '#4aa3ff' : rp > 0.9 ? '#ff4d3d' : '#ffb21a'; sg.fillRect(cx - 120, h - 34, 240 * clamp(rp, 0, 1), 10);
-  sg.fillStyle = 'rgba(255,255,255,0.12)'; sg.fillRect(cx - 120, h - 18, 240, 10);
-  sg.fillStyle = P.own.fuel < 15 ? '#ff4d3d' : '#2ee06a'; sg.fillRect(cx - 120, h - 18, 2.4 * P.own.fuel, 10);
-  sg.font = '600 16px "Noto Sans KR", sans-serif'; sg.fillStyle = '#9fb3c0'; sg.textAlign = 'left';
-  sg.fillText(P.spec.ev ? '출력' : 'RPM', 8, h - 24); sg.fillText(P.spec.ev ? '배터리' : '연료', 8, h - 8);
+  const bx = 70, bw = 220; // 글씨(왼쪽)와 막대가 겹치지 않게
+  sg.fillStyle = 'rgba(255,255,255,0.12)'; sg.fillRect(bx, h - 34, bw, 10);
+  sg.fillStyle = P.spec.ev ? '#4aa3ff' : rp > 0.9 ? '#ff4d3d' : '#ffb21a'; sg.fillRect(bx, h - 34, bw * clamp(rp, 0, 1), 10);
+  sg.fillStyle = 'rgba(255,255,255,0.12)'; sg.fillRect(bx, h - 18, bw, 10);
+  sg.fillStyle = P.own.fuel < 15 ? '#ff4d3d' : '#2ee06a'; sg.fillRect(bx, h - 18, bw * clamp(P.own.fuel / 100, 0, 1), 10);
+  sg.font = '700 15px "Noto Sans KR", sans-serif'; sg.fillStyle = '#9fb3c0'; sg.textAlign = 'right';
+  sg.fillText(P.spec.ev ? '출력' : 'RPM', bx - 8, h - 24); sg.fillText(P.spec.ev ? '배터리' : '연료', bx - 8, h - 8);
   // 미니맵
   if (G.frame % 2 === 0) drawMinimap();
   if (G.bigMap && G.frame % 10 === 0) {

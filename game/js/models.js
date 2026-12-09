@@ -1004,6 +1004,7 @@ function busEnd(W, H, skirt, topY, cr, bulge, lean, wsBot, draw) {
 // 가상 광고 (실제 회사 · 상표 아님)
 const BUS_ADS = [['🥛 빛고을 우유', '#2b7bd8', '#59b0ff', '아침마다 고소하게'], ['🎮 빛고을 게임방', '#7b3fe4', '#ff5fa2', '친구랑 한 번 더!'], ['📚 무등 학원', '#1f8a5b', '#58c98f', '꿈을 키우는 공부방'], ['🍗 바삭 치킨', '#e0632b', '#ffb03b', '오늘 저녁은 치킨!'], ['🦷 웃음 치과', '#00a0b0', '#7fe0e8', '건강한 이, 환한 웃음'], ['🚲 초록 자전거', '#2e7d32', '#9ccc65', '가까운 길은 자전거로']];
 let adSeed = 0;
+let HOOD_ARCH = null, HOOD_MAT = null;
 export function buildBus(spec, opts = {}) {
   const L = spec.len, W = spec.wid, H = spec.hei, low = spec.low, lod = !!opts.lod;
   const country = spec.style === 'country';
@@ -1015,7 +1016,7 @@ export function buildBus(spec, opts = {}) {
   group.add(body);
   const obj = { group, body, wheels: [], spec, isBus: true, doors: [], wipers: [], mirrors: [] };
   const floorY = low ? 0.36 : country ? 0.75 : coach ? 1.25 : 0.98;
-  const skirt = 0.3, topY = H - 0.32, roofY = topY;
+  const skirt = 0.3, topY = H - (coach ? 0.5 : 0.46), roofY = H - 0.32; // 지붕 모서리를 더 크게 둥글려서 각져 보이지 않게
   const r = country ? 0.4 : 0.5;
   const fo = country ? 1.45 : coach ? 2.45 : 2.55;
   const zF = L / 2 - fo, zR = zF - spec.wb;
@@ -1203,8 +1204,8 @@ export function buildBus(spec, opts = {}) {
   const rs = new THREE.Shape();
   const capR = H - topY;
   rs.moveTo(-W / 2, topY - 0.01); rs.lineTo(W / 2, topY - 0.01);
-  for (let k = 1; k <= 6; k++) { const ph = (k / 6) * Math.PI / 2; rs.lineTo(W / 2 - capR * (1 - Math.cos(ph)), topY + capR * Math.sin(ph)); }
-  for (let k = 0; k <= 6; k++) { const ph = Math.PI / 2 - (k / 6) * Math.PI / 2; rs.lineTo(-(W / 2 - capR * (1 - Math.cos(ph))), topY + capR * Math.sin(ph)); }
+  for (let k = 1; k <= 8; k++) { const ph = (k / 8) * Math.PI / 2; rs.lineTo(W / 2 - capR * (1 - Math.cos(ph)), topY + capR * Math.sin(ph)); }
+  for (let k = 0; k <= 8; k++) { const ph = Math.PI / 2 - (k / 8) * Math.PI / 2; rs.lineTo(-(W / 2 - capR * (1 - Math.cos(ph))), topY + capR * Math.sin(ph)); }
   rs.closePath();
   const rg = new THREE.ExtrudeGeometry(rs, { depth: sideL, bevelEnabled: false });
   rg.translate(0, 0, -sideL / 2 + sideZ);
@@ -1219,7 +1220,8 @@ export function buildBus(spec, opts = {}) {
   };
   if (spec.ev) fairing(-L / 2 + 0.5, L / 2 - 2.8, 0.42, roofMat);
   else if (spec.cng) fairing(-1.5, L / 2 - 2.0, 0.4, roofMat);
-  else M.add(GEO.box, MAT.grey, mx(0, H + 0.14, country ? -0.5 : -1.0, 0, 0, 0, 1.6, 0.28, 1.6));
+  else { const ac = new THREE.Shape(); const aw = 0.8, al = 0.8, ar = 0.3; ac.moveTo(-aw + ar, -al); ac.lineTo(aw - ar, -al); ac.quadraticCurveTo(aw, -al, aw, -al + ar); ac.lineTo(aw, al - ar); ac.quadraticCurveTo(aw, al, aw - ar, al); ac.lineTo(-aw + ar, al); ac.quadraticCurveTo(-aw, al, -aw, al - ar); ac.lineTo(-aw, -al + ar); ac.quadraticCurveTo(-aw, -al, -aw + ar, -al);
+    const acg = new THREE.ExtrudeGeometry(ac, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3, curveSegments: 5 }); acg.rotateX(-Math.PI / 2); acg.translate(0, H - 0.02, country ? -0.5 : -1.0); M.add(acg, roofMat); acg.dispose(); } // 둥근 에어컨 덮개
 
   // ---- 바닥/하부/휠하우스 ----
   // 바퀴 자리를 피해서 바닥판을 까는 함수
@@ -1498,9 +1500,9 @@ export function buildBus(spec, opts = {}) {
     const hoodM = new Merger();
     // 계기판 테두리(검은 판) · 위쪽 갓은 계기판보다 앞(차 앞쪽) · 위로 — 운전석 눈높이에서 바늘이 가리지 않게
     hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.17, fz - 0.47, 0.42, 0, 0, 0.74, 0.31, 0.03));
-    hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.35, fz - 0.4, -0.25, 0, 0, 0.78, 0.03, 0.16));
-    hoodM.add(GEO.box, dashM, mx(dx + 0.38, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17));
-    hoodM.add(GEO.box, dashM, mx(dx - 0.38, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17));
+    // 둥근 갓 (반원 아치) — 각진 상자 대신
+    if (!HOOD_ARCH) { HOOD_ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, true, -Math.PI / 2, Math.PI); HOOD_ARCH.rotateX(-Math.PI / 2); HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.8, side: THREE.DoubleSide }); }
+    hoodM.add(HOOD_ARCH, HOOD_MAT, mx(dx, dFloor + 1.12, fz - 0.43, 0.42, 0, 0, 0.84, 0.5, 0.2));
     const hoodG = new THREE.Group(); hoodM.build(hoodG); body.add(hoodG); obj.dashHood = hoodG;
     // 운전석 오른쪽 스위치 판 (비스듬히)
     cockpit.add(GEO.box, dashM, mx(dx - 0.78, dFloor + 1.0, fz - 0.78, -1.0 + Math.PI / 2, 0.45, 0, 0.5, 0.42, 0.06));

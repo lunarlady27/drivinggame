@@ -887,10 +887,10 @@ function makeTextures() {
       }
     } else if (kind === 'shop') {
       g.fillStyle = night ? '#000' : '#e6e2da'; g.fillRect(0, 0, w, h);
-      for (let fy = 0; fy < 2; fy++) for (let fx = 0; fx < 2; fx++) {
-        const x = fx * 128 + 18, y = fy * 128 + 26;
-        if (night) { g.fillStyle = lit() ? '#ffe6b8' : '#000'; g.fillRect(x, y, 92, 70); }
-        else { g.fillStyle = '#4f6578'; g.fillRect(x, y, 92, 70); g.fillStyle = '#ddd'; g.fillRect(x + 44, y, 4, 70); }
+      for (let fx = 0; fx < 2; fx++) {
+        const x = fx * 128 + 18, y = 70;
+        if (night) { g.fillStyle = lit() ? '#ffe6b8' : '#000'; g.fillRect(x, y, 92, 110); }
+        else { const gr = g.createLinearGradient(x, y, x, y + 110); gr.addColorStop(0, '#8aa3b6'); gr.addColorStop(1, '#3f5466'); g.fillStyle = gr; g.fillRect(x, y, 92, 110); g.fillStyle = '#e8e8e4'; g.fillRect(x + 44, y, 4, 110); g.fillRect(x - 4, y + 110, 100, 6); g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x + 4, y + 4, 18, 40); }
       }
     } else {
       g.fillStyle = night ? '#000' : '#b9bfc4'; g.fillRect(0, 0, w, h);
@@ -898,6 +898,39 @@ function makeTextures() {
     }
   }, { repeat: true });
   for (const k of ['office', 'apt', 'shop', 'factory']) { T[k] = win(false, k); T[k + 'N'] = win(true, k); }
+  // ---- 골목 주택 벽 4가지 (한 칸 = 가로 8m × 한 층 3m) ----
+  // res0 붉은 벽돌 다가구 · res1 타일 빌라(베란다 난간) · res2 미장 단독주택(방범창) · res3 회색 석재 상가주택
+  const brick = (g, x0, y0, w, h, base, jit) => {
+    g.fillStyle = '#d9d2c4'; g.fillRect(x0, y0, w, h);
+    for (let y = y0, r = 0; y < y0 + h; y += 9, r++) for (let x = x0 - (r % 2 ? 11 : 0); x < x0 + w; x += 22) {
+      const v = (Math.random() - 0.5) * jit; g.fillStyle = `rgb(${base[0] + v},${base[1] + v * 0.6},${base[2] + v * 0.5})`; g.fillRect(Math.max(x0, x + 1), y + 1, Math.min(20, x0 + w - x - 1), 7);
+    }
+  };
+  const resTex = (night, style) => canvasTex(512, 192, (g, w, h) => {
+    const lit = () => Math.random() < 0.5;
+    if (night) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); }
+    else if (style === 0) brick(g, 0, 0, w, h, [150, 72, 52], 40);
+    else if (style === 1) { g.fillStyle = '#ece6d8'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(0,0,0,.07)'; for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (let y = 0; y < h; y += 24) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } }
+    else if (style === 2) noiseFill(g, w, h, '#efe9dc', 14);
+    else { g.fillStyle = '#b8b6b0'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 32) for (let x = (y / 32) % 2 ? -32 : 0; x < w; x += 64) { g.fillStyle = `rgb(${170 + Math.random() * 25},${168 + Math.random() * 25},${160 + Math.random() * 25})`; g.fillRect(x + 1, y + 1, 62, 30); } }
+    const winA = (x, y, ww, hh, grille) => {
+      if (night) { g.fillStyle = lit() ? (Math.random() < 0.6 ? '#ffd9a0' : '#d8ecff') : '#050505'; g.fillRect(x, y, ww, hh); return; }
+      g.fillStyle = '#e9ebea'; g.fillRect(x - 4, y - 4, ww + 8, hh + 8); // 알루미늄 창틀
+      const gr = g.createLinearGradient(x, y, x + ww, y + hh); gr.addColorStop(0, '#9fb6c6'); gr.addColorStop(0.6, '#5f7584'); gr.addColorStop(1, '#495d6b'); g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+      g.fillStyle = '#e9ebea'; g.fillRect(x + ww / 2 - 2, y, 4, hh); // 미닫이 가운데
+      g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(x + 4, y + 4, ww * 0.18, hh * 0.5);
+      if (Math.random() < 0.35) { g.fillStyle = Math.random() < 0.5 ? 'rgba(240,235,220,.85)' : 'rgba(200,215,230,.8)'; g.fillRect(x + 2, y + 2, ww / 2 - 4, hh - 4); } // 커튼
+      if (grille) { g.strokeStyle = '#5a5f63'; g.lineWidth = 3; for (let gx = x + 8; gx < x + ww; gx += 14) { g.beginPath(); g.moveTo(gx, y - 2); g.lineTo(gx, y + hh + 2); g.stroke(); } g.beginPath(); g.moveTo(x - 4, y + hh * 0.5); g.lineTo(x + ww + 4, y + hh * 0.5); g.stroke(); }
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 6, y + hh + 4, ww + 12, 4); // 창턱 그림자
+    };
+    if (style === 0) { winA(46, 46, 150, 92, Math.random() < 0.5); winA(300, 46, 150, 92, Math.random() < 0.5); if (!night) { g.fillStyle = '#c9c9c4'; g.fillRect(0, h - 10, w, 10); g.fillStyle = '#e3e3df'; g.fillRect(232, 70, 40, 40); g.fillStyle = '#8f9599'; g.fillRect(238, 76, 28, 28); } }
+    else if (style === 1) {
+      // 베란다 창 + 난간 (빌라)
+      for (const x of [24, 270]) { winA(x, 22, 218, 118, false); if (!night) { g.fillStyle = '#5b6066'; g.fillRect(x - 8, 120, 234, 6); for (let k = x - 6; k < x + 226; k += 12) g.fillRect(k, 126, 3, 40); g.fillRect(x - 8, 164, 234, 5); } }
+    } else if (style === 2) { winA(70, 52, 120, 86, true); winA(320, 52, 120, 86, true); if (!night) { g.fillStyle = '#c47a3a'; g.fillRect(250, 20, 6, h - 20); g.fillStyle = 'rgba(0,0,0,.1)'; g.fillRect(0, h - 14, w, 14); } }
+    else { winA(30, 40, 200, 100, false); winA(282, 40, 200, 100, false); if (!night) { g.fillStyle = '#8a8a86'; g.fillRect(0, 0, w, 12); } }
+  }, { repeat: true });
+  for (let k = 0; k < 4; k++) { T['res' + k] = resTex(false, k); T['res' + k + 'N'] = resTex(true, k); }
   // 1층 가게 줄 (8칸 × 2줄): 위쪽 간판 + 아래 유리 쇼윈도 · 문 (가상의 가게 이름)
   const STORES = [['행복치킨', '#d62d20', '#fff'], ['빛고을약국', '#0f7a3d', '#fff'], ['든든김밥', '#1d4f91', '#fff'], ['24시 편의점', '#2b9a48', '#fff'], ['엄마손분식', '#f2b705', '#2a1a00'], ['헤어살롱', '#2a2a2a', '#f4d27a'], ['한빛수학학원', '#ffffff', '#1d3f8f'], ['정육식당', '#8e1b1b', '#fff'],
     ['카페 무등', '#3b2a20', '#f6e7c8'], ['크린세탁', '#3a8fd8', '#fff'], ['밝은안경', '#ffffff', '#c8102e'], ['꽃집', '#f7c6d9', '#7a1f4a'], ['동네빵집', '#f6e2b8', '#7a4a14'], ['코인노래방', '#5b2a86', '#ffe14d'], ['김밥이랑', '#ffffff', '#2f6e3a'], ['반찬가게', '#fff3d6', '#c25b12']];
@@ -1382,7 +1415,7 @@ const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xb
 const hrand = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
 function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   POLE_EDGES = null;
-  BG.scene = scene; BG.mats = [mats.shop, mats.apt, mats.office, mats.factory, mats.roof, mats.store, mats.basic]; BG.cells = []; BG.cur = null; BG.done = 0;
+  BG.scene = scene; BG.mats = [mats.shop, mats.apt, mats.office, mats.factory, mats.roof, mats.store, mats.basic, mats.res0, mats.res1, mats.res2, mats.res3]; BG.cells = []; BG.cur = null; BG.done = 0;
   const cellMap = new Map();
   const blds = GJ.blds;
   if (GJ.nOsm === undefined) GJ.nOsm = blds.length; else blds.length = GJ.nOsm; // 다시 만들 때 채운 건물은 지우고 새로
@@ -1429,8 +1462,16 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const pk = (arr) => arr[Math.floor(r3 * arr.length) % arr.length];
     col = mi === 1 ? pk(aptColors) : mi === 2 ? pk(officeC) : mi === 3 ? pk(factC) : pk(shopColors);
     if ((i >= GJ.nOsm || OVSET.has(b)) && mi === 0 && h < 16) col = pk(VILLA_C); // 골목 다세대 · 빌라: 붉은 벽돌 · 베이지 · 회색 타일
+    // 동네 작은 건물(16m 밑): 벽 모양 4가지 중 하나 — 집집마다 다르게 (벽돌 다가구 · 베란다 빌라 · 방범창 단독 · 석재 상가주택)
+    if (mi === 0 && h < 16 && zk !== 'cbd' && zk !== 'ind') {
+      const st = Math.floor(hrand(i, 41) * 100);
+      const sty = h < 7.6 ? (st < 55 ? 2 : st < 85 ? 0 : 3) : (st < 40 ? 0 : st < 75 ? 1 : st < 88 ? 2 : 3);
+      mi = 7 + sty;
+      const TINT = [[0xffffff, 0xf1e4dc, 0xe6d8cf, 0xfff4ea], [0xffffff, 0xf3ead8, 0xe8eef2, 0xf6efe0], [0xffffff, 0xf2efe2, 0xe9f0e6, 0xf8ece0, 0xe6ecf2], [0xffffff, 0xeeeeea, 0xf2ece2]][sty];
+      col = TINT[Math.floor(hrand(i, 43) * TINT.length)];
+    }
     // 위성사진 건물 중 작은 집: 옥상 난간 · 물탱크 · (2층 이하) 경사 지붕
-    if (OVSET.has(b) && mi === 0 && h < 16 && area < 450 && n <= 6 && fill > 0.75 && !HOUSE.has(i)) {
+    if (OVSET.has(b) && (mi === 0 || (mi >= 7 && mi <= 10)) && h < 16 && area < 450 && n <= 6 && fill > 0.75 && !HOUSE.has(i)) {
       const ux2 = Math.sin(sa), uz2 = Math.cos(sa), ca = (u0 + u1) / 2, cl = (w0 + w1) / 2;
       HOUSE.set(i, { t: h < 7.6 ? 1 : 2, cx: ca * ux2 - cl * uz2, cz: ca * uz2 + cl * ux2, ang: sa, w: bLen, d: bWid, fx: -uz2, fz: ux2, r: r1 * 0.7 + r3 * 0.3 });
     }
@@ -1452,7 +1493,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     if (okBox) addOBox(ocx, ocz, hx, hz, ang, 'bld');
     ogMark(ocx, ocz, (l1 - l0) / 2, (a1 - a0) / 2, ang, 4);
     // 1층 상가 간판: 시내 · 동네 길가 상가건물 (3층 이상, 아파트 · 공장 제외)
-    if (mi === 0 && h >= 7 && area > 60 && area < 9000 && (!HOUSE.has(i) || (HOUSE.get(i).t === 2 && r2 < 0.18)) && zk !== 'rural' && zk !== 'ind' && zk !== 'park' && zk !== 'campus' && hrand(i, 7) < (zk === 'cbd' ? 0.9 : 0.75)) mi = 10;
+    if ((mi === 0 || mi === 10) && h >= 7 && area > 60 && area < 9000 && (!HOUSE.has(i) || (HOUSE.get(i).t === 2 && r2 < 0.18)) && zk !== 'rural' && zk !== 'ind' && zk !== 'park' && zk !== 'campus' && hrand(i, 7) < (zk === 'cbd' ? 0.9 : 0.75)) mi += 20;
     const key = Math.floor(cx / 1000) * 100000 + Math.floor(cz / 1000);
     let c = cellMap.get(key);
     if (!c) { c = { cx: (Math.floor(cx / 1000) + 0.5) * 1000, cz: (Math.floor(cz / 1000) + 0.5) * 1000, items: [], pos: 0, acc: null, done: false }; cellMap.set(key, c); BG.cells.push(c); }
@@ -1746,12 +1787,12 @@ function houseExtras(acc, i, hs, h, colHex) {
 }
 function addBuildingGeo(acc, i, h, mi, colHex) {
   const b = GJ.blds[i], n = (b.length - 1) >> 1;
-  const store = mi >= 10; if (store) mi -= 10;
+  const store = mi >= 20; if (store) mi -= 20;
   if (mi === 1 && h >= 30) aptCrown(acc, b, n, h);
   const A = acc[mi] || (acc[mi] = { pos: [], nrm: [], uv: [], col: [] });
   const R = acc[4] || (acc[4] = { pos: [], nrm: [], uv: [], col: [] });
   const cr = ((colHex >> 16) & 255) / 255, cg = ((colHex >> 8) & 255) / 255, cb = (colHex & 255) / 255;
-  const tw = mi === 2 ? 4 : 8, th = mi === 1 ? 2.9 : mi === 2 ? 4 : 3.2;
+  const tw = mi === 2 ? 4 : 8, th = mi === 1 ? 2.9 : mi === 2 ? 4 : mi >= 7 ? 3.0 : 3.2;
   let ar = 0;
   for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; ar += b[1 + k * 2] * b[2 + k2 * 2] - b[1 + k2 * 2] * b[2 + k * 2]; }
   const ccw = ar > 0;
@@ -1868,7 +1909,7 @@ W.dbgPoles = () => { let t = 0, mx = 0, v = 0; for (const l of (POLE_EDGES || ne
 function finishCell(c) {
   try { cellPoles(c); } catch (err) { console.warn('poles', err); }
   try { cellParked(c, c.acc[6] || (c.acc[6] = { pos: [], nrm: [], uv: [], col: [] })); } catch (err) { console.warn('parked', err); }
-  for (let mi = 0; mi < 7; mi++) {
+  for (let mi = 0; mi < BG.mats.length; mi++) {
     const g = c.acc[mi]; if (!g || !g.pos.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
@@ -1876,7 +1917,7 @@ function finishCell(c) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
     geo.computeBoundingSphere(); freeOnUpload(geo);
-    const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi < 4 || mi === 6; m.receiveShadow = true;
+    const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi < 4 || mi >= 6; m.receiveShadow = true;
     m.matrixAutoUpdate = false; m.updateMatrix();
     BG.scene.add(m); (c.meshes || (c.meshes = [])).push(m);
   }
@@ -2111,6 +2152,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   mats.apt = bmat('apt', 0.8, 0.05);
   mats.shop = bmat('shop', 0.8, 0.05);
   mats.factory = bmat('factory', 0.6, 0.3);
+  for (let k = 0; k < 4; k++) mats['res' + k] = bmat('res' + k, 0.85, 0.02);
   mats.store = new THREE.MeshStandardMaterial({ map: T.store, emissiveMap: T.storeN, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.5, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   W.buildingMats.push(mats.store);
   mats.arrows = {};
