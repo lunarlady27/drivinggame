@@ -419,7 +419,7 @@ async function boot() {
     if (pill) pill.classList.add('hidden');
     for (const f of app.waiters.splice(0)) f();
     // 나머지 광주 노선: 쉬는 틈에 하나씩 길 잇기 (운전 중엔 천천히)
-    { let n = 0; const bg = () => { if (!W.gjPending || !W.gjPending.length) { W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; setTimeout(bg, 1500); }
+    { let n = 0, on = false; const bg = () => { if (!W.gjPending || !W.gjPending.length) { on = false; W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; W.gjKick = () => { if (!on) { on = true; setTimeout(bg, 800); } }; W.gjKick(); }
     setTimeout(() => { if (!GL.busy) goLoad(false); }, 200);
   } catch (e) {
     console.error(e);

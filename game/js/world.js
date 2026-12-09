@@ -11,7 +11,7 @@ export const REGION_DEFS = [
   {
     id: 'seoul', name: '서울', mod: './rg_seoul.js', extra: './rp_seoul.js',
     // 실제 노선 (정류장 순서는 지도를 받을 때 함께 받음)
-    real: [['trunk', '340', '강동 ↔ 천호역 ↔ 석촌역 ↔ 대치동 ↔ 한티역 ↔ 강남역'], ['trunk', '402', '장지 ↔ 수서역 ↔ 개포동 ↔ 양재역 ↔ 강남역 ↔ 한남대교 ↔ 남산 ↔ 시청'], ['branch', '3411', '강동 ↔ 천호역 ↔ 잠실역 ↔ 한티역 ↔ 삼성역 ↔ 종합운동장']], bbox: [126.885, 127.160, 37.455, 37.580],
+    real: [["branch", "7", "한아름슈퍼 ↔ 둔촌동역3번출구"], ["branch", "8", "단샘초.감일파크센트레빌 ↔ 둔촌동역3번출구"], ["branch", "10서울", "여의도환승센터(1번승강장) ↔ 신도림역(중)"], ["branch", "13서울", "테크노마트앞.강변역(D) ↔ 한영중고한영외고"], ["branch", "16서울", "일원본동주민센터 ↔ 한영중고한영외고"], ["branch", "30서울", "동서울대학교 ↔ 한영중고한영외고"], ["branch", "31서울", "위례숲우미린 ↔ 석촌호수.한솔병원(중)"], ["branch", "33서울", "단샘초.감일파크센트레빌 ↔ 비호아파트"], ["branch", "35서울", "잠실역8번출구 ↔ 단샘초.감일파크센트레빌"], ["branch", "36서울", "가락시장역5번출구 ↔ 위례숲우미린"], ["branch", "38서울", "복정역환승센터1번승강장 ↔ 북위례입구"], ["branch", "83", "여의도환승센터(1번승강장) ↔ 신도림역(중)"], ["branch", "87서울", "고속철도수서역 ↔ 일자산입구.둔촌도서관"], ["branch", "88서울", "신도림역(중) ↔ 여의도환승센터(4번승강장)"], ["branch", "89서울", "일자산입구.둔촌도서관 ↔ 감일수자인.금강펜테리움정문.푸르지오마크베르"], ["trunk", "100", "서울역버스환승센터(4번승강장) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "150", "노들역 ↔ 서울영림초등학교"], ["trunk", "151", "동자동(중) ↔ 숭례문"], ["trunk", "152", "동자동(중) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "162", "서울역버스환승센터(4번승강장) ↔ 여의도환승센터(2번승강장)"], ["trunk", "163", "한성화교중고교 ↔ 서대문우체국앞"], ["trunk", "341", "성촌마을입구 ↔ 강동자이.프라자아파트(중)"], ["trunk", "342", "고덕평생학습관.온조대왕체육관 ↔ 한양아파트.압구정로데오역"], ["trunk", "360", "노들역 ↔ 현대아파트.유한양행"], ["trunk", "441", "식유촌우면성당.서초호반써밋 ↔ 신사역3번출구"], ["trunk", "463", "공덕역, 공덕시장 ↔ 여의도순복음교회"], ["trunk", "500", "숭례문 ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "501", "동자동(중) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "502", "이수역(중) ↔ 북창동.소공동주민센터건너"], ["trunk", "504", "숭례문 ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "505", "금천우체국 ↔ 서울영림초등학교"], ["trunk", "506", "동자동(중) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "507", "동산교회앞 ↔ 노량진역(중)"], ["trunk", "540", "사당역 ↔ 서울성모병원"], ["trunk", "541", "신분당선강남역(중) ↔ 식유촌우면성당.서초호반써밋"], ["trunk", "542", "신사사거리.가로수길 ↔ 식유촌우면성당.서초호반써밋"], ["trunk", "605", "노들역 ↔ 노량진수산시장.CTS기독교TV"], ["trunk", "640", "노들역 ↔ 현대아파트.유한양행"], ["trunk", "700", "63빌딩.가톨릭대학교여의도성모병원 ↔ 한신아파트.선유도역"], ["trunk", "750", "동자동(중) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "751", "노들역 ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "752", "동자동(중) ↔ 숙대입구.서울시교육청역(중)"], ["trunk", "N15", "숭례문 ↔ 숙대입구.서울시교육청역(중)"], ["branch", "110B", "서대문자연사박물관입구 ↔ 서강대학교"], ["branch", "1151", "KCC사옥 ↔ 매헌시민의숲.양재꽃시장"], ["branch", "13-2", "테크노마트앞.강변역(D) ↔ 한영중고한영외고"], ["branch", "30-3", "잠실역7번출구 ↔ 강동자이.프라자아파트(중)"], ["branch", "30-5", "잠실역8번출구 ↔ 원호주택.도로공사"], ["branch", "3217", "코엑스동문 ↔ 복정역환승주차장"], ["branch", "3413", "고덕평생학습관.온조대왕체육관 ↔ 삼성서울병원정문건너편"], ["branch", "5531", "금천구청.금천경찰서 ↔ 노들역"], ["branch", "5621", "남부여성발전센터앞 ↔ 구로디지털단지역"], ["branch", "5713", "신촌역2호선 ↔ 금천구청.금천경찰서"], ["branch", "70-2", "양평동한솔아파트 ↔ 국회의사당역5번출구"], ["branch", "70-3", "경방타임스퀘어.신세계백화점 ↔ 양평동한솔아파트"], ["branch", "7007", "토평IC ↔ 토평IC"], ["branch", "7011", "망원정입구 ↔ 신촌오거리.2호선신촌역(중)"], ["branch", "7715", "디지털미디어시티역 ↔ 상암DMC홍보관.YTN"], ["branch", "7720", "서대문자연사박물관입구 ↔ 연세로.스타광장"], ["branch", "8777", "월드컵파크3단지.난지천공원 ↔ 월드컵경기장남측.월드컵공원"], ["express", "9202", "북위례입구 ↔ 강남을지병원"], ["express", "9300", "순천향대학병원 ↔ 북창동.남대문시장"], ["express", "9303", "삼성서초역삼세무서 ↔ 잠실역7번출구(광역)"], ["express", "9408", "신반포역.세화여중고 ↔ 탑성마을"], ["village", "강동01", "강변역.테크노마트앞 ↔ 한영중고"], ["village", "금천01", "무지개아파트 ↔ 롯데캐슬2차"], ["village", "금천07", "현대아울렛 ↔ 두산로입구"], ["village", "마포16", "새서울의원 ↔ 합정한강아파트"], ["village", "서초01", "잠원역 ↔ 반포고교"], ["village", "서초02", "교대역6번출구 ↔ 2호선교대역7번출구"], ["village", "서초03", "교대역5번출구 ↔ 신사역"], ["village", "서초05", "세탁소 ↔ 정금마을(중)"], ["village", "서초06", "정금마을 ↔ 동덕여고"], ["village", "서초07", "임광아파트후문 ↔ 내방역8번출구"], ["village", "서초08", "서초종합체육관 ↔ 양재역10번출구"], ["village", "서초09", "강남역.뉴욕제과 ↔ 탑성마을"], ["village", "서초10", "강남역9번출구 ↔ 서초구민체육센터"], ["village", "서초11", "반포1동성당 ↔ 예술의전당"], ["village", "서초13", "동덕여고 ↔ 이수역2번출구"], ["village", "서초14", "경원중학교 ↔ 이수역2번출구"], ["village", "서초15", "임광아파트후문 ↔ 롯데캐슬헤론아파트"], ["village", "서초16", "정금마을 ↔ 방배역.백석예술대학교"], ["village", "서초17", "사당역10번출구 ↔ 서초구청맞은편"], ["village", "서초18", "식유촌우면성당.서초호반써밋 ↔ 양재근린공원"], ["village", "서초20", "개나리골입구 ↔ 양재역4번출구"], ["village", "서초21", "서초구민체육센터 ↔ 구룡사입구"], ["village", "서초22", "아리랑TV ↔ 남부터미널"], ["village", "용산01", "순천향대학병원 ↔ 한남동주민센터"], ["village", "용산02", "용산꿈나무종합타운.원효로우체국 ↔ 한신아파트"], ["branch", "112-5", "강동자이.프라자아파트(중) ↔ 아산생명과학연구원"], ["express", "M4101", "국가인권위.안중근활동터 ↔ 명동성당.남대문세무서(중)"], ["village", "동대문05", "신성미소지움아파트 ↔ 답십리1치안센터"], ["village", "서대문03", "신촌전철역 ↔ CGV신촌아트레온"], ["village", "서대문04", "궁동근린공원회관 ↔ 신촌전철역"], ["branch", "7007-1", "한국거래소 ↔ 사당자동차학원(중)"], ["village", "금천01-1", "롯데캐슬1차서문.해가든아파트 ↔ 롯데캐슬2차"], ["village", "서초18-1", "서초힐스아파트 ↔ 양재역10번출구"]], bbox: [126.885, 127.160, 37.455, 37.580],
     tower: { lat: 37.5126, lon: 127.1025 },
     places: [
       ['잠실역', 37.5133, 127.1001, 160], ['잠실 초고층 타워', 37.5126, 127.1025, 140], ['잠실 테마파크', 37.5111, 127.0981, 150], ['석촌호수', 37.5096, 127.1035, 220],
@@ -590,7 +590,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a5';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a6';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -622,7 +622,7 @@ export function registerRoute(R0) {
   if (!links) { console.warn('route invalid', R0.id); return null; }
   // 직행 · 급행: 모든 정류장에 서지 않고 큰 정류장만 (직행 1.6km · 급행 0.7km 이상 간격, 처음 · 끝은 꼭)
   const thin = (st) => {
-    const g = R0.type === 'seat' ? 1600 : R0.type === 'express' ? 700 : 0;
+    const g = R0.type === 'seat' ? 1600 : 0; // 급행도 실제 정류장 그대로 (빼지 않음)
     if (R0.type === 'seat' && st.length > 2) return [st[0], st[st.length - 1]]; // 직행: 말 그대로 출발 → 도착 바로 (중간 정류장 없음)
     if (!g || st.length < 4) return st;
     const out = [st[0]];
@@ -652,20 +652,22 @@ export function registerRoute(R0) {
   return finishRoute(R0, loop, links, R0.type === 'seat' && stops.length > 2 ? [stops[0], stops[stops.length - 1]] : stops);
 }
 // 실제 정류장 자리마다 그 정류장을 오른쪽에 두고 지나는 차선 → 차례로 이어 순환 노선
-function stopLinksAt(x, z) {
+function stopLinksAt(x, z, R = 70) {
   const c = [];
-  const seen = new Set();
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const e of edgesNear(x + dx * 60, z + dz * 60)) {
+  const seen = new Set(), ring = R > 90 ? 2 : 1;
+  for (let dx = -ring; dx <= ring; dx++) for (let dz = -ring; dz <= ring; dz++) for (const e of edgesNear(x + dx * 60, z + dz * 60)) {
     if (seen.has(e)) continue; seen.add(e);
-    if (e.ramp || e.kind === 'highway' || e.kind === 'ic' || e.kind === 'alley' || e.len < 16) continue;
+    // 동네 안 정류장(지선 · 마을버스)은 주택가 길(골목 5등급)에도 있어요 — 단지 안 길(6)은 빼고
+    if (e.ramp || e.kind === 'highway' || e.kind === 'ic' || (e.kind === 'alley' && e.osm >= 6) || e.len < 16) continue;
     for (const L of [e.fwd, e.bwd]) {
       if (!L) continue;
       const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z) + (e.elevated ? 15 : 0);
-      if (d > 70) continue;
+      if (d > R) continue;
       const side = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z;
-      c.push({ L, d, sc: d + (side < -1 ? 60 : 0), wrong: side < -1 });
+      c.push({ L, d, sc: d + (side < -1 ? 60 : 0) + (e.kind === 'alley' ? 25 : 0), wrong: side < -1 });
     }
   }
+  if (!c.length && R < 130) return stopLinksAt(x, z, 130); // 정류장 좌표가 길에서 조금 먼 경우
   return c.sort((p, q) => p.sc - q.sc).slice(0, 5);
 }
 function linksFromStops(list0, step = 1, keep = []) {
@@ -685,10 +687,11 @@ function linksFromStops(list0, step = 1, keep = []) {
   let layers = [], consec = 0;
   const chains = [];
   let skip = 0;
-  for (const [, x, z] of list) {
+  const skipN = [];
+  for (const [nm, x, z] of list) {
     // 막다른 골목에서 나오는 차선(유턴해야만 탈 수 있음)은 다른 후보가 있으면 빼요
     let C = stopLinksAt(x, z); const C2 = C.filter((c) => c.L.from.out.length > 1 || c.L.from.inc.some((I) => I !== c.L.rev)); if (C2.length) C = C2;
-    C = C.slice(0, 3); if (!C.length) { skip++; continue; }
+    C = C.slice(0, 3); if (!C.length) { skip++; skipN.push(nm + ':far'); continue; }
     const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
     if (!layers.length) { layers.push({ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }); continue; }
     const step = (P) => {
@@ -713,7 +716,7 @@ function linksFromStops(list0, step = 1, keep = []) {
     if (!r && consec >= 1 && layers.length > 2) { const popped = layers.pop(); r = step(layers[layers.length - 1]); if (r) skip++; else layers.push(popped); }
     // 앞 정류장에서 너무 멀리 돌아야 닿는 정류장은 건너뜀 (지도 연결이 끊긴 곳)
     if (!r) {
-      skip++;
+      skip++; skipN.push(nm + ':path');
       // 처음 몇 곳이 지도 끝의 끊긴 섬이면 여기서 새로 시작 (더 긴 쪽을 씀)
       if (++consec >= 3 && layers.length <= 4) { chains.push(layers); layers = [{ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }]; consec = 0; }
       continue;
@@ -724,7 +727,7 @@ function linksFromStops(list0, step = 1, keep = []) {
   }
   for (const ch of chains) if (ch.length > layers.length) layers = ch;
   skip = list.length - layers.length;
-  if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip, chains: chains.map((c) => c.length) });
+  if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip, chains: chains.map((c) => c.length), skipN });
   if (layers.length < 4 || skip > list.length * 0.4) return null;
   // 거꾸로 따라가며 고른 차선
   let k = layers.length - 1, j = 0;
@@ -3739,7 +3742,17 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       for (const [name, lat, lon, r, cat] of def.places) { const p = toXZ(lat, lon); lm(name, p.x, p.z, r, cat ? { cat } : {}); }
       for (const k in def.spawns) { const sp = spawnAt(...def.spawns[k]); if (sp) W.spawns[k] = sp; else delete W.spawns[k]; }
       for (const R0 of regionRoutes(def)) { try { registerRoute({ ...R0, pts: R0.ll.map(([la, lo]) => { const p = toXZ(la, lo); return [p.x, p.z]; }) }); } catch (e) { console.warn('route', R0.id, e); } }
-      for (const r of (extra && extra.routes) || []) { try { registerRoute({ ...realRoute(r), region: id, regionName: def.name }); } catch (e) { console.warn('route', r.id, e); } }
+      {
+        // 실제 노선이 많은 도시(서울): 길 잇기는 쉬는 틈에 하나씩 (처음 3개만 바로)
+        const RS = (extra && extra.routes) || [], lazy = RS.length > 12;
+        let k0 = 0;
+        for (const r of RS) {
+          const R0 = { ...realRoute(r), region: id, regionName: def.name, cacheKey: id + ':' + r.id };
+          if (lazy && k0++ >= 3) { (W.gjPending = W.gjPending || []).push(R0); continue; }
+          try { registerRoute(R0); } catch (e) { console.warn('route', r.id, e); }
+        }
+        if (lazy && W.gjKick) W.gjKick();
+      }
       for (const R0 of (W.customRegionRoutes ? W.customRegionRoutes(id) : [])) { try { registerRoute(R0); } catch (e) { console.warn('custom route', R0.id, e); } } // 내가 만든 노선
       for (const st of W.stops) { if (!st.name) st.name = stopNameFor(st.link); if (!st.sheltered && W.buildShelter) { W.buildShelter(st); st.sheltered = true; } }
       if (extra && extra.pois) addPlaces(extra.pois, def.name, lm);
@@ -3778,7 +3791,7 @@ W.gjRegister = (id) => {
   if (i < 0) return W.routes.find((r) => r.id === id) || null;
   let R0 = L.splice(i, 1)[0];
   // 태블릿 가벼운 모드: 지도가 내 동네 반경만 있어요 → 노선도 그 안의 구간만 (밖은 길이 없어서 길 찾기가 실패하고 느려져요)
-  if (LITE_W && W.liteC) {
+  if (LITE_W && W.liteC && !R0.region) {
     R0 = liteClip(R0);
     if (!R0) { (W.routeFail = W.routeFail || []).push(id); return null; }
   }
@@ -3792,6 +3805,7 @@ W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
 W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {
   // 2026.10.31 개편 실제 노선: 기점 → 종점 정류장 그대로, 돌아올 땐 반대편 정류장 (한 대가 기점 ↔ 종점 왕복)
+  if (r.back && r.city) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: false };
   if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
   return { type: r.type, id: r.id, name: r.name, dest: r.dest, company: r.company, real: true, loop: true, realStops: r.keys ? [...r.stops, ...r.stops.slice(0, -1).reverse()] : r.stops, keys: !!r.keys, stopDB: r.keys ? stopDB : null, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
 }
