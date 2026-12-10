@@ -57,7 +57,7 @@ export function loadData(path) {
       const D = globalThis.__RKD || (globalThis.__RKD = {});
       if (D[name]) return res(D[name]);
       const s = document.createElement('script');
-      s.src = 'js/data/' + name + '.js';
+      s.src = 'js/data/' + name + '.js' + (globalThis.__RKDV && globalThis.__RKDV[name] ? '?v=' + globalThis.__RKDV[name] : '');
       s.onload = () => (D[name] ? res(D[name]) : rej(new Error('지도 자료를 읽지 못했어요: ' + name)));
       s.onerror = () => rej(new Error('지도 자료 파일이 없어요: ' + name));
       document.head.appendChild(s);

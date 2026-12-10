@@ -863,12 +863,12 @@ function makeTextures() {
   const win = (night, kind) => canvasTex(256, 256, (g, w, h) => {
     const lit = () => Math.random() < 0.42;
     if (kind === 'office') {
-      g.fillStyle = night ? '#000' : '#6a7684'; g.fillRect(0, 0, w, h);
-      for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++) {
-        const x = fx * 64 + 5, y = fy * 64 + 8;
-        if (night) { g.fillStyle = lit() ? (Math.random() < 0.5 ? '#ffe2b0' : '#cfe6ff') : '#000'; g.fillRect(x, y, 54, 50); }
-        else { const gr = g.createLinearGradient(x, y, x + 54, y + 50); gr.addColorStop(0, '#8fb3d1'); gr.addColorStop(1, '#2f4d6b'); g.fillStyle = gr; g.fillRect(x, y, 54, 50); }
-      }
+      // 유리 커튼월: 한 칸 = 가로 4m × 한 층 4m — 하늘이 비치는 유리 + 가는 창살 + 층마다 어두운 띠
+      if (night) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); for (let fx = 0; fx < 4; fx++) { g.fillStyle = lit() ? (Math.random() < 0.5 ? '#fff0d0' : '#dceeff') : '#000'; g.fillRect(fx * 64 + 3, 30, 58, 222); } return; }
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#a9c6dc'); gr.addColorStop(0.55, '#6f93ae'); gr.addColorStop(1, '#4d6f88'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,.14)'; g.beginPath(); g.moveTo(0, 40); g.lineTo(120, 40); g.lineTo(40, 250); g.lineTo(0, 250); g.fill();
+      g.fillStyle = '#3c4a56'; g.fillRect(0, 0, w, 28); g.fillStyle = '#56636e'; g.fillRect(0, 26, w, 4); // 층 띠 (슬래브)
+      g.fillStyle = '#cfd6dc'; for (let fx = 0; fx <= 4; fx++) g.fillRect(fx * 64 - 2, 0, 4, h); // 세로 창살
     } else if (kind === 'apt') {
       g.fillStyle = night ? '#000' : '#f2f1ec'; g.fillRect(0, 0, w, h);
       for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 2; fx++) {
@@ -989,6 +989,11 @@ function makeTextures() {
   const HSIGN = [['수학 · 영어 학원', '#ffffff', '#1d3f8f'], ['빛고을치과', '#ffffff', '#0f7a6a'], ['튼튼정형외과', '#1d4f91', '#ffffff'], ['미소피부과', '#f7c6d9', '#7a1f4a'], ['24시 PC방', '#101820', '#36e0ff'], ['스타 당구장', '#0f5a2a', '#ffe14d'], ['행복 코인노래방', '#5b2a86', '#ffe14d'], ['한빛 태권도', '#ffffff', '#c8102e'],
     ['필라테스 · 요가', '#ffffff', '#6a3f9a'], ['맑은눈안과', '#e8f2ff', '#1d4f91'], ['든든 세무회계', '#2a2a2a', '#f4d27a'], ['하늘 독서실', '#ffffff', '#2b9a48'], ['호프 · 치킨', '#d62d20', '#ffffff'], ['바른한의원', '#f6e7c8', '#6b3a14'], ['새봄 공인중개사', '#ffffff', '#d62d20'], ['우리 내과의원', '#0f7a3d', '#ffffff']];
   const VSIGN = [['노래방', '#5b2a86', '#ffe14d'], ['PC방', '#101820', '#36e0ff'], ['당구', '#0f5a2a', '#ffffff'], ['학원', '#ffffff', '#1d3f8f'], ['치과', '#ffffff', '#0f7a6a'], ['호프', '#d62d20', '#ffffff'], ['헬스', '#2a2a2a', '#ff7a1a'], ['약국', '#0f7a3d', '#ffffff']];
+  // 아파트 동 번호 (벽에 큰 숫자) 101~116: 512×512 칸 4×4, 배경 투명
+  T.dong = canvasTex(1024, 1024, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let k = 0; k < 16; k++) { const x = (k % 4) * 256, y = Math.floor(k / 4) * 256; g.font = '900 150px "Noto Sans KR", "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 10; g.strokeStyle = 'rgba(255,255,255,.85)'; g.strokeText(String(101 + k), x + 128, y + 132); g.fillStyle = ['#2b4a7a', '#7a2b3a', '#2f6a4a', '#5a4a2a'][k % 4]; g.fillText(String(101 + k), x + 128, y + 132); }
+  }, { repeat: false });
   T.signs = canvasTex(1024, 1024, (g, w, h) => {
     g.fillStyle = '#222'; g.fillRect(0, 0, w, h);
     HSIGN.forEach(([name, bg, fg], k) => {
@@ -1456,11 +1461,11 @@ const VILLA_C = [0xb8664c, 0xc47a5a, 0xa65a45, 0xd9c6a8, 0xe6dccb, 0xcbb593, 0xb
 const hrand = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
 function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
   POLE_EDGES = null;
-  BG.scene = scene; BG.mats = [mats.shop, mats.apt, mats.office, mats.factory, mats.roof, mats.store, mats.basic, mats.res0, mats.res1, mats.res2, mats.res3, mats.aoBase, mats.signs, mats.shopA, mats.shopB, mats.shopC]; BG.cells = []; BG.cur = null; BG.done = 0;
+  BG.scene = scene; BG.mats = [mats.shop, mats.apt, mats.office, mats.factory, mats.roof, mats.store, mats.basic, mats.res0, mats.res1, mats.res2, mats.res3, mats.aoBase, mats.signs, mats.shopA, mats.shopB, mats.shopC, mats.dong]; BG.cells = []; BG.cur = null; BG.done = 0;
   const cellMap = new Map();
   const blds = GJ.blds;
   if (GJ.nOsm === undefined) GJ.nOsm = blds.length; else blds.length = GJ.nOsm; // 다시 만들 때 채운 건물은 지우고 새로
-  const officeC = [0xffffff, 0xdfe8f0, 0xe6f0f2, 0xd6dde6], factC = [0xd0d4d8, 0xb9c4cc, 0xe0dcd0];
+  const officeC = [0xffffff, 0xdfe8f0, 0xe6f0f2, 0xd6dde6, 0xf0e4d0, 0xd8ece4], factC = [0xd0d4d8, 0xb9c4cc, 0xe0dcd0];
   let made = 0;
   const APTG = new Set(); // 아파트 동이 있는 60m 칸
   const addOne = (i) => {
@@ -1535,7 +1540,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     ogMark(ocx, ocz, (l1 - l0) / 2, (a1 - a0) / 2, ang, 4);
     // 1층 상가 간판: 시내 · 동네 길가 상가건물 (3층 이상, 아파트 · 공장 제외)
     if ((mi === 0 || mi === 10) && h >= 7 && area > 60 && area < 9000 && (!HOUSE.has(i) || (HOUSE.get(i).t === 2 && r2 < 0.18)) && zk !== 'rural' && zk !== 'ind' && zk !== 'park' && zk !== 'campus' && hrand(i, 7) < (zk === 'cbd' ? 0.95 : 0.88)) mi += 20;
-    if ((mi === 0 || mi === 20) && h < 46) { const q = hrand(i, 9); if (q < 0.3) mi += 13; else if (q < 0.5) mi += 14; else if (q < 0.68) mi += 15; } // 상가 겉모습 4가지 (돌 · 타일 띠창 · 유리 · 벽돌)
+    if (mi === 0 || mi === 20) { const q = hrand(i, 9); if (q < 0.3) mi += 13; else if (q < 0.5) mi += 14; else if (q < 0.68) mi += 15; } // 상가 겉모습 4가지 (돌 · 타일 띠창 · 유리 · 벽돌)
     const key = Math.floor(cx / 1000) * 100000 + Math.floor(cz / 1000);
     let c = cellMap.get(key);
     if (!c) { c = { cx: (Math.floor(cx / 1000) + 0.5) * 1000, cz: (Math.floor(cz / 1000) + 0.5) * 1000, items: [], pos: 0, acc: null, done: false }; cellMap.set(key, c); BG.cells.push(c); }
@@ -1996,6 +2001,46 @@ function lowRise(acc, i, b, n, h0, sty, wc, ccw, store) {
   wq(X, e, t + 1.0 / e.len, t + 1.36 / e.len, 1.9, 2.15, 0.05, 0x1f4f8a); // 번지 판
   if (!LITE_W && e.gap > 1.5) { const [ux, uz] = mid(e, t > 0.5 ? t - 2.4 / e.len : t + 2.4 / e.len, 0.6); rbox(X, ux, uz, a, 0.35, 0.3, 0, 0.95, 0x2a6fb5); rbox(X, ux + e.ex * 0.8, uz + e.ez * 0.8, a, 0.35, 0.3, 0, 0.95, 0xe0b030); }
 }
+// 높은 건물: 아파트 옆벽 동 번호 · 색 띠, 높은 상가 · 사무실 옥상 난간 · 기계실
+const APT_ACC = [0x3f6fa8, 0x9a4a3a, 0x4f8a5f, 0xc8963a, 0x6a5a9a, 0x2f7f8a];
+function tallDetail(acc, i, b, n, h, mi) {
+  const X = acc[6] || (acc[6] = { pos: [], nrm: [], uv: [], col: [] });
+  let ar = 0, cx = 0, cz = 0; for (let k = 0; k < n; k++) { const k2 = (k + 1) % n; ar += b[1 + k * 2] * b[2 + k2 * 2] - b[1 + k2 * 2] * b[2 + k * 2]; cx += b[1 + k * 2]; cz += b[2 + k * 2]; }
+  const ccw = ar > 0; cx /= n; cz /= n;
+  const E = [];
+  for (let k = 0; k < n; k++) {
+    const k2 = (k + 1) % n, px = b[1 + k * 2], pz = b[2 + k * 2], qx = b[1 + k2 * 2], qz = b[2 + k2 * 2], len = Math.hypot(qx - px, qz - pz); if (len < 1) continue;
+    let nx = (qz - pz) / len, nz = -(qx - px) / len; if (!ccw) { nx = -nx; nz = -nz; }
+    E.push({ k, px, pz, qx, qz, len, nx, nz, ex: (qx - px) / len, ez: (qz - pz) / len });
+  }
+  if (!E.length) return;
+  if (mi === 1) {
+    // 판상형 아파트 옆벽 (짧은 변): 동 번호 + 세로 색 띠
+    const D = acc[16] || (acc[16] = { pos: [], nrm: [], uv: [], col: [] });
+    const ac = APT_ACC[Math.floor(hrand(i, 121) * APT_ACC.length)], num = Math.floor(hrand(i, 123) * 16);
+    const ends = E.filter((e) => e.len > 8 && e.len < 26).sort((a, b2) => b2.len - a.len).slice(0, 2);
+    for (const e of ends) {
+      const u0 = (num % 4) * 0.25, v1 = 1 - Math.floor(num / 4) * 0.25, v0 = v1 - 0.25, sz = Math.min(7, e.len * 0.5), tc = 0.5, y1 = h - 2.5, y0 = y1 - sz;
+      const ax = e.px + (e.qx - e.px) * (tc - sz / e.len / 2) + e.nx * 0.08, az = e.pz + (e.qz - e.pz) * (tc - sz / e.len / 2) + e.nz * 0.08, bx = ax + e.ex * sz, bz = az + e.ez * sz;
+      const w = (x, y, z, u, v) => { D.pos.push(x, y, z); D.nrm.push(e.nx, 0, e.nz); D.uv.push(u, v); D.col.push(1, 1, 1); };
+      w(ax, y0, az, u0, v0); w(bx, y0, bz, u0 + 0.25, v0); w(bx, y1, bz, u0 + 0.25, v1); w(ax, y0, az, u0, v0); w(bx, y1, bz, u0 + 0.25, v1); w(ax, y1, az, u0, v1);
+      // 세로 색 띠 (벽 한쪽 끝, 아래 3층 남기고)
+      const side = hrand(i + e.k, 125) < 0.5 ? 0.08 : 0.92 - 1.6 / e.len;
+      wq(X, e, side, side + 1.6 / e.len, 8, y0 - 1, 0.06, ac);
+      wq(X, e, side + 2.0 / e.len, side + 2.5 / e.len, 8, y0 - 1, 0.06, tintC(ac, 1.25));
+    }
+    // 1층 필로티 느낌: 아래 띠 (석재 마감)
+    for (const e of E) wq(X, e, 0, 1, 0, 2.6, 0.05, 0xb5afa3);
+    return;
+  }
+  // 높은 상가 · 사무실: 옥상 난간 + 기계실 + 안테나
+  for (const e of E) parapet(X, e, h, 1.1, mi === 2 ? 0x9aa6b0 : 0xcfcac0);
+  const m = E.reduce((a, e) => (e.len > a.len ? e : a), E[0]);
+  rbox(X, cx, cz, Math.atan2(m.ex, m.ez), Math.min(5, m.len * 0.3), 3, h, h + 4, 0xd7d6d0);
+  if (!LITE_W) rbox(X, cx + m.ex * 2, cz + m.ez * 2, 0, 0.08, 0.08, h + 4, h + 9, 0x8a8e92, false);
+  // 1층 받침 띠 (어두운 석재)
+  for (const e of E) wq(X, e, 0, 1, 0, 0.9, 0.04, 0x6f6c66);
+}
 // 상가 건물 윗층 간판 (가로 · 세로) + 옥상 난간 — 길 쪽 면에만 (acc[12] 간판 그림, acc[6] 색 상자)
 function shopSigns(acc, i, h, FR, store) {
   const S = acc[12] || (acc[12] = { pos: [], nrm: [], uv: [], col: [] });
@@ -2055,6 +2100,7 @@ function addBuildingGeo(acc, i, h, mi, colHex) {
   const b = GJ.blds[i], n = (b.length - 1) >> 1;
   const store = mi >= 20; if (store) mi -= 20;
   if (mi === 1 && h >= 30) aptCrown(acc, b, n, h);
+  if ((mi === 1 || mi === 2 || ((mi === 0 || mi >= 13) && h >= 46)) && n >= 4) tallDetail(acc, i, b, n, h, mi);
   const A = acc[mi] || (acc[mi] = { pos: [], nrm: [], uv: [], col: [] });
   const R = acc[4] || (acc[4] = { pos: [], nrm: [], uv: [], col: [] });
   const cr = ((colHex >> 16) & 255) / 255, cg = ((colHex >> 8) & 255) / 255, cb = (colHex & 255) / 255;
@@ -2224,7 +2270,7 @@ function finishCell(c) {
     { const cl = g.col; for (let q = 0; q < cl.length; q++) { const v = cl[q]; cl[q] = v * v * (0.31 + 0.69 * v); } } // 색은 sRGB로 적었으니 화면 계산용(선형)으로 — 안 바꾸면 다 하얗게 바래 보임
     geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
     geo.computeBoundingSphere(); freeOnUpload(geo);
-    const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi !== 11 && mi !== 12 && (mi < 4 || mi >= 6); m.receiveShadow = mi !== 11; if (mi === 11) m.renderOrder = -1;
+    const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi !== 11 && mi !== 12 && mi !== 16 && (mi < 4 || mi >= 6); m.receiveShadow = mi !== 11; if (mi === 11) m.renderOrder = -1;
     m.matrixAutoUpdate = false; m.updateMatrix();
     BG.scene.add(m); (c.meshes || (c.meshes = [])).push(m);
   }
@@ -2474,6 +2520,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   W.buildingMats.push(mats.store);
   mats.signs = new THREE.MeshStandardMaterial({ map: T.signs, emissiveMap: T.signs, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.45, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   W.buildingMats.push(mats.signs);
+  mats.dong = new THREE.MeshStandardMaterial({ map: T.dong, transparent: true, alphaTest: 0.35, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   mats.arrows = {};
   for (const k in T.arrows) mats.arrows[k] = new THREE.MeshStandardMaterial({ map: T.arrows[k], transparent: true, alphaTest: 0.4, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   mats.busText = new THREE.MeshStandardMaterial({ map: T.busText, transparent: true, alphaTest: 0.4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });

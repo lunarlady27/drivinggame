@@ -53,13 +53,10 @@ export class CamView {
   // 매 프레임: 카메라 자리 잡기 + 가이드선 휘기 + 뒤 장애물 거리
   update(P, steer, nearBack) {
     if (!this.on || !P) return;
+    this.P = P; this.place();
     const sim = P.sim, o = P.obj, sp = P.spec;
     const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading);
-    const L = sp.len || 4.6, Hh = sp.hei || 1.5, y = (P.y || 0);
-    // 후방: 트렁크 위 번호판 근처에서 뒤쪽 아래를 봐요
-    this.rear.position.set(sim.x - fx * (L / 2 + 0.05), y + Math.min(1.15, Hh * 0.62), sim.z - fz * (L / 2 + 0.05));
-    this.rear.lookAt(sim.x - fx * (L / 2 + 6), y, sim.z - fz * (L / 2 + 6));
-    this.rear.aspect = this.box.rear.w / this.box.rear.h; this.rear.updateProjectionMatrix();
+    const L = P.len || sp.len || 4.6, y = (P.y || 0);
     // 서라운드: 차 바로 위에서 내려다봐요 (차 앞이 화면 위)
     const ht = Math.max(7, L * 1.9);
     this.top.position.set(sim.x, y + ht, sim.z);
@@ -76,9 +73,23 @@ export class CamView {
     }
     void o;
   }
+  // 후방 카메라 자리: 그리기 바로 직전의 차 위치로 (빨리 후진하면 차가 카메라를 지나쳐 차 안이 찍히던 문제)
+  place() {
+    const P = this.P; if (!P || !this.box) return;
+    const sim = P.sim, sp = P.spec, g = P.obj && P.obj.group;
+    const x = g ? g.position.x : sim.x, z = g ? g.position.z : sim.z, h = g ? g.rotation.y : sim.heading;
+    const fx = Math.sin(h), fz = Math.cos(h);
+    const L = P.len || sp.len || 4.6, Hh = sp.hei || 1.5, y = g ? g.position.y : (P.y || 0);
+    const back = L / 2 + 0.3 + Math.min(1.2, Math.abs(sim.v || sim.vl || 0) * 0.06); // 범퍼 조금 뒤 (빠를수록 더 뒤)
+    this.rear.position.set(x - fx * back, y + Math.min(1.25, Hh * 0.62), z - fz * back);
+    this.rear.lookAt(x - fx * (back + 6), y, z - fz * (back + 6));
+    this.rear.near = 0.2;
+    this.rear.aspect = this.box.rear.w / this.box.rear.h; this.rear.updateProjectionMatrix();
+  }
   // 메인 화면을 그린 뒤 호출: 두 칸을 같은 캔버스에 덧그려요
   render(scene, lite = false) {
     if (!this.on || !this.box) return;
+    this.place();
     this.n = (this.n || 0) + 1;
     const r = this.r, H = innerHeight;
     const prevAuto = r.autoClear;
