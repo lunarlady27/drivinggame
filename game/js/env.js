@@ -153,8 +153,8 @@ export class Env {
     const moon = sunDir.y < -0.02;
     const ld = moon ? new THREE.Vector3(-sunDir.x, -sunDir.y, sunDir.z).normalize() : sunDir;
     this.sun.color.setRGB(moon ? 0.6 : 1, moon ? 0.7 : 0.88 + 0.12 * this.dayF, moon ? 1 : 0.72 + 0.28 * this.dayF);
-    this.sun.intensity = moon ? 0.22 * (1 - cl) + 0.05 : (0.15 + 2.6 * this.dayF) * L;
-    this.hemi.intensity = (0.2 + 1.25 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.12; // 그늘진 벽도 하늘빛 · 땅 반사로 밝게
+    this.sun.intensity = moon ? 0.22 * (1 - cl) + 0.05 : (0.15 + 2.9 * this.dayF) * L;
+    this.hemi.intensity = (0.2 + 1.12 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.12; // 그늘진 벽도 하늘빛 · 땅 반사로 밝게
     this.hemi.color.copy(top).lerp(tmpB.set(0xffffff), 0.5);
     this.hemi.groundColor.set(this.weather === 'snow' ? 0xbfc6cc : 0x8a8274);
     this.sun.position.set(focus.x + ld.x * 400, ld.y * 400, focus.z + ld.z * 400);
@@ -172,7 +172,7 @@ export class Env {
 
     // 밤 불빛
     const dark = Math.max(this.nightF, this.weather === 'storm' || this.weather === 'fog' ? 0.45 : 0);
-    for (const m of W.buildingMats) m.emissiveIntensity = this.nightF * 1.1;
+    for (const m of W.buildingMats) m.emissiveIntensity = this.nightF * (m.map && m.map === m.emissiveMap ? 0.9 : 0.62); // 창 불빛은 덜 하얗게, 간판은 또렷하게
     if (W.lampHeads) W.lampHeads.material.emissiveIntensity = dark * 3;
     AI_HEAD.emissiveIntensity = 0.15 + dark * 3;
     MAT.cabinLight.emissiveIntensity = 0.4 + this.nightF * 1.4;

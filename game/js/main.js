@@ -1481,7 +1481,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2388,6 +2388,7 @@ function render() {
   if (G.frame % 10 === 0) { const tg = (id, v) => { const e = document.getElementById(id); if (e) e.classList.toggle('hidden', !v); }; tg('pl-door', showDoor); tg('pl-around', showAround); tg('pl-mir', showMirrors && isBus && !G.photo); }
   if (G.state === 'menu') { renderer.render(showroom.scene, camera); return; }
   if (camera.view && camera.view.enabled) { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
+  if (window.__camPose) { const q = window.__camPose; camera.position.set(q[0], q[1], q[2]); camera.lookAt(q[3], q[4], q[5]); camera.updateMatrixWorld(); } // 개발용 촬영 시점
   if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
   if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF); } else renderer.render(scene, camera);
   dashOverlay();
