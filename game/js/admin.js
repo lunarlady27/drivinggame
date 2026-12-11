@@ -377,6 +377,7 @@ function gmTab(body, A) {
     <div class="card wide"><h3>📍 순간이동 ${inGame ? '' : '<small class="muted">— 게임 중에만</small>'}</h3><div class="gm-btns">${GM_GO.filter(([k]) => W.spawns && W.spawns[k]).map(([k, n]) => `<button data-gg="${k}" ${inGame ? '' : 'disabled'}>${n}</button>`).join('')}</div></div>
     <div class="card wide"><h3>✨ 재미 스위치</h3><div class="gm-sw">
       <label class="switch-l"><input type="checkbox" data-gs="fuel" ${g.fuel ? 'checked' : ''}> ⛽ 기름 안 닳기</label>
+      <label class="switch-l"><input type="checkbox" data-gs="unlimited" ${g.unlimited !== false ? 'checked' : ''}> ♾️ 무제한 머니 (관리자)</label>
       <label class="switch-l"><input type="checkbox" data-gs="nofine" ${g.nofine ? 'checked' : ''}> 🚫 벌금·사고 감점 없음</label>
 
       <label class="switch-l"><input type="checkbox" data-gs="tip" ${g.tip ? 'checked' : ''}> 🌟 버는 돈 2배</label>

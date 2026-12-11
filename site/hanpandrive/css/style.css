@@ -1425,3 +1425,15 @@ body:not(.isbus) #btn-clu { display: none; }
 .t3-home .t3-big b { font-size: 22px; white-space: nowrap; }
 .t3-home .t3-big small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 #rainglass { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; display: none; }
+#clupanel { max-height: calc(100vh - 140px); overflow-y: auto; }
+#clupanel .clu-row { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; align-items: center; }
+#clupanel .clu-row button { padding: 6px 10px; border-radius: 8px; background: #2c323a; color: #fff; border: 1px solid #434b55; font-size: 13px; font-weight: 700; }
+#clupanel .clu-row button.sel { outline: 3px solid #36d1c4; }
+#clupanel .clu-row label { display: flex; align-items: center; gap: 4px; color: #cfd6de; font-size: 12px; }
+#clupanel .clu-row input[type=color] { width: 36px; height: 30px; border: none; padding: 0; background: none; }
+.bb-opt.sm button { min-width: 0; padding: 7px 11px; }
+.bb-opt.sm { margin-bottom: 4px; }
+.bb-mode { margin-bottom: 8px; } .bb-mode button { font-weight: 800; }
+.bb-sl { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: 14px; }
+.bb-sl input[type=range] { width: 100%; height: 30px; accent-color: #36d1c4; }
+.bb-sum em { font-style: normal; color: #ffd23a; font-weight: 900; }

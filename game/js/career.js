@@ -3,9 +3,10 @@
 // 지선 → 간선 → 좌석·광역 → 공항 리무진 회사까지 키워요. 내가 직접 운전하면 요금이 그대로 회사 수입이 돼요.
 import { S, save } from './state.js';
 import { W } from './world.js';
-import { BUSES, BUS_TYPES, LIVERIES, BY_ID } from './data.js';
+import { BUSES, BUS_TYPES, LIVERIES, BY_ID, designSpec } from './data.js';
 import { registerScreen, show, modal } from './ui.js';
 import { ensureAdmin } from './admin.js';
+import { isAdmin } from './firebase.js';
 import { won } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -37,6 +38,19 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export function career() { return S.career && S.career.on ? S.career : null; }
 function C0() { return S.career; }
+const isAdm = () => isAdmin() && !(S.gm && S.gm.unlimited === false);
+// 버스 사양 (설계한 버스는 설계도로 계산)
+const specOf = (v) => (v.busCfg && v.busCfg.body ? designSpec(BY_ID[v.model], v.busCfg.body) : BY_ID[v.model]);
+// 🛠️ 버스 만들기에서 만든 버스를 내 회사로
+export function careerAddBuilt({ model, busCfg, name, plate, price }) {
+  const C = career(); if (!C) return '🏢 먼저 ‘내 회사’를 세워야 해요 (첫 화면 → 내 회사)';
+  if (isAdm()) C.cash = Math.max(C.cash, 1e13);
+  if (C.cash < price) return `돈이 모자라요 (${won(price)} 필요)`;
+  C.cash -= price;
+  const v = { id: Date.now() + Math.floor(Math.random() * 1000), model, busCfg, nick: name || '', no: plate || `광주70${'가나다라마바사'[Math.floor(Math.random() * 7)]}${1000 + Math.floor(Math.random() * 9000)}`, cond: 100, km: 0, route: C.routes.find((r) => !C.buses.some((b) => b.route === r)) || null, built: true };
+  C.buses.push(v); log(C, `🛠️ 직접 만든 버스 ${name || specOf(v).name} 회사에 들어옴 (${won(price)})`, 'good'); syncWorld(); save();
+  return `🏢 ${C.name}에 새 버스가 들어왔어요! (${C.buses.length}대)`;
+}
 const levelOf = (C) => { let L = LEVELS[0]; for (const l of LEVELS) if (C.rep >= l.rep && C.buses.length >= l.buses) L = l; return L; };
 const routeOk = () => true; // 광주 · 서울 등 불러온 도시의 노선 모두 (내가 만든 노선 포함)
 const routeName = (R) => `${R.id}번 ${esc(R.dest || R.name || '')}`;
@@ -94,7 +108,7 @@ function settle(C, silent) {
     else C.rep += 0.9;
   }
   for (const v of C.buses) {
-    const sp = BY_ID[v.model];
+    const sp = specOf(v);
     if (v.route) { cost += sp && sp.ev ? 90000 : 200000; v.cond = Math.max(0, v.cond - rnd(1.5, 4)); v.km += Math.round(rnd(180, 260)); }
     if (v.cond < 20 && v.route) lines.push(`🔧 ${v.no} 고장 직전! 정비가 필요해요`);
   }
@@ -137,7 +151,7 @@ export const careerOwnsRoute = (rid) => { const C = career(); return !!(C && C.r
 export function careerBusFor(rid) {
   const C = career(); if (!C) return null;
   const v = C.buses.find((b) => b.route === rid) || C.buses[0];
-  return v ? { id: v.model, livery: C.livery, company: C.name, plate: v.no } : null;
+  return v ? { id: v.model, livery: C.livery, company: C.name, plate: v.no, busCfg: v.busCfg } : null;
 }
 
 // ---------- 화면 ----------
@@ -149,7 +163,8 @@ function render() {
   const C = career();
   $('#cr-tabs').innerHTML = C ? TABS.map(([k, n]) => `<button class="${tab === k ? 'sel' : ''}" data-tab="${k}">${n}</button>`).join('') : '';
   $$('#cr-tabs [data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
-  $('#cr-cash').textContent = C ? won(C.cash) : '-';
+  if (C && isAdm()) C.cash = Math.max(C.cash, 1e13);
+  $('#cr-cash').textContent = C ? (isAdm() ? '♾️ 무제한' : won(C.cash)) : '-';
   if (!C) return renderStart(el);
   ({ home, routes: routesTab, buses: busesTab, drivers: driversTab, bank })[tab](el, C);
 }
@@ -243,9 +258,9 @@ function routesTab(el, C) {
 function busesTab(el, C) {
   const L = levelOf(C);
   const mine = C.buses.map((v) => {
-    const sp = BY_ID[v.model], d = C.drivers.find((x) => x.bus === v.id);
+    const sp = specOf(v), d = C.drivers.find((x) => x.bus === v.id);
     const opts = ['<option value="">— 차고지 대기 —</option>', ...C.routes.map((id) => `<option value="${id}" ${v.route === id ? 'selected' : ''}>${id}번</option>`)].join('');
-    return `<div class="cr-row"><span class="cr-bus">🚌</span><div class="grow"><b>${esc(sp ? sp.name : v.model)}</b><small>${v.no} · 상태 ${Math.round(v.cond)}% · ${v.km.toLocaleString()}km · 기사 ${d ? esc(d.name) : '<span class="bad">없음</span>'}</small><div class="meter"><i style="width:${Math.round(v.cond)}%;background:${v.cond < 35 ? '#ff4d3d' : '#36d1a0'}"></i></div></div>
+    return `<div class="cr-row"><span class="cr-bus">🚌</span><div class="grow"><b>${v.built ? '🛠️ ' : ''}${esc(v.nick || (sp ? sp.name : v.model))}</b><small>${v.no} · 상태 ${Math.round(v.cond)}% · ${v.km.toLocaleString()}km · 기사 ${d ? esc(d.name) : '<span class="bad">없음</span>'}</small><div class="meter"><i style="width:${Math.round(v.cond)}%;background:${v.cond < 35 ? '#ff4d3d' : '#36d1a0'}"></i></div></div>
       <select data-assign="${v.id}">${opts}</select><button data-fix="${v.id}" ${v.cond > 95 ? 'disabled' : ''}>🔧 정비 ${won(fixCost(v))}</button><button data-sellbus="${v.id}" class="ghost">팔기</button></div>`;
   }).join('');
   const market = BUSES.filter((sp) => !sp.hidden).map((sp) => {
@@ -266,12 +281,12 @@ function busesTab(el, C) {
   $$('[data-used]', el).forEach((b) => b.onclick = () => buy(b.dataset.used, true));
   $$('[data-assign]', el).forEach((s) => s.onchange = () => { const v = C.buses.find((x) => String(x.id) === s.dataset.assign); v.route = s.value || null; syncWorld(); save(); render(); });
   $$('[data-fix]', el).forEach((b) => b.onclick = () => { const v = C.buses.find((x) => String(x.id) === b.dataset.fix), c = fixCost(v); if (C.cash < c) return; C.cash -= c; v.cond = 100; log(C, `🔧 ${v.no} 정비 완료`); save(); render(); });
-  $$('[data-sellbus]', el).forEach((b) => b.onclick = () => { const v = C.buses.find((x) => String(x.id) === b.dataset.sellbus), sp = BY_ID[v.model]; const back = Math.round(sp.price * 0.4 * (v.cond / 100) / 1e6) * 1e6; C.cash += back; C.buses = C.buses.filter((x) => x !== v); C.drivers.forEach((d) => { if (d.bus === v.id) d.bus = null; }); log(C, `💰 ${sp.name} 판매 (+${won(back)})`); save(); render(); });
+  $$('[data-sellbus]', el).forEach((b) => b.onclick = () => { const v = C.buses.find((x) => String(x.id) === b.dataset.sellbus), sp = specOf(v); const back = Math.round(sp.price * 0.4 * (v.cond / 100) / 1e6) * 1e6; C.cash += back; C.buses = C.buses.filter((x) => x !== v); C.drivers.forEach((d) => { if (d.bus === v.id) d.bus = null; }); log(C, `💰 ${sp.name} 판매 (+${won(back)})`); save(); render(); });
 }
 const fixCost = (v) => Math.round(((100 - v.cond) * 250000 + 300000) / 1e4) * 1e4;
 function driversTab(el, C) {
   const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
-  const busOpts = (d) => ['<option value="">— 대기 —</option>', ...C.buses.map((v) => { const sp = BY_ID[v.model]; const taken = C.drivers.some((x) => x !== d && x.bus === v.id); return `<option value="${v.id}" ${d.bus === v.id ? 'selected' : ''} ${taken ? 'disabled' : ''}>${v.no} ${esc(sp ? sp.name : '')}${v.route ? ' · ' + v.route + '번' : ''}</option>`; })].join('');
+  const busOpts = (d) => ['<option value="">— 대기 —</option>', ...C.buses.map((v) => { const sp = specOf(v); const taken = C.drivers.some((x) => x !== d && x.bus === v.id); return `<option value="${v.id}" ${d.bus === v.id ? 'selected' : ''} ${taken ? 'disabled' : ''}>${v.no} ${esc(sp ? sp.name : '')}${v.route ? ' · ' + v.route + '번' : ''}</option>`; })].join('');
   el.innerHTML = `<h3>우리 기사 (${C.drivers.length}명)</h3>${C.drivers.map((d) => `<div class="cr-row"><span class="cr-bus">🧑‍✈️</span><div class="grow"><b>${esc(d.name)} 기사</b><small><span class="stars">${stars(d.skill)}</span> · 하루 월급 ${won(d.wage)}</small></div><select data-dbus="${d.id}">${busOpts(d)}</select><button data-fire="${d.id}" class="ghost">내보내기</button></div>`).join('') || '<p class="muted">아직 기사가 없어요.</p>'}
     <h3>구직자 (매일 바뀌어요)</h3>${C.market.map((d, i) => `<div class="cr-row"><span class="cr-bus">🙋</span><div class="grow"><b>${esc(d.name)}</b><small><span class="stars">${stars(d.skill)}</span> · 하루 월급 ${won(d.wage)} · 별이 많을수록 승객이 좋아해요</small></div><button data-hire="${i}">뽑기</button></div>`).join('')}`;
   $$('[data-hire]', el).forEach((b) => b.onclick = () => {

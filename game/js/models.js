@@ -323,7 +323,23 @@ export const BUS_CLUSTERS = [
   { id: 'night', name: '나이트 블루', d: '남색 판 · 하늘색 눈금' },
   { id: 'digital', name: '디지털 화면', d: '바늘 없이 색 막대 · 큰 숫자' },
   { id: 'evlcd', name: '전기버스 풀 LCD', d: '배터리 · 출력 막대 · 민트색' },
+  { id: 'amber', name: '앰버 조명', d: '주황 불빛 · 예전 고속버스' },
+  { id: 'sport', name: '레드 스포츠', d: '빨간 테 · 흰 눈금' },
+  { id: 'pearl', name: '펄 화이트 디지털', d: '흰 화면 · 남색 막대' },
+  { id: 'neon', name: '네온 퍼플', d: '보라 · 분홍 빛' },
+  { id: 'forest', name: '포레스트', d: '초록 판 · 금색 눈금' },
+  { id: 'carbon', name: '카본', d: '카본 무늬 · 은색 테' },
 ];
+// 계기판 세부 설정 (버스 만들기 · 운전 중 📟): 색은 직접 고를 수 있어요
+export const CL_OPTS = {
+  mode: [['needle', '바늘'], ['bar', '빛 막대']],
+  max: [[100, '100km/h'], [120, '120km/h'], [140, '140km/h']],
+  font: [['norm', '기본 글씨'], ['bold', '굵은 글씨'], ['mono', '디지털 글씨']],
+  lcd: [['', '테마 색'], ['white', '흰 화면'], ['green', '초록 액정'], ['amber', '주황 액정'], ['blue', '파란 화면'], ['red', '빨강 화면']],
+  big: [[0, '숫자 안 보임'], [1, '큰 숫자 보임']],
+  air: [[1, '공기압계 있음'], [0, '공기압계 없음']],
+  glow: [[0, '빛 번짐 없음'], [1, '살짝'], [2, '강하게']],
+};
 // 달리는 중에 계기판만 바꾸기 (버스 전체를 다시 만들지 않고)
 export function swapBusCluster(obj, cfg = {}) {
   if (!obj || !obj.dashMesh || !obj.spec) return false;
@@ -337,10 +353,31 @@ const CL_THEME = {
   classic: { rim: ['#3a3a3a', '#1c1c1c', '#111111', '#2c2c2c'], face: ['#f6f4ec', '#ebe7da', '#d9d4c4'], tick: '#141414', num: '#141414', lab: '#3a3a3a', sub: '#555555', house: ['#3d3a35', '#4a463f', '#3a3631'], lcdB: '#9fb48a', lcdF: '#10200a', lcdM: '#3c5030', needle: '#d8261c' },
   night: { rim: ['#9fb6cc', '#4d6175', '#22303d', '#8aa2b8'], face: ['#13243a', '#0c1828', '#060d18'], tick: '#7fdcff', num: '#e9f6ff', lab: '#9fd8ff', sub: '#7fa8c8', house: ['#070c14', '#0e1724', '#0a111b'], lcdB: '#04101c', lcdF: '#bff0ff', lcdM: '#5f8fb0', needle: '#ffffff' },
   digital: { rim: ['#2a2f36', '#1a1e23', '#14171b', '#262b31'], face: ['#0b0f14', '#070a0e', '#040608'], tick: '#3a4652', num: '#9fb0c0', lab: '#7f909f', sub: '#6f7f8d', house: ['#05070a', '#0b0e12', '#07090c'], lcdB: '#03060a', lcdF: '#e8f4ff', lcdM: '#6d8091', needle: '#36d1ff', digital: true },
+  amber: { rim: ['#5a4a30', '#2a2218', '#15110b', '#4a3c26'], face: ['#120d06', '#0b0804', '#050302'], tick: '#ffb03a', num: '#ffc25a', lab: '#e8a040', sub: '#b88030', house: ['#0a0805', '#15100a', '#0e0b07'], lcdB: '#140c02', lcdF: '#ffbf4a', lcdM: '#8a6020', needle: '#ff7a1a' },
+  sport: { rim: ['#ff6a5a', '#c8231a', '#6a0c08', '#ff8a7a'], face: ['#141414', '#0c0c0c', '#050505'], tick: '#ffffff', num: '#ffffff', lab: '#ff5a4a', sub: '#c0c0c0', house: ['#0a0a0a', '#181818', '#101010'], lcdB: '#060606', lcdF: '#ffffff', lcdM: '#ff5a4a', needle: '#ff2a1a' },
+  pearl: { rim: ['#ffffff', '#d8dde2', '#aab2ba', '#f2f4f6'], face: ['#f4f6f8', '#e6eaee', '#d4dae0'], tick: '#2a3a5a', num: '#1d2a44', lab: '#3a4a6a', sub: '#5a6a8a', house: ['#cfd5db', '#e2e6ea', '#d6dbe0'], lcdB: '#eef2f6', lcdF: '#1d2a44', lcdM: '#7a8aa6', needle: '#2a63d4', digital: true },
+  neon: { rim: ['#c08aff', '#6a2ad0', '#2a0a5a', '#ff6ad0'], face: ['#120624', '#0a0318', '#05010c'], tick: '#ff6ad0', num: '#f0d8ff', lab: '#c08aff', sub: '#9a6ad0', house: ['#07020e', '#10061c', '#0a0414'], lcdB: '#0a0216', lcdF: '#ffd0f4', lcdM: '#9a5ad0', needle: '#ff3ac8' },
+  forest: { rim: ['#d8c080', '#8a7038', '#3a2e14', '#c8b070'], face: ['#0f2a1c', '#0a1e14', '#05100a'], tick: '#e8d08a', num: '#f4e4b0', lab: '#c8b070', sub: '#9a8a5a', house: ['#06100a', '#0c1a12', '#08140d'], lcdB: '#04100a', lcdF: '#e8f4d0', lcdM: '#7a9a6a', needle: '#ffb43a' },
+  carbon: { rim: ['#f0f2f4', '#9aa2aa', '#4a5058', '#d8dce0'], face: ['#202326', '#16181a', '#0c0d0e'], tick: '#e8eaec', num: '#ffffff', lab: '#b8bec4', sub: '#8a9096', house: ['#111214', '#1c1e21', '#151719'], lcdB: '#060708', lcdF: '#e8f0f8', lcdM: '#7a848e', needle: '#ffd23a', carbon: true },
   evlcd: { rim: ['#1e3a38', '#11221f', '#0b1614', '#1a3330'], face: ['#081615', '#050f0e', '#030807'], tick: '#2c4d4a', num: '#8fd8cc', lab: '#6fc4b6', sub: '#5aa497', house: ['#030807', '#071211', '#050c0b'], lcdB: '#020706', lcdF: '#dcfff8', lcdM: '#5c9a90', needle: '#2ee0b8', digital: true },
 };
 export function makeBusCluster(ev, cfg = {}) {
   const TH = { ...(CL_THEME[cfg.style] || CL_THEME.analog) }; if (cfg.accent) TH.needle = cfg.accent;
+  { // 세부 설정 덮어쓰기
+    const sh = (h, k) => { const c = parseInt(h.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return '#' + [f(c >> 16), f((c >> 8) & 255), f(c & 255)].map((v) => v.toString(16).padStart(2, '0')).join(''); };
+    if (cfg.face) TH.face = [cfg.face, sh(cfg.face, 0.72), sh(cfg.face, 0.45)];
+    if (cfg.rim) TH.rim = [sh(cfg.rim, 1.6), cfg.rim, sh(cfg.rim, 0.4), sh(cfg.rim, 1.3)];
+    if (cfg.tick) { TH.tick = cfg.tick; TH.num = cfg.tick; TH.lab = sh(cfg.tick, 0.85); }
+    if (cfg.house) TH.house = [sh(cfg.house, 0.7), cfg.house, sh(cfg.house, 0.85)];
+    const LCD = { white: ['#f2f4f6', '#14181c', '#6a737c'], green: ['#9fb48a', '#10200a', '#3c5030'], amber: ['#1a1002', '#ffb84a', '#8a6020'], blue: ['#0a1a3a', '#bfe0ff', '#5a7aa8'], red: ['#1a0404', '#ff7a6a', '#8a3a30'] }[cfg.lcd];
+    if (LCD) { TH.lcdB = LCD[0]; TH.lcdF = LCD[1]; TH.lcdM = LCD[2]; }
+    if (cfg.mode === 'bar') TH.digital = true; else if (cfg.mode === 'needle') TH.digital = false;
+    TH.big = cfg.big != null ? !!+cfg.big : !!TH.digital;
+    TH.air = cfg.air == null ? true : !!+cfg.air;
+    TH.glow = cfg.glow == null ? (TH.digital ? 1 : 0) : +cfg.glow;
+    TH.font = cfg.font === 'mono' ? '"Courier New", "DejaVu Sans Mono", monospace' : '"Noto Sans KR", sans-serif';
+    TH.fw = cfg.font === 'bold' ? 900 : cfg.font === 'mono' ? 800 : 0;
+  }
   // 뉴 슈퍼 에어로시티 저상 실제 계기판처럼: 검은 문자판 · 흰 눈금 · 주황 바늘 (빛나는 화면이 아니라 인쇄된 아날로그 게이지)
   // 왼쪽 큰 속도계(+연료 작은 게이지) · 오른쪽 큰 회전계(+수온 작은 게이지) · 가운데 위 공기압 게이지 2개 · 가운데 작은 LCD (D1~D6) · 아래 경고등 줄
   const W = 1024, H = 400, SC = 2;
@@ -353,7 +390,7 @@ export function makeBusCluster(ev, cfg = {}) {
   // 문자판 바탕은 한 번만 그려 두고 (눈금 · 숫자), 매번 바늘만 그려요
   const face = document.createElement('canvas'); face.width = W * SC; face.height = H * SC;
   const L = { sp: [196, 208, 170], rp: [828, 208, 170], a1: [452, 78, 50], a2: [572, 78, 50] };
-  const SPD = { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: 0, max: 120 };
+  const SPD = { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: 0, max: +cfg.max || 120 };
   const RPM = ev ? { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: -40, max: 100 } : { a0: Math.PI * 0.75, sw: Math.PI * 1.5, min: 0, max: 30 };
   const SUB = { a0: Math.PI * 1.25, sw: Math.PI * 0.5 }; // 큰 게이지 아래 빈 곳의 작은 부채꼴 (연료 · 수온): 왼쪽 E/C → 오른쪽 F/H
   const AIR = { a0: Math.PI * 0.8, sw: Math.PI * 1.4, min: 0, max: 10 };
@@ -382,13 +419,14 @@ export function makeBusCluster(ev, cfg = {}) {
       if (big && fmt !== null) { g.fillStyle = TH.num; g.font = `600 ${Math.round(r * fs)}px "Noto Sans KR", sans-serif`; g.fillText(fmt ? fmt(v) : String(v), cx + Math.cos(a) * r * numR, cy + Math.sin(a) * r * numR); }
     }
   }
-  function txt(g, t, x, y, size, col = '#c9cdd0', w = 600) { g.fillStyle = col; g.font = `${w} ${size}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); }
+  function txt(g, t, x, y, size, col = '#c9cdd0', w = 600) { g.fillStyle = col; g.font = `${TH.fw || w} ${size}px ${TH.font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); }
   function drawFace() {
     const g = face.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
     // 계기판 하우징 (검은 무광 플라스틱 + 위쪽 차양 그림자)
     const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, TH.house[0]); hb.addColorStop(0.12, TH.house[1]); hb.addColorStop(1, TH.house[2]);
     g.fillStyle = hb; g.fillRect(0, 0, W, H);
     g.fillStyle = 'rgba(255,255,255,.025)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+    if (TH.carbon) { for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) { g.fillStyle = ((x + y) / 8) % 2 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.12)'; g.fillRect(x, y, 8, 8); } }
     // ── 속도계
     let [cx, cy, r] = L.sp; ring(g, cx, cy, r);
     ticks(g, cx, cy, r, SPD, 20, 5, null, 0.68, 0.15);
@@ -406,7 +444,7 @@ export function makeBusCluster(ev, cfg = {}) {
     ticks(g, cx, cy + r * 0.8, r * 0.34, ST, 0.5, 0.25, (v) => (v === 0 ? 'C' : v === 1 ? 'H' : ''), 0.66, 0.28, [0.85, 1]);
     txt(g, '수온', cx, cy + r * 0.93, r * 0.065, TH.sub);
     // ── 공기압 게이지 2개 (브레이크 공기 탱크 1·2)
-    for (const [k, lab] of [['a1', 'AIR 1'], ['a2', 'AIR 2']]) {
+    for (const [k, lab] of TH.air ? [['a1', 'AIR 1'], ['a2', 'AIR 2']] : []) {
       const [x, y, rr2] = L[k]; ring(g, x, y, rr2);
       ticks(g, x, y, rr2, AIR, 5, 1, undefined, 0.62, 0.24, [0, 5.5]);
       txt(g, lab, x, y + rr2 * 0.42, rr2 * 0.18, TH.lab); txt(g, 'bar', x, y - rr2 * 0.36, rr2 * 0.15, TH.sub);
@@ -418,15 +456,15 @@ export function makeBusCluster(ev, cfg = {}) {
   drawFace();
   function needle(g, cx, cy, r, a, len = 0.86, wid = 0.045, col = TH.needle) {
     if (TH.digital) { // 디지털: 바늘 대신 빛나는 막대 (시작 각 → 지금 각)
-      const D0 = a0Of(r); g.save(); g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = r * (r > 100 ? 0.09 : 0.14); g.shadowColor = col; g.shadowBlur = 12; g.beginPath(); g.arc(cx, cy, r * 0.82, D0, Math.max(D0 + 0.001, a)); g.stroke(); g.restore(); return;
+      const D0 = a0Of(r); g.save(); g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = r * (r > 100 ? 0.09 : 0.14); g.shadowColor = col; g.shadowBlur = 4 + TH.glow * 8; g.beginPath(); g.arc(cx, cy, r * 0.82, D0, Math.max(D0 + 0.001, a)); g.stroke(); g.restore(); return;
     }
     const c = Math.cos(a), s2 = Math.sin(a), px = -s2, py = c, L1 = r * len, L0 = r * 0.18, w = r * wid;
     // 그림자
     g.fillStyle = 'rgba(0,0,0,.55)';
     g.beginPath(); g.moveTo(cx - c * L0 + px * w + 4, cy - s2 * L0 + py * w + 5); g.lineTo(cx + c * L1 + 4, cy + s2 * L1 + 5); g.lineTo(cx - c * L0 - px * w + 4, cy - s2 * L0 - py * w + 5); g.fill();
     // 바늘 (끝이 뾰족한 모양)
-    g.fillStyle = col;
-    g.beginPath(); g.moveTo(cx - c * L0 + px * w, cy - s2 * L0 + py * w); g.lineTo(cx + c * L1 + px * w * 0.18, cy + s2 * L1 + py * w * 0.18); g.lineTo(cx + c * L1 - px * w * 0.18, cy + s2 * L1 - py * w * 0.18); g.lineTo(cx - c * L0 - px * w, cy - s2 * L0 - py * w); g.fill();
+    g.fillStyle = col; if (TH.glow) { g.save(); g.shadowColor = col; g.shadowBlur = TH.glow * 9; }
+    g.beginPath(); g.moveTo(cx - c * L0 + px * w, cy - s2 * L0 + py * w); g.lineTo(cx + c * L1 + px * w * 0.18, cy + s2 * L1 + py * w * 0.18); g.lineTo(cx + c * L1 - px * w * 0.18, cy + s2 * L1 - py * w * 0.18); g.lineTo(cx - c * L0 - px * w, cy - s2 * L0 - py * w); g.fill(); if (TH.glow) g.restore();
     // 가운데 캡 (검정 + 크롬 점)
     const cg = g.createRadialGradient(cx - r * 0.03, cy - r * 0.03, 1, cx, cy, r * 0.1);
     cg.addColorStop(0, '#5a6066'); cg.addColorStop(1, '#0c0d0e');
@@ -470,9 +508,8 @@ export function makeBusCluster(ev, cfg = {}) {
       [cx, cy, r] = L.rp;
       needle(g, cx, cy + r * 0.8, r * 0.34, SUB.a0 + SUB.sw * clamp((st.tN - 40) / 80, 0, 1), 0.85, 0.07);
       needle(g, cx, cy, r, angOf(RPM, st.rpmN));
-      needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a');
-      needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a');
-      if (TH.digital) { // 큰 숫자 (속도 · 출력/회전)
+      if (TH.air) { needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a'); needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a'); }
+      if (TH.big) { // 큰 숫자 (속도 · 출력/회전)
         txt(g, String(Math.round(st.spdN)), L.sp[0], L.sp[1] + 8, 78, TH.lcdF, 900);
         txt(g, ev ? Math.round(st.rpmN) + '%' : (st.rpmN / 10).toFixed(1), L.rp[0], L.rp[1] + 8, 58, TH.lcdF, 900);
         if (ev) { g.fillStyle = '#1b2b29'; rr(g, L.sp[0] - 60, L.sp[1] + 58, 120, 14, 7); g.fill(); g.fillStyle = TH.needle; rr(g, L.sp[0] - 60, L.sp[1] + 58, 120 * clamp(st.fN / 100, 0, 1), 14, 7); g.fill(); txt(g, `🔋 ${Math.round(st.fN)}%`, L.sp[0], L.sp[1] + 90, 18, TH.lab, 800); }

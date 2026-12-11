@@ -4227,6 +4227,8 @@ W.gjRegister = (id) => {
   }
   const R = registerRoute(R0);
   if (!R) (W.routeFail = W.routeFail || []).push(id);
+  // 나중에 불러온 노선의 정류장에도 정류장 지붕 · 의자 · 표지판을 세워요 (태블릿에서 정류장이 안 보이던 문제)
+  else if (W.buildShelter) for (const st of W.stops) { if (!st.name) st.name = stopNameFor(st.link); if (!st.sheltered) { try { W.buildShelter(st); } catch (e) { /* 무시 */ } st.sheltered = true; } }
   rtDirty = true;
   return R;
 };

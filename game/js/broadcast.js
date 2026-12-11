@@ -2,6 +2,8 @@
 // 정류장 안내 방송 · 기사님 직접 방송 · 라디오 · 광고 방송 — 모두 설정에서 켜고 끄고 문구를 바꿀 수 있어요
 // (목소리는 기기의 한국어 음성 합성 · 음악은 직접 합성해서 외부 파일 없음 · 광고 · 뉴스는 모두 가상의 이름)
 import { S, save } from './state.js';
+// 음성 합성이 없는 브라우저(일부 앱 안 화면)에서도 멈추지 않게
+const ttsBusy = () => { try { return typeof speechSynthesis !== 'undefined' && speechSynthesis.speaking; } catch (e) { return false; } };
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,14 +78,14 @@ export class Broadcast {
   // 정류장 사이 광고 (가끔)
   tick(dt, busOn, env) {
     const B = bcSet();
-    if (busOn && B.ads) { this.adT -= dt; if (this.adT <= 0) { this.adT = 70 + Math.random() * 60; if (!speechSynthesis.speaking) this.voice(ADS[Math.floor(Math.random() * ADS.length)], { rate: 1.05 }); } }
+    if (busOn && B.ads) { this.adT -= dt; if (this.adT <= 0) { this.adT = 70 + Math.random() * 60; if (!ttsBusy()) this.voice(ADS[Math.floor(Math.random() * ADS.length)], { rate: 1.05 }); } }
     // 라디오
     if (B.radio && !this.audio.muted) {
       if (!this.music) this.startMusic();
       this.radioT -= dt;
       if (this.radioT <= 0) {
         this.radioT = 45 + Math.random() * 40;
-        if (!speechSynthesis.speaking) {
+        if (!ttsBusy()) {
           const ch = B.ch;
           if (ch === 1) this.voice(this.traffic(), { rate: 1.08, queue: true });
           else if (ch === 2) this.voice(NEWS[Math.floor(Math.random() * NEWS.length)] + ' ' + this.weather(env), { queue: true });

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { drawCityMap, mapView, cityBox } from './mapdraw.js';
 import { SUBWAY, nextArrivals } from './subway.js';
-import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf } from './data.js';
+import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf , designSpec, designPrice, BODY_STYLES, BODY_POWER, BODY_FLOOR } from './data.js';
 import { huTheme, huName } from './headunit.js';
 import { S, save, newOwned, ownedBy, hasOpt, trimName, exportCode, importCode, cloudStatus } from './state.js';
-import { buildVehicle, buildAvatar, AVATAR_OPTS, BUS_CLUSTERS } from './models.js';
+import { buildVehicle, buildAvatar, AVATAR_OPTS, BUS_CLUSTERS, CL_OPTS } from './models.js';
 import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
@@ -86,8 +86,9 @@ class Preview {
       if (!this.inL) { this.inL = new THREE.PointLight(0xffffff, 3, 16, 1.2); this.scene.add(this.inL); }
       this.inL.visible = true;
       const d = o.dashMesh.position, L2 = this.spec.len / 2, fl = o.floorAt ? o.floorAt(0) : 0.4;
+      if (o.steeringWheel && o.steeringWheel.parent) o.steeringWheel.parent.visible = v !== 'cluster'; // 계기판을 볼 땐 운전대가 가리지 않게
       if (v === 'driver') { this.camera.position.set(d.x, d.y + 0.52, d.z - 1.05); this.camera.lookAt(d.x - 0.2, d.y - 0.1, d.z + 3); this.camera.fov = 72; }
-      else if (v === 'cluster') { this.camera.position.set(d.x, d.y + 0.3, d.z - 0.45); this.camera.lookAt(d.x, d.y - 0.02, d.z); this.camera.fov = 50; }
+      else if (v === 'cluster') { const asp = Math.max(0.5, this.camera.aspect || 1); this.camera.position.set(d.x, d.y + 0.5, d.z - 0.4); this.camera.lookAt(d.x, d.y - 0.02, d.z); this.camera.fov = Math.min(88, Math.max(50, 2 * Math.atan(Math.tan(Math.atan(0.42 / 0.6)) / asp) * 180 / Math.PI)); }
       else { this.camera.position.set(-0.3, fl + 1.65, -L2 + 1.3); this.camera.lookAt(0, fl + 1.1, L2); this.camera.fov = 72; }
       this.inL.position.copy(this.camera.position); this.inL.position.y += 0.2;
       this.camera.updateProjectionMatrix();
@@ -147,7 +148,7 @@ function specBars(spec, own) {
 }
 const brandName = (id) => BRANDS.find((b) => b.id === id)?.name || id;
 const vehTitle = (spec) => `${brandName(spec.brand)} ${spec.name}`;
-function refreshMoney() { $$('.money-now').forEach((e) => (e.textContent = won(S.money))); }
+function refreshMoney() { const inf = isAdmin() && !(S.gm && S.gm.unlimited === false); if (inf && S.money < 1e12) S.money = 1e13; $$('.money-now').forEach((e) => (e.textContent = inf ? '♾️ 무제한' : won(S.money))); }
 
 // ===================== 🛠️ 버스 만들기 =====================
 // 차종 → 외관(도색 · 행선판) → 계기판 → 운전석 → 실내(좌석 · 기둥 · 손잡이 · 바닥 · 천장 · 조명) → 마무리(이름 · 번호판 · 회사)
@@ -176,7 +177,7 @@ function bbStart(uid) {
 }
 function randomBusPlate() { return `${70 + Math.floor(Math.random() * 9)}${'바사아자'[Math.floor(Math.random() * 4)]} ${1000 + Math.floor(Math.random() * 9000)}`; }
 function bbPreview(keepView) {
-  const spec = BY_ID[BB.base];
+  const spec = BB.cfg.body ? designSpec(BY_ID[BB.base], BB.cfg.body) : BY_ID[BB.base];
   if (!preview) preview = new Preview();
   preview.mount($('#bb-pv'));
   const cfg = { ...BB.cfg }; if (cfg.livOn === false) delete cfg.liv;
@@ -192,15 +193,33 @@ function renderBusBuild() {
   const opt = (list, key, cur) => `<div class="bb-opt">${list.map(([v, n, d]) => `<button class="${String(cur) === String(v) ? 'sel' : ''}" data-k="${key}" data-v="${v}"><b>${n}</b>${d ? `<small>${d}</small>` : ''}</button>`).join('')}</div>`;
   let body = '';
   if (bbStep === 'base') {
-    body = `<h3>어떤 버스로 만들까요?</h3><div class="bb-models">${ALL.filter((v) => v.type === 'bus').map((v) => `<button class="${BB.base === v.id ? 'sel' : ''}" data-base="${v.id}"><b>${vehTitle(v)}</b><small>${v.cls} · ${v.len}m${v.low ? ' · 저상' : ''}${v.ev ? ' · 전기' : ''}</small><em>${won(v.price)}</em></button>`).join('')}</div>`;
+    const D = C.body;
+    const sl = (k, lab, min, max, step, v, unit) => `<label class="bb-sl"><span>${lab} <b>${(+v).toFixed(step < 1 ? 2 : 0)}${unit}</b></span><input type="range" data-bd="${k}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+    const tabs = `<div class="tabs bb-mode"><button class="${D ? '' : 'sel'}" data-bmode="model">🚌 있는 차종에서 고르기</button><button class="${D ? 'sel' : ''}" data-bmode="design">✏️ 처음부터 설계하기</button></div>`;
+    if (D) {
+      const sp0 = designSpec(BY_ID[BB.base], D);
+      body = `${tabs}<h3>앞모양</h3>${opt(BODY_STYLES.map(([v, n]) => [v, n, '']), 'bd.style', D.style || 'hb')}
+        <h3>크기</h3>${sl('len', '길이', D.style === 'country' ? 6.5 : 8.5, D.style === 'country' ? 9 : 13, 0.1, sp0.len, 'm')}${sl('wid', '너비', 2.0, 2.55, 0.01, sp0.wid, 'm')}${D.dd ? '' : sl('hei', '높이', 2.6, 3.6, 0.01, sp0.hei, 'm')}
+        <h3>바닥</h3>${opt(BODY_FLOOR.map(([v, n]) => [v, n, '']), 'bd.floor', D.floor || 'low')}
+        <h3>동력</h3>${opt(BODY_POWER, 'bd.power', D.power || 'diesel')}
+        <h3>2층 버스</h3>${opt([['0', '아니요', ''], ['1', '2층 버스로', '높이 4m']], 'bd.dd', D.dd ? '1' : '0')}
+        <div class="bb-sum"><b>설계도</b><small>길이 ${sp0.len.toFixed(1)}m · 너비 ${sp0.wid.toFixed(2)}m · 높이 ${sp0.hei.toFixed(2)}m · 축간 ${sp0.wb.toFixed(2)}m · ${(sp0.mass / 1000).toFixed(1)}톤 · ${sp0.hp}마력 · 최고 ${sp0.vmax}km/h</small><em>만드는 값 ${won(designPrice(D))}</em></div>`;
+    } else body = `${tabs}<h3>어떤 버스로 만들까요?</h3><div class="bb-models">${ALL.filter((v) => v.type === 'bus').map((v) => `<button class="${BB.base === v.id ? 'sel' : ''}" data-base="${v.id}"><b>${vehTitle(v)}</b><small>${v.cls} · ${v.len}m${v.low ? ' · 저상' : ''}${v.ev ? ' · 전기' : ''}</small><em>${won(v.price)}</em></button>`).join('')}</div>`;
   } else if (bbStep === 'ext') {
     const L = C.liv || { top: '#22bfb0', mid: '#ffffff', low: '#22bfb0', text: '#0e7a70' };
     body = `<h3>🎨 도색</h3><div class="opts bb-liv">${LIVERIES.map((l) => `<button class="${!C.liv && BB.livery === l.id ? 'sel' : ''}" data-liv="${l.id}"><i class="chip" style="background:linear-gradient(${l.top} 50%, ${l.mid} 50%)"></i><b>${l.name}</b></button>`).join('')}<button class="${C.liv ? 'sel' : ''}" data-liv="custom"><i class="chip" style="background:linear-gradient(${L.top} 33%, ${L.mid} 33% 66%, ${L.low} 66%)"></i><b>✏️ 내 마음대로 도색</b></button></div>
       ${C.liv ? `<div class="bb-cols"><label>지붕 · 위 <input type="color" data-lc="top" value="${L.top}"></label><label>가운데 띠 <input type="color" data-lc="mid" value="${L.mid}"></label><label>아래 <input type="color" data-lc="low" value="${L.low}"></label><label>글자 <input type="color" data-lc="text" value="${L.text}"></label></div>` : ''}
       <h3>🔤 행선판 LED 글자 색</h3>${sw(BB_LED, 'led', C.led || '#ffb21a')}`;
   } else if (bbStep === 'cluster') {
-    body = `<h3>📟 계기판 모양</h3>${opt(BUS_CLUSTERS.map((c) => [c.id, c.name, c.d]), 'cl.style', (C.cluster || {}).style || 'analog')}
-      <h3>바늘 · 막대 색</h3>${sw(BB_ACC, 'cl.accent', (C.cluster || {}).accent || '')}
+    const CC = C.cluster || {}, small = (list, key, cur, def) => `<div class="bb-opt sm">${list.map(([v, n]) => `<button class="${String(cur ?? def) === String(v) ? 'sel' : ''}" data-k="cl.${key}" data-v="${v}"><b>${n}</b></button>`).join('')}</div>`;
+    body = `<h3>📟 계기판 모양 (${BUS_CLUSTERS.length}가지)</h3>${opt(BUS_CLUSTERS.map((c) => [c.id, c.name, c.d]), 'cl.style', CC.style || 'analog')}
+      <h3>바늘 · 막대 색</h3>${sw(BB_ACC, 'cl.accent', CC.accent || '')}
+      <h3>표시 방식</h3>${small(CL_OPTS.mode, 'mode', CC.mode, '')}${small(CL_OPTS.big, 'big', CC.big, '')}
+      <h3>속도계 끝 숫자</h3>${small(CL_OPTS.max, 'max', CC.max, 120)}
+      <h3>글씨</h3>${small(CL_OPTS.font, 'font', CC.font, 'norm')}
+      <h3>가운데 화면 색</h3>${small(CL_OPTS.lcd, 'lcd', CC.lcd, '')}
+      <h3>공기압계 · 빛 번짐</h3>${small(CL_OPTS.air, 'air', CC.air, 1)}${small(CL_OPTS.glow, 'glow', CC.glow, '')}
+      <h3>🎨 직접 색 고르기</h3><div class="bb-cols">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금 · 숫자', '#f2f2ee'], ['house', '바탕', '#1d1f22']].map(([k, n, d]) => `<label>${n} <input type="color" data-cc="${k}" value="${CC[k] || d}"></label>`).join('')}<button id="bb-ccreset">색 처음대로</button></div>
       <h3>계기판 갓</h3>${opt([['arch', '둥근 갓', '요즘 버스'], ['box', '각진 상자', '예전 버스'], ['none', '갓 없음', '앞이 넓게']], 'hood', C.hood || 'arch')}`;
   } else if (bbStep === 'cab') {
     body = `<h3>🪑 운전석 의자</h3>${sw(BB_DSEAT, 'dseat', C.dseat || '#30343c')}
@@ -217,12 +236,12 @@ function renderBusBuild() {
       <h3>바닥</h3>${sw(BB_FLOOR, 'floor', C.floor || '#4a4f57')}<h3>천장</h3>${sw(BB_CEIL, 'ceil', C.ceil || '#d9dcdf')}
       <h3>💡 실내등</h3>${sw(BB_LIGHT, 'light', C.light || '#f4f8ff')}`;
   } else {
-    const cost = BB.uid != null ? 0 : spec.price;
+    const cost = BB.uid != null ? 0 : C.body ? designPrice(C.body) : spec.price;
     body = `<h3>✍️ 마무리</h3><div class="form"><label>버스 이름 (행선판에 나와요) <input id="bb-name" maxlength="12" value="${esc(BB.name)}" placeholder="예: 우리집 버스"></label>
       <label>번호판 <span class="row"><input id="bb-plate" maxlength="10" value="${esc(BB.plate)}"><button id="bb-prand">무작위</button></span></label>
       <label>버스 회사 <select id="bb-co">${(app.companyNames ? app.companyNames() : COMPANIES).map((c) => `<option ${BB.company === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
-      <div class="bb-sum"><b>${vehTitle(spec)}</b><small>${spec.cls} · ${spec.len}m · 정원 약 ${Math.round(Math.max(12, (spec.len - 3) * 2.8) * (C.layout === 'more' ? 1.15 : C.layout === 'less' ? 0.75 : 1))}석</small></div>
-      <div class="dt-btns"><button class="primary big" id="bb-save">${BB.uid != null ? '💾 저장하기 (무료)' : `🚌 이 버스 만들기 · ${won(cost)}`}</button>${BB.uid != null ? '<button id="bb-drive">이 버스로 운전하기</button>' : ''}</div>
+      <div class="bb-sum"><b>${C.body ? '✏️ 내가 설계한 버스' : vehTitle(spec)}</b><small>${C.body ? '처음부터 설계' : spec.cls} · ${(C.body ? designSpec(spec, C.body).len : spec.len).toFixed(1)}m · 정원 약 ${Math.round(Math.max(12, (spec.len - 3) * 2.8) * (C.layout === 'more' ? 1.15 : C.layout === 'less' ? 0.75 : 1))}석</small></div>
+      <div class="dt-btns"><button class="primary big" id="bb-save">${BB.uid != null ? '💾 저장하기 (무료)' : `🚌 이 버스 만들기 · ${won(cost)}`}</button>${BB.uid != null ? '<button id="bb-drive">이 버스로 운전하기</button>' : ''}${app.careerAdd ? `<button id="bb-co">🏢 내 회사 버스로 ${BB.uid != null ? '들여오기' : '만들기'}</button>` : ''}</div>
       <p class="muted">만든 버스는 버스 차고에 들어가요. 버스 운전 모드에서 '내꺼'로 골라 운행할 수 있어요. 나중에 버스 차고에서 언제든 다시 고칠 수 있어요(무료).</p>`;
   }
   root.innerHTML = `<div class="bb-pvwrap"><div class="pv" id="bb-pv"></div><div class="bb-views">${[['orbit', '🚌 밖'], ['driver', '🧑‍✈️ 운전석'], ['cabin', '💺 실내'], ['cluster', '📟 계기판']].map(([k, n]) => `<button data-pvv="${k}">${n}</button>`).join('')}</div></div>
@@ -235,12 +254,17 @@ function renderBusBuild() {
   const idx = BB_STEPS.findIndex((s2) => s2[0] === bbStep);
   if ($('#bb-prev')) $('#bb-prev').onclick = () => { bbStep = BB_STEPS[idx - 1][0]; renderBusBuild(); };
   if ($('#bb-next')) $('#bb-next').onclick = () => { bbStep = BB_STEPS[idx + 1][0]; renderBusBuild(); };
+  $$('[data-bmode]', root).forEach((b) => b.onclick = () => { if (b.dataset.bmode === 'design') { const sp0 = BY_ID[BB.base]; BB.cfg.body = BB.cfg.body || { style: sp0.style, len: sp0.len, wid: sp0.wid, hei: sp0.hei, floor: sp0.coach ? 'coach' : sp0.low ? 'low' : 'high', power: sp0.h2 ? 'h2' : sp0.ev ? 'ev' : sp0.cng ? 'cng' : 'diesel', dd: !!sp0.dd }; } else delete BB.cfg.body; rerender(); });
+  $$('[data-bd]', root).forEach((inp) => { inp.oninput = () => { BB.cfg.body = { ...BB.cfg.body, [inp.dataset.bd]: +inp.value }; inp.previousElementSibling.querySelector('b').textContent = (+inp.value).toFixed(inp.step < 1 ? 2 : 0) + 'm'; clearTimeout(bbPreview.t); bbPreview.t = setTimeout(() => bbPreview(true), 180); }; inp.onchange = () => rerender(); });
   $$('[data-base]', root).forEach((b) => b.onclick = () => { BB.base = b.dataset.base; if (!BB.cfg.liv) BB.livery = BY_ID[BB.base].livery || BB.livery; rerender(); });
   $$('[data-liv]', root).forEach((b) => b.onclick = () => { if (b.dataset.liv === 'custom') { const l = LIVERY_BY_ID[BB.livery] || LIVERIES[0]; BB.cfg.liv = BB.cfg.liv || { top: l.top, mid: l.mid, low: l.low, text: l.text }; } else { delete BB.cfg.liv; BB.livery = b.dataset.liv; } rerender(); });
+  $$('[data-cc]', root).forEach((inp) => inp.oninput = () => { BB.cfg.cluster = { ...(BB.cfg.cluster || {}), [inp.dataset.cc]: inp.value }; clearTimeout(bbPreview.t); bbPreview.t = setTimeout(() => bbPreview(true), 150); });
+  if ($('#bb-ccreset')) $('#bb-ccreset').onclick = () => { const c = { ...(BB.cfg.cluster || {}) }; for (const k of ['face', 'rim', 'tick', 'house']) delete c[k]; BB.cfg.cluster = c; rerender(); };
   $$('[data-lc]', root).forEach((inp) => inp.oninput = () => { BB.cfg.liv = { ...(BB.cfg.liv || {}), [inp.dataset.lc]: inp.value }; clearTimeout(bbPreview.t); bbPreview.t = setTimeout(() => bbPreview(true), 120); });
   $$('[data-k]', root).forEach((b) => b.onclick = () => {
     const k = b.dataset.k, v = b.dataset.v;
-    if (k.startsWith('cl.')) BB.cfg.cluster = { ...(BB.cfg.cluster || {}), [k.slice(3)]: v };
+    if (k.startsWith('bd.')) { const f = k.slice(3); BB.cfg.body = { ...BB.cfg.body, [f]: f === 'dd' ? v === '1' : v }; if (f === 'style') { BB.base = { hb: 'hb_super_low', nd: 'nd_low', km: 'km_low', country: 'hb_country' }[v] || BB.base; if (v === 'country') BB.cfg.body.len = Math.min(9, BB.cfg.body.len || 7.1); } }
+    else if (k.startsWith('cl.')) BB.cfg.cluster = { ...(BB.cfg.cluster || {}), [k.slice(3)]: v };
     else if (k === 'part' || k === 'prio') BB.cfg[k] = v === 'on';
     else if (k === 'spokes') BB.cfg.spokes = Number(v);
     else BB.cfg[k] = v;
@@ -252,20 +276,23 @@ function renderBusBuild() {
   if ($('#bb-save')) $('#bb-save').onclick = async () => {
     grab();
     const spec2 = BY_ID[BB.base];
+    const price2 = BB.cfg.body ? designPrice(BB.cfg.body) : spec2.price;
     if (BB.uid == null) {
-      if (S.money < spec2.price) return modal(`<h3>돈이 부족해요</h3><p>${vehTitle(spec2)}를 만들려면 ${won(spec2.price)}이 필요해요. (지금 ${won(S.money)})</p>`);
-      if (!(await confirmBox(`<h3>🚌 ${esc(BB.name || vehTitle(spec2))}</h3><p>${won(spec2.price)}에 만들까요?</p>`))) return;
-      S.money -= spec2.price;
-      const o = newOwned(spec2.id, { livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: BB.cfg, nick: BB.name, paid: spec2.price });
+      refreshMoney();
+      if (S.money < price2) return modal(`<h3>돈이 부족해요</h3><p>이 버스를 만들려면 ${won(price2)}이 필요해요. (지금 ${won(S.money)})</p>`);
+      if (!(await confirmBox(`<h3>🚌 ${esc(BB.name || vehTitle(spec2))}</h3><p>${won(price2)}에 만들까요?</p>`))) return;
+      S.money -= price2;
+      const o = newOwned(spec2.id, { livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: JSON.parse(JSON.stringify(BB.cfg)), nick: BB.name, paid: price2 });
       S.owned.push(o); S.current = o.uid; BB.uid = o.uid;
       app.toast && app.toast(`🎉 내가 만든 버스 <b>${esc(BB.name || vehTitle(spec2))}</b>가 차고에 들어갔어요!`, 'good', 3500);
     } else {
       const o = ownedBy(BB.uid); if (!o) return;
-      Object.assign(o, { id: spec2.id, livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: BB.cfg, nick: BB.name });
+      Object.assign(o, { id: spec2.id, livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: JSON.parse(JSON.stringify(BB.cfg)), nick: BB.name });
       app.toast && app.toast('💾 버스를 저장했어요', 'good', 2000);
     }
     save(); app.onVehicleChanged?.(); refreshMoney(); renderBusBuild();
   };
+  if ($('#bb-co')) $('#bb-co').onclick = () => { grab(); const r = app.careerAdd({ model: BB.base, busCfg: JSON.parse(JSON.stringify(BB.cfg)), name: BB.name, plate: BB.plate, price: BB.cfg.body ? designPrice(BB.cfg.body) : BY_ID[BB.base].price }); if (r) app.toast && app.toast(r, 'good', 3200); };
   if ($('#bb-drive')) $('#bb-drive').onclick = () => { S.current = BB.uid; save(); app.onVehicleChanged?.(); app.toast && app.toast('✔ 이 버스로 운전해요 (버스 운전 모드에서 ‘내꺼’를 고르세요)', 'info', 2500); };
 }
 

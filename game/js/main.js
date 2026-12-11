@@ -3,7 +3,7 @@ import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
 import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
-import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS } from './models.js';
+import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
@@ -17,10 +17,10 @@ import { Env } from './env.js';
 import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
 import { S, load, save, ownedBy, hasOpt, initCloud, flushCloud } from './state.js';
-import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt } from './data.js';
+import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt, designSpec } from './data.js';
 import { shopInfo, buildShopRoom, buildHomeRoom, roomMove, KIMBAP } from './shopint.js';
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
-import { initCareer, careerTick, careerDriveFare, careerBusFor } from './career.js';
+import { initCareer, careerTick, careerDriveFare, careerBusFor, careerAddBuilt } from './career.js';
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
@@ -332,6 +332,7 @@ async function boot() {
     showroom.setFeatured(ownedBy(S.current));
     showroom.setAvatar(S.avatar);
     ensureQuests(S);
+    app.careerAdd = careerAddBuilt;
     initUI(app);
     initNavUI(app);
     initAdmin(app); initCareer(app);
@@ -419,7 +420,7 @@ async function boot() {
     try { for (const h of HUBS) if (!h.reg) { hubSign(scene, h); hubCurb(h); if (h.kind === 'air') decorateAirport(scene, h); } } catch (e) { console.warn('airport', e); }
     if (pill) pill.classList.add('hidden');
     for (const f of app.waiters.splice(0)) f();
-    try { const as = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); localStorage.removeItem('rk_autostart'); if (as && Date.now() - as.t < 120000) setTimeout(() => { hideAll(); startMode(as.mode, { route: as.route, bus: as.bus || 'company', cutOk: true }); }, 600); } catch (e) { /* 무시 */ }
+    try { const as = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); localStorage.removeItem('rk_autostart'); if (as && Date.now() - as.t < 120000) setTimeout(() => { hideAll(); startMode(as.mode, { route: as.route, bus: as.bus || 'company', dir: as.dir, cutOk: true }); }, 600); } catch (e) { /* 무시 */ }
     // 나머지 광주 노선: 쉬는 틈에 하나씩 길 잇기 (운전 중엔 천천히)
     { let n = 0, on = false; const bg = () => { if (!W.gjPending || !W.gjPending.length) { on = false; W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; W.gjKick = () => { if (!on) { on = true; setTimeout(bg, 800); } }; W.gjKick(); }
     setTimeout(() => { if (!GL.busy) goLoad(false); }, 200);
@@ -438,7 +439,7 @@ function disposeObj(obj) {
   obj.group.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position.count > 200) o.geometry.dispose(); });
 }
 function setPlayer(own) {
-  let spec = BY_ID[own.id];
+  let spec = own.busCfg && own.busCfg.body ? designSpec(BY_ID[own.id], own.busCfg.body) : BY_ID[own.id]; // 처음부터 설계한 버스
   // 버스 연료 고르기: 디젤 / CNG (전기버스는 그대로)
   if (spec && spec.type === 'bus' && !spec.ev && own.busFuel && own.busFuel !== 'auto') spec = { ...spec, cng: own.busFuel === 'cng', id: spec.id + '_' + own.busFuel };
   const old = G.P;
@@ -655,7 +656,7 @@ const CLU_ACC = [['기본', ''], ['주황', '#ff5a1a'], ['빨강', '#ff3a2a'], [
 function curClu() { const P = G.P, o = P && P.own; return (o && o.uid > 0 && o.busCfg && o.busCfg.cluster) || S.settings.busCluster || {}; }
 function setClu(patch) {
   const P = G.P; if (!P || !P.obj || !P.obj.dashMesh) { toast('🚌 버스를 운전할 때 바꿀 수 있어요 (승용차는 차고 → 옵션)', 'info', 2200); return; }
-  const cfg = { ...curClu(), ...patch }; if (!cfg.accent) delete cfg.accent;
+  const cfg = { ...curClu(), ...patch }; for (const k of Object.keys(cfg)) if (cfg[k] === '') delete cfg[k];
   const o = P.own;
   if (o && o.uid > 0 && ownedBy(o.uid)) { const real = ownedBy(o.uid); real.busCfg = { ...(real.busCfg || {}), cluster: cfg }; o.busCfg = real.busCfg; }
   else S.settings.busCluster = cfg;
@@ -665,6 +666,12 @@ function renderClu() {
   const c = curClu();
   $('#clupanel .clu-list').innerHTML = BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}"><b>${k.name}</b><small>${k.d}</small></button>`).join('');
   $('#clupanel .clu-acc').innerHTML = CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('');
+  const row = (key, list, def) => `<div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+  $('#clupanel .clu-more').innerHTML = row('mode', CL_OPTS.mode, '') + row('max', CL_OPTS.max, 120) + row('font', CL_OPTS.font, 'norm') + row('lcd', CL_OPTS.lcd, '') + row('big', CL_OPTS.big, '') + row('air', CL_OPTS.air, 1) + row('glow', CL_OPTS.glow, '')
+    + `<div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div>`;
+  $$('#clupanel [data-co]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ [b.dataset.co]: b.dataset.v }); });
+  $$('#clupanel [data-cc]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => setClu({ [inp.dataset.cc]: inp.value }); });
+  const rb = $('#clupanel [data-ccr]'); if (rb) rb.onclick = (e) => { e.stopPropagation(); setClu({ face: '', rim: '', tick: '', house: '' }); };
   $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); toast(`📟 ${b.querySelector('b').textContent}`, 'info', 1200); });
   $$('#clupanel [data-ca]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ accent: b.dataset.ca }); });
 }
@@ -1079,7 +1086,9 @@ async function doTrip(hub, trip) {
   toast(`${trip.kind === 'air' ? '✈️' : trip.kind === 'xbus' ? '🚌' : '🚄'} <b>${dest.name}</b> 도착! 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000);
   save();
 }
-function refreshMoneyHud() { const el = $('#money'); if (el) el.textContent = won(S.money); }
+const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false); // 👑 관리자 무제한 머니
+function moneyTxt() { return adminInf() ? '♾️ 무제한' : won(S.money); }
+function refreshMoneyHud() { const el = $('#money'); if (el) el.textContent = moneyTxt(); }
 // ---- 운전 보조 켜고 끄기 ----
 function toggleAssist(mode) {
   const P = G.P;
@@ -1268,12 +1277,10 @@ function startMode(modeId, opts = {}) {
     // 태블릿: 이 노선 기점이 지금 불러온 지도 밖이면 (다른 노선으로 바꿔 달리지 말고) 기점 쪽 지도로 다시 불러오기
     if (!route0 && opts.route && LITE && W.routeHome && W.routeHome(opts.route) && !opts.cutOk) {
       const home = W.routeHome(opts.route);
-      modal(`<h3>📍 ${opts.route}번 기점은 <b>${home.from}</b>이에요</h3><p>태블릿은 메모리를 아끼려고 지금 동네 둘레 지도만 불러와서, 이 노선이 지도 밖에 있어요. 기점 쪽 지도로 다시 불러올까요? (잠깐 새로 시작해요)</p>`, [{ label: '취소' }, { label: `🗺️ ${home.from}부터 달리기`, primary: true }]).then((i) => {
-        if (i !== 1) { show('modes'); return; }
-        S.world.lastPos = { x: home.center.x, z: home.center.z };
-        try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: opts.route, bus: opts.bus, t: Date.now() })); } catch (e) { /* 무시 */ }
-        save(); setTimeout(() => location.reload(), 300);
-      });
+      toast(`📍 ${opts.route}번 기점 <b>${home.from}</b>으로 지도를 옮겨요…`, 'info', 4000);
+      G.movingMap = true; S.world.lastPos = { x: home.center.x, z: home.center.z };
+      try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: opts.route, bus: opts.bus, dir: opts.dir, t: Date.now() })); } catch (e) { /* 무시 */ }
+      save(); setTimeout(() => location.reload(), 900);
       return;
     }
     const route = route0 || W.routes[0];
@@ -1283,7 +1290,7 @@ function startMode(modeId, opts = {}) {
     G.careerDrive = false;
     G.busFuel = opts.fuel || S.settings.busFuel || 'auto';
     const cb = opts.bus === 'career' ? careerBusFor(route.id) : null;
-    if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
+    if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, busCfg: cb.busCfg, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
     else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: WR && WR.gj ? WR.livery : route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
     else own = ownedBy(opts.bus);
     if (modeId === 'express' && own.uid === -1 && BY_ID.km_coach) { own.id = 'km_coach'; own.livery = BY_ID.km_coach.livery || 'sky'; } // 직행 · 시외: 우등 고상버스
@@ -1301,16 +1308,14 @@ function startMode(modeId, opts = {}) {
   setPlayer(own);
   const route = G.routeForSign;
   // 📍 태블릿 지도는 내 동네 둘레만 있어서 긴 노선은 잘린 구간만 달려요 → 실제 기점부터 달리고 싶으면 지도를 기점 쪽으로 다시 불러와요
-  let cutAsked = {}; try { cutAsked = JSON.parse(localStorage.getItem('rk_cutask') || '{}'); } catch (e) { /* 무시 */ }
-  if (route && route.liteCut && modeId === 'bus' && !opts.cutOk && !cutAsked[route.id]) setTimeout(async () => {
-    try { cutAsked[route.id] = 1; localStorage.setItem('rk_cutask', JSON.stringify(cutAsked)); } catch (e) { /* 무시 */ }
-    const i = await modal(`<h3>📍 ${route.id}번 실제 기점은 <b>${route.realFrom}</b>이에요</h3><p>태블릿은 메모리를 아끼려고 지금 동네 둘레 지도만 불러와서, 이번엔 <b>${route.cutFrom}</b>부터 그 지도 안의 구간만 달려요.</p><p>실제 기점부터 달리려면 지도를 기점 쪽으로 다시 불러와요 (잠깐 새로 시작해요).</p>`, [{ label: `이대로 (${route.cutFrom}부터)` }, { label: `🗺️ ${route.realFrom}부터 달리기`, primary: true }]);
-    if (i !== 1) return;
-    S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
-    try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: 'bus', route: route.id, bus: opts.bus, t: Date.now() })); } catch (e) { /* 무시 */ }
-    save(); setTimeout(() => location.reload(), 300);
-  }, 1200);
-  else if (route && route.liteCut && modeId === 'bus' && !opts.cutOk) setTimeout(() => toast(`📍 태블릿 지도 범위라 <b>${route.cutFrom}</b>부터 달려요 (실제 기점: ${route.realFrom})`, 'info', 3500), 1500);
+  // 📍 태블릿 지도는 동네 둘레만 있어서 긴 노선은 잘려요 → 실제 기점이 지도 밖이면 묻지 않고 기점 쪽 지도로 옮겨서 기점부터 출발
+  if (route && route.liteCut && route.realFrom && route.cutFrom !== route.realFrom && modeId === 'bus' && !opts.cutOk) {
+    toast(`📍 ${route.id}번 실제 기점 <b>${route.realFrom}</b>으로 지도를 옮겨요…`, 'info', 4000);
+    G.movingMap = true; S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
+    try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: route.id, bus: opts.bus, dir: opts.dir, t: Date.now() })); } catch (e) { /* 무시 */ }
+    save(); setTimeout(() => location.reload(), 900);
+    return;
+  }
   let m;
   switch (modeId) {
     case 'bus': m = new BusRouteMission(withLinks(route, opts.dir), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift }); break;
@@ -1631,7 +1636,7 @@ function updatePlay(dt) {
     if (env.w.rain) S.stats.rainKm = (S.stats.rainKm || 0) + dk;
   }
   // 태블릿: 마지막으로 운전한 광주 동네를 기억 → 다음 실행 때 그 동네를 중심으로 지도를 잘라요
-  if (G.frame % 300 === 0 && Math.hypot(sim.x, sim.z) < 15000) { const lp = S.world.lastPos; if (!lp || Math.hypot(lp.x - sim.x, lp.z - sim.z) > 300) { S.world.lastPos = { x: Math.round(sim.x), z: Math.round(sim.z) }; } }
+  if (G.frame % 300 === 0 && !G.movingMap && Math.hypot(sim.x, sim.z) < 15000) { const lp = S.world.lastPos; if (!lp || Math.hypot(lp.x - sim.x, lp.z - sim.z) > 300) { S.world.lastPos = { x: Math.round(sim.x), z: Math.round(sim.z) }; } }
   if (G.frame % 120 === 0) G.otherCity = G.otherCity || (W.regionDefs || []).some((d) => d.loaded && d.B && sim.x > d.B.x0 && sim.x < d.B.x1 && sim.z > d.B.z0 && sim.z < d.B.z1);
   if (!G.demo) ach.update(dt, G);
   globalThis.__RK_ADS = (S.admin && S.admin.up && S.admin.up.ads) || 0;
@@ -2586,7 +2591,8 @@ function rainGlass(dt, camName) {
 function updateHud(dt) {
   const P = G.P, sim = P.sim;
   if (G.frame % 10 === 0) {
-    $('#money').textContent = won(S.money);
+    if (adminInf() && S.money < 1e12) S.money = 1e13; // 관리자: 써도 줄지 않게 계속 채워요
+    $('#money').textContent = moneyTxt();
     const h = env.hour;
     $('#clock').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${env.timeLabel()} · ${{ clear: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', snow: '❄️', fog: '🌫️' }[env.weather]} ${env.weatherName}`;
     const st = [];

@@ -10,10 +10,11 @@ const imp = (u) => import(/* @vite-ignore */ u);
 
 export const FB = { status: 'off', user: null, id: '', nick: '', err: '', admin: false, onChange: new Set() };
 // 관리자: 주인 계정 하나만 (이메일은 그대로 넣지 않고 해시만 비교)
-const ADMIN_H = '2f16fb95edb45488f955030476aebda554011a1ae34cec2d1fd25236e4920f95';
+// 관리자: 주인 Gmail 계정, 또는 같은 이름 아이디(lunarlady27)로 가입한 계정 — 둘 다 해시로만 비교
+const ADMIN_HS = ['2f16fb95edb45488f955030476aebda554011a1ae34cec2d1fd25236e4920f95', '4988c3dda6abbe582f1efe161801e41fc2546c2762d8893482f49e55afce990c'];
 async function adminCheck(u) {
   if (!u || !u.email || !(crypto && crypto.subtle)) return false;
-  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rk-admin:' + u.email.toLowerCase())); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('') === ADMIN_H; } catch (e) { return false; }
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rk-admin:' + u.email.toLowerCase())); const h = [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); return ADMIN_HS.includes(h); } catch (e) { return false; }
 }
 export const isAdmin = () => !!(FB.user && FB.admin);
 let A = null, AU = null, D = null, auth = null, db = null, initP = null;

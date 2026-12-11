@@ -555,3 +555,26 @@ export const DISTRICTS = [
 ];
 
 export const GAME_VERSION = 1;
+
+// 🛠️ 처음부터 설계한 버스: 기본 틀(차종) 위에 차체 · 동력을 덮어써서 새 사양을 만들어요 (같은 설계는 다시 계산하지 않음)
+const BODY_CACHE = new Map();
+export const BODY_STYLES = [['hb', '둥근 앞 (시내버스)'], ['nd', '검은 띠 앞 (수입형)'], ['km', '각진 앞'], ['country', '마을버스 (작은 문 하나)']];
+export const BODY_POWER = [['diesel', '디젤', '부릉부릉 엔진 소리'], ['cng', 'CNG', '조용한 가스 엔진'], ['ev', '전기', '윙~ 조용하고 힘이 좋아요'], ['h2', '수소', '전기 + 수소 탱크']];
+export const BODY_FLOOR = [['low', '저상 (계단 없음)'], ['high', '일반 (계단 2~3개)'], ['coach', '고속형 (높은 바닥 · 앞문만)']];
+export function designSpec(base, body) {
+  if (!base || !body) return base;
+  const key = base.id + JSON.stringify(body); let sp = BODY_CACHE.get(key); if (sp) return sp;
+  const len = Math.max(6.5, Math.min(13, +body.len || base.len)), country = body.style === 'country';
+  const pw = body.power || (base.ev ? (base.h2 ? 'h2' : 'ev') : base.cng ? 'cng' : 'diesel');
+  const fl = body.floor || (base.low ? 'low' : 'high');
+  const wid = Math.max(2.0, Math.min(2.55, +body.wid || (country ? 2.06 : base.wid)));
+  const hei = body.dd ? 4.0 : Math.max(2.6, Math.min(3.6, +body.hei || base.hei));
+  const wb = Math.max(3.6, Math.min(len - (country ? 2.6 : 4.6), len * (country ? 0.58 : 0.535)));
+  const mass = Math.round(1100 * len * (body.dd ? 1.35 : 1) * (pw === 'ev' || pw === 'h2' ? 1.12 : 1));
+  const hp = pw === 'ev' ? 330 : pw === 'h2' ? 245 : len < 9 ? 180 : pw === 'cng' ? 290 : 310;
+  sp = { ...base, id: base.id + '~' + (BODY_CACHE.size + 1), name: body.name || base.name, style: body.style || base.style, len, wid, hei, wb, mass, hp,
+    low: fl === 'low', coach: fl === 'coach', dd: !!body.dd, ev: pw === 'ev' || pw === 'h2', h2: pw === 'h2', cng: pw === 'cng',
+    vmax: fl === 'coach' ? 110 : len < 9 ? 100 : 90, turnR: Math.max(6.5, len * 0.92), custom: true, cls: '내가 설계한 버스' };
+  BODY_CACHE.set(key, sp); return sp;
+}
+export function designPrice(body) { if (!body) return 0; const pw = body.power || 'diesel'; return Math.round((60000000 + (+body.len || 11) * 18000000 + (pw === 'ev' ? 150000000 : pw === 'h2' ? 300000000 : pw === 'cng' ? 30000000 : 0) + (body.dd ? 200000000 : 0)) / 1e6) * 1e6; }
