@@ -23,6 +23,7 @@ import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor, careerAddBuilt } from './career.js';
 import { initMapEdit, myMapToPlay, playMyMap } from './mapedit.js';
 import { initStory, storyOn, storyGate, renderCard as storyCard } from './story.js';
+import { initGod, openGod } from './godmode.js';
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
@@ -337,7 +338,7 @@ async function boot() {
     app.careerAdd = careerAddBuilt;
     initUI(app);
     initNavUI(app);
-    initAdmin(app); initCareer(app); initMapEdit(app); initStory(app);
+    initAdmin(app); initCareer(app); initMapEdit(app); initStory(app); initGod(app);
     // 로딩 화면: 다 되면 '화면을 눌러 시작' → 누르면 타이틀로 (지도는 그동안 뒤에서 만들어요)
     {
       bar.style.width = '100%'; txt.textContent = '준비 완료!';
@@ -481,6 +482,7 @@ function setPlayer(own) {
   if (obj.mirrorFaces) obj.mirrorFaces.forEach((f, i) => { f.material = new THREE.MeshBasicMaterial({ map: mirrorRT[i].texture }); f.scale.x *= -1; });
   G.dashLift = 0;
   const sim = new VehicleSim(spec, cfgOwn(own, spec));
+  sim.basePower = sim.power; if (isAdmin() && S.gm && S.gm.boost > 1) sim.power *= S.gm.boost; // 👑 힘 배수
   obj.flames = makeFlames(obj, spec);
   document.body.classList.toggle('nos', !!sim.cfg.nitro);
   { const nb = $('#pedal-nos b'); if (nb) nb.textContent = spec.thrust ? '🚀' : 'NOS'; }
@@ -795,6 +797,9 @@ $('#t3-duo').onclick = () => startModeUI('duo', {});
 $('#t3-bus').onclick = () => { audio.init(); openBusSetup(); };
 $('#t3-free').onclick = () => startModeUI('free', {});
 $('#t3-map').onclick = () => { audio.init(); show('mapedit'); };
+$('#btn-god').onclick = () => openGod();
+$('#t-god').onclick = () => openGod();
+setInterval(() => { const a = isAdmin(); $('#btn-god').classList.toggle('hidden', !a); $('#t-god').classList.toggle('hidden', !a); }, 1000);
 $('#t-mymap button').onclick = () => playMyMap(null);
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
 $('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
@@ -1094,7 +1099,7 @@ async function doTrip(hub, trip) {
   toast(`${trip.kind === 'air' ? '✈️' : trip.kind === 'xbus' ? '🚌' : '🚄'} <b>${dest.name}</b> 도착! 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000);
   save();
 }
-const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && !storyOn(); // 👑 관리자 무제한 머니
+const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && (!storyOn() || !(S.gm && S.gm.storyInf === false)); // 👑 관리자 무제한 머니
 function moneyTxt() { return adminInf() ? '♾️ 무제한' : won(S.money); }
 function refreshMoneyHud() { const el = $('#money'); if (el) el.textContent = moneyTxt(); }
 // ---- 운전 보조 켜고 끄기 ----
@@ -1368,7 +1373,22 @@ function startMode(modeId, opts = {}) {
   }
 }
 // 실제 노선은 한 방향씩 운행 (기점 → 종점 / 종점 → 기점) — 순환 X
-function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id) || (W.gjRegister && W.gjRegister(r.id)); return R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; }
+function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id) || (W.gjRegister && W.gjRegister(r.id)); const R2 = R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; return R2 && (R2.type === 'express' || /^급행/.test(R2.id)) ? expressify(R2) : R2; }
+// ⏩ 급행: 큰 정류장(역 · 터미널 · 사거리 · 시장 · 병원 · 대학 · 관공서 · 갈아타는 곳)에만 서고 나머지는 지나가요
+const EXP_MAJOR = /역|터미널|사거리|오거리|삼거리|시장|병원|대학|대교|시청|구청|도청|광장|공원|백화점|환승|차고지|공영|지구$|센터/;
+function expressify(R) {
+  const S0 = R.stops; if (!S0 || S0.length < 6) return R;
+  const d = (a, b) => Math.hypot(a.curb.x - b.curb.x, a.curb.z - b.curb.z);
+  const score = (st) => (EXP_MAJOR.test(st.name || '') ? 2 : 0) + Math.min(3, Math.max(0, (st.routes || []).length - 1)) * 0.6;
+  const keep = new Set([0, S0.length - 1]); let last = 0;
+  for (let i = 1; i < S0.length - 1; i++) {
+    const g = d(S0[last], S0[i]), sc = score(S0[i]), gn = d(S0[i], S0[i + 1]);
+    if ((sc >= 2 && g >= 650) || (sc >= 1.2 && g >= 1100) || g + gn >= 1900) { keep.add(i); last = i; }
+  }
+  const stops = S0.filter((_, i) => keep.has(i)), pass = S0.filter((_, i) => !keep.has(i));
+  if (stops.length < 2 || !pass.length) return R;
+  return { ...R, stops, passStops: pass, express: true, stopLinks: new Set(stops.map((st) => st.link.id)) };
+}
 function pause() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); show('pause'); }
 // 주행 중 🔧 → 구성(튜닝) 창: 지금 타는 차(회사 버스 포함)에 바로 적용
 function openCfg() {
@@ -1412,6 +1432,7 @@ function toMenu() {
   show('title');
 }
 function desiredTraffic() {
+  if (S.gm && S.gm.noTraffic && isAdmin()) return 0; // 👑 차 없음
   const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.4 : LITE ? 0.65 : Q === 'low' ? 0.7 : Q === 'medium' ? 0.9 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.45 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1; // 출퇴근 시간엔 차가 훨씬 많아요
@@ -1519,6 +1540,12 @@ const app = {
   inGame: () => G.state === 'play' || G.state === 'pause',
   applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
+  env: () => env,
+  clearTraffic() { if (!traffic) return; for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } },
+  applyBoost() { const P = G.P; if (P && P.sim && P.sim.basePower) P.sim.power = P.sim.basePower * (isAdmin() && S.gm && S.gm.boost > 1 ? S.gm.boost : 1); },
+  stampList: () => STAMPS,
+  refreshMoney: () => { try { refreshMoneyHud(); } catch (e) { /* 무시 */ } },
+  swapVehicle(id) { const q = G.P && G.P.sim ? { x: G.P.sim.x, z: G.P.sim.z, h: G.P.sim.heading } : null; startMode('free', {}); if (q) setTimeout(() => placePlayer(q.x, q.z, q.h), 60); },
   toHub(id) { const h = HUBS.find((x) => x.id === id); if (!h) return; const q = hubCurb(h) || { x: h.x, z: h.z, heading: 0 }; placePlayer(q.x, q.z, q.heading); },
   teleport(k) {
     const sp = W.spawns[k]; if (!sp) return;

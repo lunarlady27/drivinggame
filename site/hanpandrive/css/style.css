@@ -1511,3 +1511,26 @@ body.story .t3-home { top: 56%; }
 #pretrip .pt-grid button i { font-style: normal; font-size: 34px; } #pretrip .pt-grid button.ok { border-color: #20c070; background: #133326; }
 #pretrip .pt-go { width: 100%; margin-top: 14px; padding: 14px; border-radius: 14px; border: none; font-size: 17px; font-weight: 900; background: linear-gradient(160deg, #36d1c4, #1c9a8f); color: #04211e; cursor: pointer; }
 #pretrip .pt-go:disabled { background: #2c3846; color: #8a97a5; }
+/* 👑 관리자 마음대로 */
+.t-god { position: absolute; top: 76px; right: 16px; z-index: 7; padding: 9px 14px; border-radius: 14px; border: 1px solid rgba(255,210,58,.6); background: rgba(40,30,0,.8); color: #ffd23a; font-weight: 900; font-size: 15px; cursor: pointer; }
+#btn-god { color: #ffd23a; }
+#godmode { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+#godmode.hidden { display: none; }
+#godmode .gm-card { width: min(640px, 96vw); max-height: 92vh; display: flex; flex-direction: column; background: #141b24; color: #fff; border-radius: 20px; border: 1px solid rgba(255,210,58,.45); box-shadow: 0 20px 50px rgba(0,0,0,.5); overflow: hidden; }
+#godmode .gm-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: linear-gradient(90deg, #3a2a00, #141b24); }
+#godmode .gm-head b { font-size: 19px; color: #ffd23a; } #godmode .gm-head button { width: 40px; height: 40px; border-radius: 12px; border: none; background: #263140; color: #fff; font-size: 18px; }
+#godmode .gm-tabs { display: flex; gap: 4px; padding: 8px 10px 0; } #godmode .gm-tabs button { flex: 1; padding: 10px 4px; border: none; border-radius: 12px 12px 0 0; background: #1c2531; color: #b8c4d0; font-weight: 800; font-size: 14px; }
+#godmode .gm-tabs button.sel { background: #263140; color: #fff; }
+#godmode .gm-body { padding: 4px 14px 16px; overflow-y: auto; background: #263140; margin: 0 10px 10px; border-radius: 0 0 14px 14px; }
+#godmode h4 { margin: 14px 0 6px; font-size: 15px; } #godmode h4 small { color: #ffd23a; margin-left: 6px; } #godmode p { font-size: 13px; margin: 4px 0; } #godmode .muted { color: #9fb0c0; }
+#godmode .gm-row { display: flex; flex-wrap: wrap; gap: 6px; }
+#godmode .gm-row button, #godmode .gm-go button { padding: 9px 12px; border-radius: 10px; border: 1px solid #3b4756; background: #18202a; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
+#godmode .gm-row button.sel { background: #ffd23a; color: #2a1a00; border-color: #ffd23a; }
+#godmode .gm-sw { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-weight: 700; font-size: 14px; } #godmode .gm-sw input { width: 24px; height: 24px; accent-color: #ffd23a; }
+#godmode .gm-range { width: 100%; height: 30px; accent-color: #ffd23a; }
+#godmode .gm-q { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #3b4756; background: #0f141b; color: #fff; font-size: 16px; }
+#godmode .gm-veh { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; max-height: 42vh; overflow-y: auto; }
+#godmode .gm-veh button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid #3b4756; background: #18202a; color: #fff; cursor: pointer; } #godmode .gm-veh small { color: #9fb0c0; font-size: 11px; }
+#godmode .gm-go { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.adm-dev { margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: rgba(255,210,58,.1); border: 1px solid rgba(255,210,58,.45); display: flex; flex-direction: column; gap: 6px; }
+.adm-dev b { color: #ffd23a; } .adm-dev small { color: #cfd6de; line-height: 1.4; } .adm-dev .row { display: flex; gap: 6px; } .adm-dev .row input { flex: 1; } .adm-dev .err { color: #ff6a6a; font-size: 13px; }

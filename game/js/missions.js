@@ -95,7 +95,8 @@ export class BusRouteMission {
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
-    if (obj.setSign) obj.setSign(R.id, R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
+    if (obj.setSign) obj.setSign(R.id, R.express ? `급행 ${R.oneWay ? R.destShort + ' 방면' : R.dest}` : R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
+    if (R.express) setTimeout(() => ctx.toast(`⏩ <b>급행</b>: 큰 정류장 ${R.stops.length}곳에만 서고, ${R.passStops.length}곳은 그냥 지나가요`, 'info', 4500), 1200);
     // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
     const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
     const evK = evMul();
@@ -164,6 +165,16 @@ export class BusRouteMission {
     this.t += dt;
     const P = ctx.P, sim = P.sim, obj = P.obj;
     const st = this.stop;
+    // ⏩ 급행: 서지 않는 정류장을 지나갈 때 알려 줘요
+    if (this.route.passStops && (this.passT = (this.passT || 0) - dt) <= 0) {
+      this.passT = 0.4; this.passed = this.passed || new Set();
+      for (const q of this.route.passStops) {
+        if (this.passed.has(q.id) || Math.hypot(q.curb.x - sim.x, q.curb.z - sim.z) > 30) continue;
+        this.passed.add(q.id); this.stats.pass = (this.stats.pass || 0) + 1;
+        ctx.toast(`⏩ 급행 통과 · <b>${q.name}</b> (서지 않아요)`, 'info', 1800);
+        if (sim.kmh < 8 && Math.hypot(q.curb.x - sim.x, q.curb.z - sim.z) < 14) ctx.toast('⏩ 급행은 여기 안 서요 — 그냥 지나가요', 'warn', 2200);
+      }
+    }
     const L = st.link;
     const fd = this.doorWorld('front');
     const dx = fd.x - st.door.x, dz = fd.z - st.door.z;
@@ -597,6 +608,7 @@ export class BusRouteMission {
       rows: [['노선', this.route.name], ['정차한 정류장', this.stats.stops + '곳'], ['승차 승객', this.stats.board + '명'], ['하차 승객', this.stats.alight + '명'],
         ...(this.opts.precision ? [['평균 정차 정확도', (this.stats.prec.reduce((a, b) => a + b, 0) / Math.max(1, this.stats.prec.length)).toFixed(0) + '점']] : []),
         ...(this.opts.schedule ? [['승객 만족도', Math.round(this.stats.sat) + '%']] : []),
+        ...(this.route.express ? [['⏩ 급행 통과 정류장', (this.stats.pass || 0) + '곳']] : []),
         ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)],
         ...(shiftPay ? [[this.opts.shift === 'first' ? '🌅 첫차 수당' : '🌙 막차 수당', won(shiftPay)]] : []),
         ...(this.route.real ? [['🚏 실제 노선 완주', `${this.route.id}번 · ${(ctx.save.realDone || {})[this.route.id] || 1}번째`]] : []),

@@ -16,7 +16,21 @@ async function adminCheck(u) {
   if (!u || !u.email || !(crypto && crypto.subtle)) return false;
   try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rk-admin:' + u.email.toLowerCase())); const h = [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); return ADMIN_HS.includes(h); } catch (e) { return false; }
 }
-export const isAdmin = () => !!(FB.user && FB.admin);
+// 이 기기에서 관리자 (Claude 앱 안처럼 로그인 서버에 못 닿는 곳에서도 관리자로) — 해시만 저장
+const DEVK = 'rk_admdev';
+let devAdm = (() => { try { return ADMIN_HS.includes(localStorage.getItem(DEVK)); } catch (e) { return false; } })();
+export const isAdmin = () => !!(FB.user && FB.admin) || (devAdm && !(FB.user && !FB.admin));
+export const deviceAdminOn = () => devAdm;
+async function hashOf(id) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rk-admin:' + id)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+// 관리자 아이디(비밀번호 아님)를 적으면 이 기기를 관리자로 기억해요
+export async function deviceAdmin(id) {
+  id = String(id || '').trim().toLowerCase(); if (!id || !(crypto && crypto.subtle)) return false;
+  const h = await hashOf(id.includes('@') ? id : id + '@' + DOMAIN);
+  if (!ADMIN_HS.includes(h)) return false;
+  try { localStorage.setItem(DEVK, h); } catch (e) { /* 무시 */ }
+  devAdm = true; emit(); return true;
+}
+export function deviceAdminOff() { try { localStorage.removeItem(DEVK); } catch (e) { /* 무시 */ } devAdm = false; emit(); }
 let A = null, AU = null, D = null, auth = null, db = null, initP = null;
 const emit = () => { for (const f of FB.onChange) { try { f(FB); } catch (e) { /* 무시 */ } } };
 
@@ -57,6 +71,7 @@ async function onUser(u) {
   FB.user = u || null;
   FB.id = u && u.email ? (u.email.endsWith('@' + DOMAIN) ? u.email.split('@')[0] : u.email.split('@')[0]) : '';
   FB.admin = await adminCheck(u);
+  if (FB.admin) { try { const h = await hashOf(u.email.toLowerCase()); localStorage.setItem(DEVK, h); devAdm = true; } catch (e) { /* 무시 */ } }
   FB.nick = (u && u.displayName) || FB.id;
   FB.status = u ? 'in' : 'out';
   if (u) {

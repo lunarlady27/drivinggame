@@ -10,7 +10,7 @@ import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
 import { VehicleSim } from './physics.js';
 import { renderStampBook, stampCount, STAMPS } from './stamps.js';
-import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick, isAdmin } from './firebase.js';
+import { FB, fbConfigured, fbInit, signIn, signUp, signOut, setNick, isAdmin, deviceAdmin, deviceAdminOn, deviceAdminOff } from './firebase.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WEATHER_LIST } from './env.js';
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -148,7 +148,7 @@ function specBars(spec, own) {
 }
 const brandName = (id) => BRANDS.find((b) => b.id === id)?.name || id;
 const vehTitle = (spec) => `${brandName(spec.brand)} ${spec.name}`;
-function refreshMoney() { const inf = isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on); if (inf && S.money < 1e12) S.money = 1e13; $$('.money-now').forEach((e) => (e.textContent = inf ? '♾️ 무제한' : won(S.money))); }
+function refreshMoney() { const inf = isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on && S.gm && S.gm.storyInf === false); if (inf && S.money < 1e12) S.money = 1e13; $$('.money-now').forEach((e) => (e.textContent = inf ? '♾️ 무제한' : won(S.money))); }
 
 // ===================== 🛠️ 버스 만들기 =====================
 // 차종 → 외관(도색 · 행선판) → 계기판 → 운전석 → 실내(좌석 · 기둥 · 손잡이 · 바닥 · 천장 · 조명) → 마무리(이름 · 번호판 · 회사)
@@ -306,7 +306,7 @@ const RENDER = {
     $('#t-acct').textContent = !fbConfigured() ? '' : FB.user ? '☁️' : '로그인';
     $('#t-acct').classList.toggle('in', !!FB.user);
     { const ad = isAdmin(); $$('#t3-admin, [data-go=admin]').forEach((e) => { e.style.display = ad ? '' : 'none'; }); }
-    { const b = $('#t3-acct'); if (b) { b.style.display = fbConfigured() ? '' : 'none'; b.querySelector('b').textContent = FB.user ? `${FB.nick || FB.id} (로그인됨)` : '로그인 · 회원가입'; b.classList.toggle('in', !!FB.user); } }
+    { const b = $('#t3-acct'); if (b) { b.style.display = fbConfigured() ? '' : 'none'; b.querySelector('b').textContent = FB.user ? `${FB.nick || FB.id} (로그인됨)` : deviceAdminOn() ? '👑 관리자 (이 기기)' : '로그인 · 회원가입'; if (!FB.user && deviceAdminOn()) b.style.display = ''; b.classList.toggle('in', !!FB.user); } }
     $('#t-car').textContent = spec ? vehTitle(spec) : '-';
     $('#t-kind').textContent = spec ? `${spec.cls} · ${S.owned.indexOf(own) + 1} / ${S.owned.length}대 보유` : '';
     $('#t-plate').textContent = own ? own.plate : '';
@@ -827,7 +827,21 @@ export function renderConfig(box, spec, own, { onClose, onSaved } = {}) {
 // ===== 계정 (로그인 · 회원가입) =====
 let acctTab = 'in';
 const toast = (...a) => app && app.toast && app.toast(...a);
-function renderAcct() {
+// 👑 이 기기에서 관리자 켜기 (로그인 서버에 못 닿을 때 — Claude 앱 안 등)
+function admDevBox(box) {
+  const d = document.createElement('div'); d.className = 'adm-dev';
+  if (deviceAdminOn()) {
+    d.innerHTML = `<b>👑 이 기기는 관리자예요</b><small>돈 무제한 · 👑 관리자 버튼(운전 중 위쪽)으로 무엇이든 바꿀 수 있어요</small><button id="adm-off" class="ghost">이 기기 관리자 끄기</button>`;
+    box.appendChild(d); $('#adm-off', d).onclick = () => { deviceAdminOff(); toast('관리자를 껐어요'); renderAcct(); };
+  } else {
+    d.innerHTML = `<b>👑 이 기기에서 관리자 켜기</b><small>로그인이 안 되는 곳(Claude 앱 안)에서도 관리자로 쓰려면 관리자 <b>아이디</b>를 적어요. 비밀번호는 적지 마세요.</small><div class="row"><input id="adm-id" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="관리자 아이디"><button id="adm-go" class="primary">켜기</button></div><div class="err" id="adm-err"></div>`;
+    box.appendChild(d);
+    const go = async () => { const ok = await deviceAdmin($('#adm-id', d).value); if (ok) { toast('👑 이 기기를 관리자로 기억했어요! 돈 무제한', 'good', 3200); refreshMoney(); renderAcct(); } else $('#adm-err', d).textContent = '관리자 아이디가 아니에요'; };
+    $('#adm-go', d).onclick = go; $('#adm-id', d).onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  }
+}
+function renderAcct() { renderAcct0(); const box = $('#acct-body'); if (box && !(FB.user && FB.admin) && FB.status !== 'off' && FB.status !== 'loading') admDevBox(box); }
+function renderAcct0() {
   const box = $('#acct-body');
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   if (!fbConfigured()) {

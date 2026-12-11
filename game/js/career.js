@@ -38,7 +38,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export function career() { return S.career && S.career.on ? S.career : null; }
 function C0() { return S.career; }
-const isAdm = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on);
+const isAdm = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on && S.gm && S.gm.storyInf === false);
 // 버스 사양 (설계한 버스는 설계도로 계산)
 const specOf = (v) => (v.busCfg && v.busCfg.body ? designSpec(BY_ID[v.model], v.busCfg.body) : BY_ID[v.model]);
 // 🛠️ 버스 만들기에서 만든 버스를 내 회사로

@@ -6,6 +6,7 @@ import { BY_ID, COMPANY_INFO } from './data.js';
 import { W } from './world.js';
 import { show, modal, confirmBox } from './ui.js';
 import { won } from './util.js';
+import { isAdmin } from './firebase.js';
 
 const PROF = ['money', 'owned', 'current', 'career'];
 const WAGE = 8000000; // 하루 일당 (근무 한 번)
@@ -153,7 +154,7 @@ export function renderCard() {
 }
 // 버스 운전은 면허가 있어야 (이야기 모드)
 export function storyGate(modeId) {
-  if (!storyOn()) return true;
+  if (!storyOn() || isAdmin()) return true; // 👑 관리자는 면허 없이도 다 돼요
   const T = st();
   if ((modeId === 'bus' || modeId === 'realbus') && !T.blic) { app.toast('📖 버스를 몰려면 먼저 🪪 운전면허와 🚌 버스(대형) 면허가 필요해요', 'warn', 3800); return false; }
   if (modeId === 'stopping' && !T.lic) { app.toast('📖 먼저 🪪 운전면허를 따요', 'warn', 3000); return false; }
