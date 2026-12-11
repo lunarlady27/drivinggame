@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=3485f176d0">
+<link rel="stylesheet" href="css/style.css?v=f3614dd390">
 <script src="./i18n/i18n.js"></script>
 <script src="./i18n/en_common.js"></script>
 <script src="./i18n/en_road.js"></script>
@@ -38,6 +38,7 @@
     <button id="btn-scc" class="adbtn" title="스마트 크루즈 컨트롤 (O)">⟳ SCC</button>
     <button class="ico" id="btn-cam360" title="후방 카메라 · 서라운드뷰 (5)">📹</button>
     <button class="ico hidden" id="btn-gap" title="배차 간격 (앞차 · 뒷차) 보기">🚌<small>배차</small></button>
+    <button class="ico" id="btn-clu" title="계기판 종류 바꾸기">📟<small>계기판</small></button>
     <button class="ico" id="btn-bc" title="방송 · 라디오">📢</button>
     <button class="ico" id="btn-sky" title="시간 · 날씨 바로 바꾸기 (4)">🌦️</button>
     <button class="ico" id="btn-mute" title="소리 끄기/켜기 (0)">🔊</button>
@@ -49,6 +50,7 @@
   </div>
   <div id="musicp" class="hidden"><div class="sw-head">🎵 음악 <small>직접 만든 자작곡이에요</small><button class="mp-x">✕</button></div><div class="mp-now"></div><div class="mp-bar"><i></i></div><div class="mp-row"><span class="mp-time">0:00</span><button data-mp="prev">⏮</button><button data-mp="toggle" class="big">▶</button><button data-mp="next">⏭</button><input class="mp-vol" type="range" min="0" max="1" step="0.05" value="0.7" title="음량"></div><div class="mp-list"></div></div>
   <div id="np-pill" class="hidden"><span>🎵</span><span class="np-t"></span><button data-mp="toggle">⏸</button><button data-mp="next">⏭</button></div>
+  <div id="clupanel" class="hidden"><div class="sw-head">📟 계기판 종류 <small>누르면 바로 바뀌어요</small><button class="clu-x">✕</button></div><div class="clu-list"></div><div class="sw-head" style="margin-top:8px">바늘 · 막대 색</div><div class="clu-acc"></div></div>
   <div id="swpanel" class="hidden"><div class="sw-head">🎛 운전석 스위치판<button class="sw-x">✕</button></div><div class="sw-grid"></div></div>
   <div id="navui" class="hidden">
     <div id="nav-card">
@@ -156,6 +158,7 @@
     <button id="t3-bus" class="t3-big bus"><i>🚌</i><span><b>버스 운전</b><small>광주 실제 노선 그대로</small></span></button>
     <button id="t3-free" class="t3-big free"><i>🚗</i><span><b>자유 운전</b><small>내 차로 광주 한 바퀴</small></span></button>
     <button id="t3-co" class="t3-big co"><i>🏢</i><span><b>내 회사</b><small>버스회사 키우기</small></span></button>
+    <button data-go="busbuild" class="t3-big build"><i>🛠️</i><span><b>버스 만들기</b><small>계기판부터 실내까지</small></span></button>
   </div>
   <div class="t3-row">
     <button id="t3-stamp" class="t3-small"><i>📮</i><b>명소 도장 깨기</b><small></small></button>
@@ -209,6 +212,13 @@
   <div class="sheet wide">
     <header><button data-go="back" class="back">←</button><h1>버스 차고</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
     <div class="garage"></div>
+  </div>
+</section>
+
+<section id="s-busbuild" class="screen">
+  <div class="sheet wide">
+    <header><button data-go="back" class="back">←</button><h1>🛠️ 버스 만들기</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
+    <div class="bb"></div>
   </div>
 </section>
 
@@ -349,6 +359,7 @@
       <button data-go="shop">🏬 차량 구매</button>
       <button data-go="garage">🚗 내 차고</button>
       <button data-go="busgarage">🚌 버스 차고</button>
+      <button data-go="busbuild" id="p-bb">🛠️ 버스 만들기</button>
       <button data-go="settings">⚙️ 설정</button>
       <button data-go="help">❓ 조작법</button>
       <button id="p-menu">🏠 메인 메뉴로</button>
@@ -438,6 +449,6 @@
   window.addEventListener('error',function(e){__showErr((e.message||'')+' @ '+((e.filename||'').split('/').pop())+':'+e.lineno);});
   window.addEventListener('unhandledrejection',function(e){__showErr(String(e.reason&&e.reason.stack||e.reason).slice(0,300));});
 </script>
-<script>window.__RK_CLASSIC = 1; window.__RKV = "dcce11719a"; window.__RKDV = {"gjbld2":"75544fba60","gjhwy":"87471e15ac","gjmap":"1192231fd0","gjseoul":"7c07ff008a","hw_busan":"08323b1798","hw_daegu":"c538065f7a","hw_daejeon":"a6e3c1c8f2","hw_incheon":"26885e870f","rg_andong":"fd90c0398a","rg_busan":"89013f545f","rg_changwon":"b19ac4af20","rg_cheonan":"bf4ad81512","rg_cheongju":"620463a263","rg_chuncheon":"de6defdd77","rg_daegu":"347eb77e50","rg_daejeon":"57faf94899","rg_gangneung":"854ac43611","rg_gimhae":"b81dfaf74b","rg_gimpo":"ebe914f286","rg_gumi":"ff68888357","rg_gunsan":"3b4732082e","rg_gyeongju":"3d9b181321","rg_incheon":"76bb33d9f3","rg_jeju":"6c8dc4149d","rg_jeonju":"a67d9b7bc6","rg_jinju":"a3ea3413d1","rg_mokpo":"1289939125","rg_pohang":"3abf1456e8","rg_pyeongtaek":"cd3edc9899","rg_sejong":"d28aa4e048","rg_seogwipo":"385b737d43","rg_seoul":"8773294d7d","rg_sokcho":"8642b90314","rg_suncheon":"6a23c45d40","rg_suwon":"c707104b6f","rg_ulsan":"986d48eecc","rg_wonju":"90a16e471e","rg_yeosu":"3fb87befb6","rp_busan":"efe9c2c7d3","rp_daegu":"05395283db","rp_daejeon":"e9b42de476","rp_gangneung":"a70c3662b6","rp_gwangju":"0a342facae","rp_incheon":"d4dd5e0526","rp_seoul":"ec182b2b84","rp_suncheon":"4c35b0dee2","rp_ulsan":"d8672f1b0c"}; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () { var s = document.createElement("script"); s.src = "js/app.js?v=dcce11719a"; s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); }; document.body.appendChild(s); });</script>
+<script>window.__RK_CLASSIC = 1; window.__RKV = "3fcd81349d"; window.__RKDV = {"gjbld2":"75544fba60","gjhwy":"87471e15ac","gjmap":"1192231fd0","gjseoul":"7c07ff008a","hw_busan":"08323b1798","hw_daegu":"c538065f7a","hw_daejeon":"a6e3c1c8f2","hw_incheon":"26885e870f","rg_andong":"fd90c0398a","rg_busan":"89013f545f","rg_changwon":"b19ac4af20","rg_cheonan":"bf4ad81512","rg_cheongju":"620463a263","rg_chuncheon":"de6defdd77","rg_daegu":"347eb77e50","rg_daejeon":"57faf94899","rg_gangneung":"854ac43611","rg_gimhae":"b81dfaf74b","rg_gimpo":"ebe914f286","rg_gumi":"ff68888357","rg_gunsan":"3b4732082e","rg_gyeongju":"3d9b181321","rg_incheon":"76bb33d9f3","rg_jeju":"6c8dc4149d","rg_jeonju":"a67d9b7bc6","rg_jinju":"a3ea3413d1","rg_mokpo":"1289939125","rg_pohang":"3abf1456e8","rg_pyeongtaek":"cd3edc9899","rg_sejong":"d28aa4e048","rg_seogwipo":"385b737d43","rg_seoul":"8773294d7d","rg_sokcho":"8642b90314","rg_suncheon":"6a23c45d40","rg_suwon":"c707104b6f","rg_ulsan":"986d48eecc","rg_wonju":"90a16e471e","rg_yeosu":"3fb87befb6","rp_busan":"efe9c2c7d3","rp_daegu":"05395283db","rp_daejeon":"e9b42de476","rp_gangneung":"a70c3662b6","rp_gwangju":"0a342facae","rp_incheon":"d4dd5e0526","rp_seoul":"ec182b2b84","rp_suncheon":"4c35b0dee2","rp_ulsan":"d8672f1b0c"}; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () { var s = document.createElement("script"); s.src = "js/app.js?v=3fcd81349d"; s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); }; document.body.appendChild(s); });</script>
 </body>
 </html>

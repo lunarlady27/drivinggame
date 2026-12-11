@@ -3,7 +3,7 @@ import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
 import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
-import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar } from './models.js';
+import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
@@ -12,7 +12,7 @@ import { Race } from './race.js';
 import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied, isAdmin } from './firebase.js';
 import { ensureQuests, questAdd } from './quests.js';
 import { VehicleSim } from './physics.js';
-import { Traffic } from './traffic.js';
+import { Traffic, jamOf } from './traffic.js';
 import { Env } from './env.js';
 import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
@@ -52,6 +52,7 @@ import { clamp, lerp, won, isTouch, angDiff } from './util.js';
 // 오래된 사파리(아이패드)에서 .at()이 없어 멈추지 않게
 for (const C of [Array, String]) if (!C.prototype.at) Object.defineProperty(C.prototype, 'at', { configurable: true, writable: true, value: function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return i < 0 || i >= this.length ? undefined : this[i]; } });
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 load();
 // 처음 실행(또는 이 버전 처음): 기기에 맞게 그래픽 품질 자동 선택 — 휴대폰·태블릿은 '낮음'
 if (S.settings.qv !== 3) {
@@ -443,7 +444,7 @@ function setPlayer(own) {
   if (old) { disposeObj(old.obj); if (old.person) scene.remove(old.person); }
   const route = G.routeForSign;
   const obj = buildVehicle(spec, {
-    color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company, interior: own.interior, cluster: own.cluster,
+    color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company, interior: own.interior, cluster: own.cluster, busCfg: S.settings.busCluster && !(own.busCfg && own.busCfg.cluster && own.busCfg.cluster.style) ? { ...(own.busCfg || {}), cluster: { ...S.settings.busCluster } } : own.busCfg,
     route: route ? route.id : '회송', dest: route ? route.dest : '차고지', routeColor: route ? ROUTE_COLORS[route.type] : '#555',
   });
   scene.add(obj.group);
@@ -648,6 +649,27 @@ function toggleBis() {
   const on = bis.toggle(); $('#btn-bis').classList.toggle('on', on);
 }
 $('#btn-bis').onclick = (e) => { e.stopPropagation(); toggleBis(); };
+// 📟 계기판 종류 고르기 (버스): 회사 버스는 설정에, 내 버스는 그 버스에 저장 · 고르면 바로 바뀜
+const CLU_ACC = [['기본', ''], ['주황', '#ff5a1a'], ['빨강', '#ff3a2a'], ['흰색', '#ffffff'], ['노랑', '#ffd23a'], ['하늘', '#36d1ff'], ['민트', '#2ee0b8'], ['연두', '#9cff4a'], ['분홍', '#ff6ab0']];
+function curClu() { const P = G.P, o = P && P.own; return (o && o.uid > 0 && o.busCfg && o.busCfg.cluster) || S.settings.busCluster || {}; }
+function setClu(patch) {
+  const P = G.P; if (!P || !P.obj || !P.obj.dashMesh) { toast('🚌 버스를 운전할 때 바꿀 수 있어요 (승용차는 차고 → 옵션)', 'info', 2200); return; }
+  const cfg = { ...curClu(), ...patch }; if (!cfg.accent) delete cfg.accent;
+  const o = P.own;
+  if (o && o.uid > 0 && ownedBy(o.uid)) { const real = ownedBy(o.uid); real.busCfg = { ...(real.busCfg || {}), cluster: cfg }; o.busCfg = real.busCfg; }
+  else S.settings.busCluster = cfg;
+  swapBusCluster(P.obj, cfg); save(); renderClu();
+}
+function renderClu() {
+  const c = curClu();
+  $('#clupanel .clu-list').innerHTML = BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}"><b>${k.name}</b><small>${k.d}</small></button>`).join('');
+  $('#clupanel .clu-acc').innerHTML = CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('');
+  $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); toast(`📟 ${b.querySelector('b').textContent}`, 'info', 1200); });
+  $$('#clupanel [data-ca]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ accent: b.dataset.ca }); });
+}
+function toggleClu(on) { const el = $('#clupanel'); const show = on ?? el.classList.contains('hidden'); el.classList.toggle('hidden', !show); $('#btn-clu').classList.toggle('on', show); if (show) renderClu(); }
+$('#btn-clu').onclick = (e) => { e.stopPropagation(); toggleClu(); };
+$('#clupanel .clu-x').onclick = (e) => { e.stopPropagation(); toggleClu(false); };
 // 📹 후방 카메라 · 서라운드뷰
 const camv = new CamView(renderer);
 function toggleCamv() { camv.forced = !camv.forced; $('#btn-cam360').classList.toggle('on', camv.forced); toast(camv.forced ? '📹 후방 카메라 · 서라운드뷰 켜짐' : '📹 카메라 꺼짐 (후진 R에서는 자동으로 켜져요)', 'info', 1600); }
@@ -766,6 +788,7 @@ applyEasy();
 
 // 운전석 계기판을 화면 해상도 그대로 선명하게: 3D 계기판 자리에 같은 그림(캔버스)을 겹쳐 그려요
 const dashHi = document.createElement('div'); dashHi.id = 'dashHi'; document.body.appendChild(dashHi);
+dashHi.addEventListener('click', (e) => { e.stopPropagation(); toggleClu(); }); // 계기판을 톡 누르면 바로 고르기
 const huHi = document.createElement('div'); huHi.id = 'huHi'; huHi.className = 'hiOverlay'; document.body.appendChild(huHi);
 // 3D 판(mesh)의 세 꼭짓점을 화면에 투영해서 DOM 캔버스를 그 자리에 딱 맞춰 붙여요 (항상 선명)
 function placeOverlay(el, mesh, cv) {
@@ -1353,7 +1376,7 @@ function toMenu() {
 function desiredTraffic() {
   const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.4 : LITE ? 0.65 : Q === 'low' ? 0.7 : Q === 'medium' ? 0.9 : 1));
   const h = env ? env.hour : 12;
-  const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.3 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1;
+  const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.45 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1; // 출퇴근 시간엔 차가 훨씬 많아요
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
   return Math.min(traffic ? traffic.cars.length : 60, Math.round(base * m * hw));
 }
@@ -1608,12 +1631,14 @@ function updatePlay(dt) {
         const hh = Math.floor(env.hour), mm = Math.floor((env.hour % 1) * 60);
         const mn = (x) => (x < 1 ? '곧' : Math.round(x) + '분');
         const row = (lab, o) => !o || o.none ? `<div class="bd-row"><i>${lab}</i><b>—</b><small>없음</small></div>`
-          : o.depot ? `<div class="bd-row depot"><i>${lab}</i><b>차고지 대기</b><small>${mn(o.min)} 뒤 출발</small></div>`
+          : o.depot ? `<div class="bd-row depot"><i>${lab}</i><b>${o.at || ''}</b><small>기점 출발 · ${mn(o.min)} 뒤</small></div>`
+          : o.left ? `<div class="bd-row ok"><i>${lab}</i><b>${o.left}</b><small>출발 · ${Math.round(o.min)}분 전</small></div>`
           : `<div class="bd-row ${o.st}"><i>${lab}</i><b>${mn(o.min)}</b><small>${o.stops}정류장${o.real ? ' <span class="bd-real">👀</span>' : ''}</small></div>`;
         const ns = gp.nextStop();
         el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
           <div class="bd-next">다음 정류장<b>${G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
-          ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row('▼ 뒷차', I.rear)}
+          ${I.term ? `<div class="bd-row depot"><i>🕐 이번 차</i><b>${I.term.dep}</b><small>출발 · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + '분 뒤' : I.term.left > -2 ? '지금' : Math.round(-I.term.left) + '분 늦음'}</small></div>` : ''}
+          ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row(I.term ? '▼ 다음 차' : '▼ 뒷차', I.rear)}
           ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}
           ${G.mission.disp && G.mission.t - G.mission.disp.t < 40 ? `<div class="bd-msg"><i>📩 배차실 ${G.mission.disp.time}</i>${G.mission.disp.text}</div>` : ''}`;
         void now;
@@ -1904,6 +1929,7 @@ function updatePlay(dt) {
 
   // ---- 교통 ----
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
+  traffic.hour = env.hour;
   traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
   if (!mp.active && race && race.on && !race.R.solo) race.clear();
   if (race && race.on && (race.R.solo || !mp.active)) race.update(dt);
@@ -2463,7 +2489,11 @@ function updateRoadHud() {
   const lim = $('#limit'), rn = $('#roadName');
   if (r && r.name) {
     lim.textContent = r.limit; lim.classList.remove('hidden');
-    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}${r.link.cbus && r.lane === 0 ? ' (중앙버스전용)' : ''}` : ''}</small>`;
+    const jl = r.link ? jamOf(r.link.edge, env.hour, new Date().getDay()) : 0;
+    const jt = jl > 0.62 ? ' · <span class="jam hv">🔴 정체</span>' : jl > 0.42 ? ' · <span class="jam md">🟠 서행</span>' : '';
+    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}${r.link.cbus && r.lane === 0 ? ' (중앙버스전용)' : ''}` : ''}${jt}</small>`;
+    // 막히는 길에 들어오면 한 번 알려줘요 (출근 · 퇴근길)
+    if (jl > 0.55 && G.jamRoad !== r.name && (G.jamT || 0) < G.simT) { G.jamRoad = r.name; G.jamT = G.simT + 90; const h = env.hour; toast(`🚦 ${h < 12 ? '출근길' : h < 16 ? '낮' : '퇴근길'} 정체 — <b>${r.name}</b> 가다 서다 해요${G.P.spec.type === 'bus' ? ' · 버스전용차로를 이용해요' : ''}`, 'info', 3200); }
   } else { lim.classList.add('hidden'); rn.innerHTML = ''; }
 }
 function updateHud(dt) {

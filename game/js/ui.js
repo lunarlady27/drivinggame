@@ -4,7 +4,7 @@ import { SUBWAY, nextArrivals } from './subway.js';
 import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf } from './data.js';
 import { huTheme, huName } from './headunit.js';
 import { S, save, newOwned, ownedBy, hasOpt, trimName, exportCode, importCode, cloudStatus } from './state.js';
-import { buildVehicle, buildAvatar, AVATAR_OPTS } from './models.js';
+import { buildVehicle, buildAvatar, AVATAR_OPTS, BUS_CLUSTERS } from './models.js';
 import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
 import { MODES } from './missions.js';
@@ -76,10 +76,33 @@ class Preview {
   stop() { this.running = false; }
   render() {
     if (!this.obj) return;
-    if (this.auto) this.yaw += 0.004;
     this.resize();
+    // 계기판 바늘 · 화면 (미리보기에서도 움직이게)
+    const o = this.obj;
+    if (o.dash && o.dash.draw) { this.dT = (this.dT || 0) + 1; if (this.dT % 4 === 0) { const t = performance.now() / 1000, k = (Math.sin(t * 0.6) + 1) / 2; try { o.dash.draw({ kmh: 8 + k * 42, rpm: 700 + k * 1500, power: 0.2 + k * 0.5, gear: 'D', fuel: 78, lights: false, hour: S.world ? S.world.hour : 12, limit: 50 }); } catch (e) { /* 무시 */ } } }
+    const v = this.view || 'orbit';
+    if (v !== 'orbit' && o.dashMesh) {
+      // 운전석 · 실내 · 계기판 가까이 (버스 안)
+      if (!this.inL) { this.inL = new THREE.PointLight(0xffffff, 3, 16, 1.2); this.scene.add(this.inL); }
+      this.inL.visible = true;
+      const d = o.dashMesh.position, L2 = this.spec.len / 2, fl = o.floorAt ? o.floorAt(0) : 0.4;
+      if (v === 'driver') { this.camera.position.set(d.x, d.y + 0.52, d.z - 1.05); this.camera.lookAt(d.x - 0.2, d.y - 0.1, d.z + 3); this.camera.fov = 72; }
+      else if (v === 'cluster') { this.camera.position.set(d.x, d.y + 0.3, d.z - 0.45); this.camera.lookAt(d.x, d.y - 0.02, d.z); this.camera.fov = 50; }
+      else { this.camera.position.set(-0.3, fl + 1.65, -L2 + 1.3); this.camera.lookAt(0, fl + 1.1, L2); this.camera.fov = 72; }
+      this.inL.position.copy(this.camera.position); this.inL.position.y += 0.2;
+      this.camera.updateProjectionMatrix();
+      if (this.av) this.av.visible = false;
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    if (this.inL) this.inL.visible = false;
+    if (this.av) this.av.visible = true;
+    if (this.camera.fov !== 32) { this.camera.fov = 32; this.camera.updateProjectionMatrix(); }
+    if (this.auto) this.yaw += 0.004;
     const h = this.spec ? this.spec.hei * 0.5 : 0.7;
-    this.camera.position.set(Math.sin(this.yaw) * this.dist * Math.cos(this.pitch), h + Math.sin(this.pitch) * this.dist, Math.cos(this.yaw) * this.dist * Math.cos(this.pitch));
+    const need = this.spec && this.spec.len > 6 ? (this.spec.len * 0.6) / (Math.tan((16 * Math.PI) / 180) * Math.min(1.7, Math.max(0.6, this.camera.aspect))) : 0; // 좁은 화면에서도 버스가 다 보이게
+    const dist = Math.max(this.dist, need);
+    this.camera.position.set(Math.sin(this.yaw) * dist * Math.cos(this.pitch), h + Math.sin(this.pitch) * dist, Math.cos(this.yaw) * dist * Math.cos(this.pitch));
     this.camera.lookAt(0, h * 0.8, 0);
     this.renderer.render(this.scene, this.camera);
   }
@@ -90,7 +113,8 @@ let preview = null;
 export function show(id) {
   current = id;
   $$('.screen').forEach((s) => s.classList.toggle('show', s.id === 's-' + id));
-  if (preview && !['shop', 'garage', 'busgarage', 'char'].includes(id)) preview.stop();
+  if (preview && !['shop', 'garage', 'busgarage', 'char', 'busbuild'].includes(id)) preview.stop();
+  if (preview && id !== 'busbuild') { preview.view = 'orbit'; }
   const fn = RENDER[id]; if (fn) fn();
 }
 export const currentScreen = () => current;
@@ -124,6 +148,126 @@ function specBars(spec, own) {
 const brandName = (id) => BRANDS.find((b) => b.id === id)?.name || id;
 const vehTitle = (spec) => `${brandName(spec.brand)} ${spec.name}`;
 function refreshMoney() { $$('.money-now').forEach((e) => (e.textContent = won(S.money))); }
+
+// ===================== 🛠️ 버스 만들기 =====================
+// 차종 → 외관(도색 · 행선판) → 계기판 → 운전석 → 실내(좌석 · 기둥 · 손잡이 · 바닥 · 천장 · 조명) → 마무리(이름 · 번호판 · 회사)
+const BB_SEAT = [['파랑', '#3a56a0'], ['남색', '#26346a'], ['빨강', '#a8323a'], ['초록', '#2f7a4e'], ['회색', '#6b7078'], ['주황', '#d96a2a'], ['보라', '#6a4a9a'], ['하늘', '#4a9ad0'], ['갈색 가죽', '#6b4a35'], ['검정', '#222428'], ['분홍', '#d86a92'], ['연두', '#7fb04a']];
+const BB_POLE = [['노랑', '#f2c21a'], ['주황', '#ff7a1a'], ['파랑', '#1f5fe0'], ['초록', '#2fa35a'], ['은색', '#c8ccd0'], ['빨강', '#d8383a'], ['하늘', '#3ab0e8']];
+const BB_HANDLE = [['흰색', '#e9ecef'], ['노랑', '#f2c21a'], ['주황', '#ff8a1a'], ['연두', '#8ad04a'], ['하늘', '#5ab0ff'], ['분홍', '#ff8ab0']];
+const BB_STRAP = [['검정', '#23262b'], ['회색', '#6b7078'], ['남색', '#26346a'], ['빨강', '#8a2a2a']];
+const BB_FLOOR = [['회색', '#4a4f57'], ['진회색', '#2f3236'], ['나무무늬', '#8a6a48'], ['파랑', '#34507a'], ['초록', '#3f6a4f'], ['베이지', '#b8aa90']];
+const BB_CEIL = [['흰색', '#d9dcdf'], ['크림', '#e8dfc8'], ['회색', '#9aa0a6'], ['하늘', '#cfe4f2']];
+const BB_LIGHT = [['흰 LED', '#f4f8ff'], ['따뜻한 빛', '#ffd9a0'], ['하늘빛', '#bfe8ff'], ['보라 무드등', '#d0b8ff'], ['초록 무드등', '#b8ffd0']];
+const BB_DASH = [['검정', '#2b2c30'], ['진회색', '#4a4d52'], ['베이지', '#b8ab92'], ['남색', '#26324a'], ['갈색', '#5a4232'], ['흰색', '#d8d8d4']];
+const BB_DSEAT = [['검정', '#30343c'], ['갈색 가죽', '#6b4a35'], ['회색', '#7d8085'], ['남색', '#27324a'], ['빨강', '#7f2f26'], ['베이지', '#cdb894']];
+const BB_WHEEL = [['검정', '#1e1f22'], ['갈색 가죽', '#5a3a24'], ['회색', '#6b7078'], ['빨강', '#8a2020'], ['남색', '#22304a']];
+const BB_ACC = [['주황', '#ff5a1a'], ['빨강', '#ff3a2a'], ['흰색', '#ffffff'], ['노랑', '#ffd23a'], ['하늘', '#36d1ff'], ['민트', '#2ee0b8'], ['연두', '#9cff4a'], ['분홍', '#ff6ab0']];
+const BB_LED = [['주황 (기본)', '#ffb21a'], ['흰색', '#f4f4f4'], ['초록', '#4dff7a'], ['하늘', '#5ad0ff'], ['빨강', '#ff4d3d'], ['노랑', '#ffe14d']];
+const BB_STEPS = [['base', '① 차종'], ['ext', '② 외관'], ['cluster', '③ 계기판'], ['cab', '④ 운전석'], ['inside', '⑤ 실내'], ['finish', '⑥ 마무리']];
+let BB = null; // 만드는 중인 버스
+let bbStep = 'base';
+function bbStart(uid) {
+  const own = uid != null ? ownedBy(uid) : null;
+  const buses = ALL.filter((v) => v.type === 'bus');
+  BB = own && BY_ID[own.id] && BY_ID[own.id].type === 'bus'
+    ? { uid: own.uid, base: own.id, livery: own.livery, plate: own.plate, company: own.company, name: own.nick || '', cfg: JSON.parse(JSON.stringify(own.busCfg || {})) }
+    : { uid: null, base: buses[0].id, livery: buses[0].livery || 'teal', plate: randomBusPlate(), company: COMPANIES[0], name: '', cfg: {} };
+  bbStep = own ? 'ext' : 'base';
+}
+function randomBusPlate() { return `${70 + Math.floor(Math.random() * 9)}${'바사아자'[Math.floor(Math.random() * 4)]} ${1000 + Math.floor(Math.random() * 9000)}`; }
+function bbPreview(keepView) {
+  const spec = BY_ID[BB.base];
+  if (!preview) preview = new Preview();
+  preview.mount($('#bb-pv'));
+  const cfg = { ...BB.cfg }; if (cfg.livOn === false) delete cfg.liv;
+  preview.show(spec, { livery: BB.livery, plate: BB.plate, company: BB.company, route: BB.name ? BB.name.slice(0, 6) : '000', dest: '빛고을 차고지 ↔ 내가 만든 버스', routeColor: '#22bfb0', busCfg: cfg });
+  if (!keepView) preview.view = bbStep === 'cluster' ? 'cluster' : bbStep === 'cab' ? 'driver' : bbStep === 'inside' ? 'cabin' : 'orbit';
+  $$('[data-pvv]').forEach((b) => b.classList.toggle('sel', b.dataset.pvv === preview.view));
+}
+function renderBusBuild() {
+  if (!BB) bbStart(null);
+  const root = $('#s-busbuild .bb');
+  const spec = BY_ID[BB.base], C = BB.cfg;
+  const sw = (list, key, cur, extra = '') => `<div class="bb-sw">${list.map(([n, h]) => `<button class="${(cur || '').toLowerCase() === h.toLowerCase() ? 'sel' : ''}" data-k="${key}" data-v="${h}" title="${n}" ${extra}><i style="background:${h}"></i><small>${n}</small></button>`).join('')}</div>`;
+  const opt = (list, key, cur) => `<div class="bb-opt">${list.map(([v, n, d]) => `<button class="${String(cur) === String(v) ? 'sel' : ''}" data-k="${key}" data-v="${v}"><b>${n}</b>${d ? `<small>${d}</small>` : ''}</button>`).join('')}</div>`;
+  let body = '';
+  if (bbStep === 'base') {
+    body = `<h3>어떤 버스로 만들까요?</h3><div class="bb-models">${ALL.filter((v) => v.type === 'bus').map((v) => `<button class="${BB.base === v.id ? 'sel' : ''}" data-base="${v.id}"><b>${vehTitle(v)}</b><small>${v.cls} · ${v.len}m${v.low ? ' · 저상' : ''}${v.ev ? ' · 전기' : ''}</small><em>${won(v.price)}</em></button>`).join('')}</div>`;
+  } else if (bbStep === 'ext') {
+    const L = C.liv || { top: '#22bfb0', mid: '#ffffff', low: '#22bfb0', text: '#0e7a70' };
+    body = `<h3>🎨 도색</h3><div class="opts bb-liv">${LIVERIES.map((l) => `<button class="${!C.liv && BB.livery === l.id ? 'sel' : ''}" data-liv="${l.id}"><i class="chip" style="background:linear-gradient(${l.top} 50%, ${l.mid} 50%)"></i><b>${l.name}</b></button>`).join('')}<button class="${C.liv ? 'sel' : ''}" data-liv="custom"><i class="chip" style="background:linear-gradient(${L.top} 33%, ${L.mid} 33% 66%, ${L.low} 66%)"></i><b>✏️ 내 마음대로 도색</b></button></div>
+      ${C.liv ? `<div class="bb-cols"><label>지붕 · 위 <input type="color" data-lc="top" value="${L.top}"></label><label>가운데 띠 <input type="color" data-lc="mid" value="${L.mid}"></label><label>아래 <input type="color" data-lc="low" value="${L.low}"></label><label>글자 <input type="color" data-lc="text" value="${L.text}"></label></div>` : ''}
+      <h3>🔤 행선판 LED 글자 색</h3>${sw(BB_LED, 'led', C.led || '#ffb21a')}`;
+  } else if (bbStep === 'cluster') {
+    body = `<h3>📟 계기판 모양</h3>${opt(BUS_CLUSTERS.map((c) => [c.id, c.name, c.d]), 'cl.style', (C.cluster || {}).style || 'analog')}
+      <h3>바늘 · 막대 색</h3>${sw(BB_ACC, 'cl.accent', (C.cluster || {}).accent || '')}
+      <h3>계기판 갓</h3>${opt([['arch', '둥근 갓', '요즘 버스'], ['box', '각진 상자', '예전 버스'], ['none', '갓 없음', '앞이 넓게']], 'hood', C.hood || 'arch')}`;
+  } else if (bbStep === 'cab') {
+    body = `<h3>🪑 운전석 의자</h3>${sw(BB_DSEAT, 'dseat', C.dseat || '#30343c')}
+      <h3>🛞 운전대 색</h3>${sw(BB_WHEEL, 'wheelc', C.wheelc || '#1e1f22')}
+      <h3>운전대 살</h3>${opt([[4, '4살', '기본'], [3, '3살', ''], [2, '2살', '클래식']], 'spokes', C.spokes || 4)}
+      <h3>대시보드 색</h3>${sw(BB_DASH, 'dash', C.dash || '#2b2c30')}
+      <h3>운전석 보호 칸막이</h3>${opt([['on', '있음', '유리 칸막이'], ['off', '없음', '']], 'part', C.part === false ? 'off' : 'on')}`;
+  } else if (bbStep === 'inside') {
+    body = `<h3>💺 손님 좌석</h3>${sw(BB_SEAT, 'seat', C.seat || '#3a56a0')}
+      <h3>좌석 배치</h3>${opt([['std', '기본', ''], ['more', '좌석 많이', '앉아서 가는 손님 ↑'], ['less', '서서 가는 공간 넓게', '출퇴근용 · 정원 ↑']], 'layout', C.layout || 'std')}
+      <h3>교통약자석 · 임산부 배려석</h3>${opt([['on', '색 다르게', '주황 · 분홍'], ['off', '같은 색', '']], 'prio', C.prio === false ? 'off' : 'on')}
+      <h3>🟨 기둥 · 봉</h3>${sw(BB_POLE, 'pole', C.pole || '#1f5fe0')}
+      <h3>손잡이</h3>${sw(BB_HANDLE, 'handle', C.handle || '#e9ecef')}<h3>손잡이 끈</h3>${sw(BB_STRAP, 'strap', C.strap || '#23262b')}
+      <h3>바닥</h3>${sw(BB_FLOOR, 'floor', C.floor || '#4a4f57')}<h3>천장</h3>${sw(BB_CEIL, 'ceil', C.ceil || '#d9dcdf')}
+      <h3>💡 실내등</h3>${sw(BB_LIGHT, 'light', C.light || '#f4f8ff')}`;
+  } else {
+    const cost = BB.uid != null ? 0 : spec.price;
+    body = `<h3>✍️ 마무리</h3><div class="form"><label>버스 이름 (행선판에 나와요) <input id="bb-name" maxlength="12" value="${esc(BB.name)}" placeholder="예: 우리집 버스"></label>
+      <label>번호판 <span class="row"><input id="bb-plate" maxlength="10" value="${esc(BB.plate)}"><button id="bb-prand">무작위</button></span></label>
+      <label>버스 회사 <select id="bb-co">${(app.companyNames ? app.companyNames() : COMPANIES).map((c) => `<option ${BB.company === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
+      <div class="bb-sum"><b>${vehTitle(spec)}</b><small>${spec.cls} · ${spec.len}m · 정원 약 ${Math.round(Math.max(12, (spec.len - 3) * 2.8) * (C.layout === 'more' ? 1.15 : C.layout === 'less' ? 0.75 : 1))}석</small></div>
+      <div class="dt-btns"><button class="primary big" id="bb-save">${BB.uid != null ? '💾 저장하기 (무료)' : `🚌 이 버스 만들기 · ${won(cost)}`}</button>${BB.uid != null ? '<button id="bb-drive">이 버스로 운전하기</button>' : ''}</div>
+      <p class="muted">만든 버스는 버스 차고에 들어가요. 버스 운전 모드에서 '내꺼'로 골라 운행할 수 있어요. 나중에 버스 차고에서 언제든 다시 고칠 수 있어요(무료).</p>`;
+  }
+  root.innerHTML = `<div class="bb-pvwrap"><div class="pv" id="bb-pv"></div><div class="bb-views">${[['orbit', '🚌 밖'], ['driver', '🧑‍✈️ 운전석'], ['cabin', '💺 실내'], ['cluster', '📟 계기판']].map(([k, n]) => `<button data-pvv="${k}">${n}</button>`).join('')}</div></div>
+    <div class="bb-side"><div class="tabs bb-steps">${BB_STEPS.map(([k, n]) => `<button class="${bbStep === k ? 'sel' : ''}" data-st="${k}">${n}</button>`).join('')}</div><div class="bb-body">${body}</div>
+    <div class="bb-nav">${bbStep !== 'base' ? '<button id="bb-prev">← 이전</button>' : '<span></span>'}${bbStep !== 'finish' ? '<button class="primary" id="bb-next">다음 →</button>' : ''}</div></div>`;
+  bbPreview(); refreshMoney();
+  const rerender = (keep = true) => { const v = preview && preview.view; renderBusBuild(); if (keep && preview && v) { preview.view = v; $$('[data-pvv]').forEach((b) => b.classList.toggle('sel', b.dataset.pvv === v)); } };
+  $$('[data-st]', root).forEach((b) => b.onclick = () => { bbStep = b.dataset.st; renderBusBuild(); });
+  $$('[data-pvv]', root).forEach((b) => b.onclick = () => { preview.view = b.dataset.pvv; preview.auto = b.dataset.pvv === 'orbit'; $$('[data-pvv]', root).forEach((x) => x.classList.toggle('sel', x === b)); });
+  const idx = BB_STEPS.findIndex((s2) => s2[0] === bbStep);
+  if ($('#bb-prev')) $('#bb-prev').onclick = () => { bbStep = BB_STEPS[idx - 1][0]; renderBusBuild(); };
+  if ($('#bb-next')) $('#bb-next').onclick = () => { bbStep = BB_STEPS[idx + 1][0]; renderBusBuild(); };
+  $$('[data-base]', root).forEach((b) => b.onclick = () => { BB.base = b.dataset.base; if (!BB.cfg.liv) BB.livery = BY_ID[BB.base].livery || BB.livery; rerender(); });
+  $$('[data-liv]', root).forEach((b) => b.onclick = () => { if (b.dataset.liv === 'custom') { const l = LIVERY_BY_ID[BB.livery] || LIVERIES[0]; BB.cfg.liv = BB.cfg.liv || { top: l.top, mid: l.mid, low: l.low, text: l.text }; } else { delete BB.cfg.liv; BB.livery = b.dataset.liv; } rerender(); });
+  $$('[data-lc]', root).forEach((inp) => inp.oninput = () => { BB.cfg.liv = { ...(BB.cfg.liv || {}), [inp.dataset.lc]: inp.value }; clearTimeout(bbPreview.t); bbPreview.t = setTimeout(() => bbPreview(true), 120); });
+  $$('[data-k]', root).forEach((b) => b.onclick = () => {
+    const k = b.dataset.k, v = b.dataset.v;
+    if (k.startsWith('cl.')) BB.cfg.cluster = { ...(BB.cfg.cluster || {}), [k.slice(3)]: v };
+    else if (k === 'part' || k === 'prio') BB.cfg[k] = v === 'on';
+    else if (k === 'spokes') BB.cfg.spokes = Number(v);
+    else BB.cfg[k] = v;
+    rerender();
+  });
+  if ($('#bb-prand')) $('#bb-prand').onclick = () => { $('#bb-plate').value = randomBusPlate(); };
+  const grab = () => { if ($('#bb-name')) { BB.name = $('#bb-name').value.trim(); BB.plate = $('#bb-plate').value.trim() || BB.plate; BB.company = $('#bb-co').value; } };
+  if ($('#bb-name')) { $('#bb-name').onchange = () => { grab(); bbPreview(true); }; $('#bb-plate').onchange = () => { grab(); bbPreview(true); }; $('#bb-co').onchange = grab; }
+  if ($('#bb-save')) $('#bb-save').onclick = async () => {
+    grab();
+    const spec2 = BY_ID[BB.base];
+    if (BB.uid == null) {
+      if (S.money < spec2.price) return modal(`<h3>돈이 부족해요</h3><p>${vehTitle(spec2)}를 만들려면 ${won(spec2.price)}이 필요해요. (지금 ${won(S.money)})</p>`);
+      if (!(await confirmBox(`<h3>🚌 ${esc(BB.name || vehTitle(spec2))}</h3><p>${won(spec2.price)}에 만들까요?</p>`))) return;
+      S.money -= spec2.price;
+      const o = newOwned(spec2.id, { livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: BB.cfg, nick: BB.name, paid: spec2.price });
+      S.owned.push(o); S.current = o.uid; BB.uid = o.uid;
+      app.toast && app.toast(`🎉 내가 만든 버스 <b>${esc(BB.name || vehTitle(spec2))}</b>가 차고에 들어갔어요!`, 'good', 3500);
+    } else {
+      const o = ownedBy(BB.uid); if (!o) return;
+      Object.assign(o, { id: spec2.id, livery: BB.livery, plate: BB.plate, company: BB.company, busCfg: BB.cfg, nick: BB.name });
+      app.toast && app.toast('💾 버스를 저장했어요', 'good', 2000);
+    }
+    save(); app.onVehicleChanged?.(); refreshMoney(); renderBusBuild();
+  };
+  if ($('#bb-drive')) $('#bb-drive').onclick = () => { S.current = BB.uid; save(); app.onVehicleChanged?.(); app.toast && app.toast('✔ 이 버스로 운전해요 (버스 운전 모드에서 ‘내꺼’를 고르세요)', 'info', 2500); };
+}
 
 // ===== 화면별 렌더 =====
 const RENDER = {
@@ -169,6 +313,7 @@ const RENDER = {
   shop() { renderShop(); },
   garage() { renderGarage('car'); },
   busgarage() { renderGarage('bus'); },
+  busbuild() { renderBusBuild(); },
   map() { renderMap(); },
   settings() { renderSettings(); },
   pause() { refreshMoney(); },
@@ -204,7 +349,7 @@ function busSetup(modeId) {
       $('#bs-routes').innerHTML = modeId === 'express'
         ? `<div class="tip big">🛣️ <b>직행 광주 → 서울</b><br>① 광천 종합버스터미널 승차장에서 <b>앞문을 열어</b> 손님 41명을 태워요<br>② 문을 닫고 시내를 빠져나가 <b>고속도로 나들목(IC)</b>까지 운전<br>③ 고속도로 구간은 빨리 가기 (휴게소에서 한 번 쉬어요)<br>④ 서울 시내에서 <b>서울고속버스터미널</b>까지 직접 운전해 도착!<br><small class="muted">직행이라 중간 정류장에 서지 않아요. 회사 버스는 우등 고상버스가 나와요.</small></div>`
         : `<div class="tip big">👥 <b>단체 손님 전세버스</b><br>오늘 손님은 그때그때 달라요: 유치원 소풍 · 야구 응원단 · 어르신 나들이 · 결혼식 하객 · 수학여행<br>① 손님이 기다리는 곳에 멈추고 <b>앞문 열기</b> → 다 타면 출발<br>② 목적지까지 <b>부드럽게</b> — 손님 기분 😄 이 점수예요<br>③ 가는 길에 손님 <b>부탁</b>(화장실 · 사진 · 멀미)을 들어주면 보너스<br><small class="muted">노선 운행처럼 정류장마다 서는 게 아니에요.</small></div>`;
-      $('#bs-buses').innerHTML = `<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:#555">회사</span><span><b>회사 버스</b><small>${modeId === 'express' ? '우등 고상버스' : '시내 저상버스'}</small></span></button>` + buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${vehTitle(BY_ID[o.id])}</b></span></button>`).join('');
+      $('#bs-buses').innerHTML = `<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:#555">회사</span><span><b>회사 버스</b><small>${modeId === 'express' ? '우등 고상버스' : '시내 저상버스'}</small></span></button>` + buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${o.busCfg && o.busCfg.liv ? o.busCfg.liv.top : LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${o.nick ? '🛠️ ' + esc(o.nick) : vehTitle(BY_ID[o.id])}</b>${o.nick ? `<small>${vehTitle(BY_ID[o.id])}</small>` : ''}</span></button>`).join('');
       $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
       return;
     }
@@ -219,7 +364,7 @@ function busSetup(modeId) {
     $('#bs-routes').innerHTML = (cs.length > 1 ? `<div class="tabs ctabs">${cs.map(([k, n, c]) => `<button class="${(busPick.city || 'gwangju') === k ? 'sel' : ''}" data-city="${k}">🏙️ ${n} <small>${c}</small></button>`).join('')}</div>${(busPick.city || 'gwangju') !== 'gwangju' ? `<div class="tip">🗺️ <b>${(cs.find((c) => c[0] === busPick.city) || [])[1] || ''}</b> 지도는 출발할 때 받아요 (처음엔 조금 걸려요)</div>` : ''}` : '') + `<div class="tabs rtabs">${tabs.map(([k, n, c]) => `<button class="${busPick.type === k ? 'sel' : ''}" data-t="${k}"><i style="background:${c}"></i>${n} <small>${k === 'all' ? all.length : all.filter((r) => r.type === k).length}</small></button>`).join('')}</div>
       <div class="rlist">${all.filter((r) => busPick.type === 'all' || r.type === busPick.type).map((r) => `<button class="route-row ${busPick.route === r.id ? 'sel' : ''}" data-r="${r.id}"><span class="rno" style="background:${r.color}">${r.id}</span><span><b>${r.name}${r.custom ? ' <em class="tag">내 노선</em>' : ''}${r.real ? ` <em class="tag real">실제 노선${(S.realDone || {})[r.id] ? ' · 🏅 완주 ' + S.realDone[r.id] + '번' : ''}</em>` : ''}</b><small>${r.dest}</small><small class="rmeta">${r.regionName && !r.stops ? `🗺️ ${r.regionName} — 고르면 ${r.regionName} 지도를 받아요 · ` : r.regionName ? `${r.regionName} · ` : ''}${BUS_TYPES[r.type]?.ko || ''} · 정류장 ${r.stops ? r.stops.length : '-'}곳 · ${r.len ? (r.len / 1000).toFixed(1) + 'km' : ''} · ${coName(r)}</small></span></button>`).join('')}</div>`;
     $('#bs-buses').innerHTML = `<div class="tip">🚌 <b>${T.ko}버스</b> — ${T.desc}${T.stopEvery > 1 ? '<br>⚡ 급행·좌석은 주요 정류장에만 서요.' : ''}</div>` + [`<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:${T.color}">회사</span><span><b>${coName(sel)} 배차 버스 · ${vehTitle(BY_ID[model])}</b><small>노선 유형에 맞는 회사 버스로 무료 운행</small></span></button>`,
-      ...buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${vehTitle(BY_ID[o.id])}</b><small>${o.plate} · ${o.company}</small></span></button>`)].join('');
+      ...buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${o.busCfg && o.busCfg.liv ? o.busCfg.liv.top : LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${o.nick ? '🛠️ ' + esc(o.nick) : vehTitle(BY_ID[o.id])}</b><small>${o.plate} · ${o.company}</small></span></button>`)].join('');
     $$('#bs-routes [data-t]').forEach((b) => b.onclick = () => { busPick.type = b.dataset.t; draw(); });
     $$('#bs-routes [data-city]').forEach((b) => b.onclick = () => { busPick.city = b.dataset.city; busPick.type = 'all'; busPick.route = null; draw(); drawDir(); });
     $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); drawDir(); });
@@ -374,7 +519,7 @@ function renderGarage(type) {
   const root = $(`#s-${scr} .garage`);
   const list = S.owned.filter((o) => BY_ID[o.id].type === type);
   if (!list.length) {
-    root.innerHTML = `<div class="empty"><p>${type === 'bus' ? '아직 보유한 버스가 없어요.<br>버스 운전 모드에서는 회사 버스를 무료로 운행할 수 있어요!' : '보유한 차가 없어요.'}</p><button class="primary" data-go="shop">🏬 판매점 가기</button></div>`;
+    root.innerHTML = `<div class="empty"><p>${type === 'bus' ? '아직 보유한 버스가 없어요.<br>버스 운전 모드에서는 회사 버스를 무료로 운행할 수 있어요!' : '보유한 차가 없어요.'}</p>${type === 'bus' ? '<button class="primary" data-go="busbuild">🛠️ 내 버스 만들기</button> ' : ''}<button class="${type === 'bus' ? '' : 'primary'}" data-go="shop">🏬 판매점 가기</button></div>`;
     bindGo(root); return;
   }
   let sel = ownedBy(garageSel[type]) || list.find((o) => o.uid === S.current) || list[0];
@@ -396,6 +541,7 @@ function renderGarage(type) {
   $$('.g-list .vcard', root).forEach((b) => b.onclick = () => { garageSel[type] = Number(b.dataset.u); renderGarage(type); });
   $$('.tabs button', root).forEach((b) => b.onclick = () => { garageTab = b.dataset.t; renderGarage(type); });
   $('#g-drive').onclick = () => { S.current = sel.uid; save(); renderGarage(type); app.onVehicleChanged?.(); };
+  if (type === 'bus') { const hb = document.createElement('button'); hb.className = 'bb-open'; hb.textContent = '🛠️ 버스 만들기로 고치기'; hb.onclick = () => { bbStart(sel.uid); show('busbuild'); }; $('.dt-head', root).appendChild(hb); }
   if (!preview) preview = new Preview();
   preview.mount($('#g-pv'));
   preview.show(spec, { color: sel.color, wheel: sel.wheel, plate: sel.plate, livery: sel.livery, company: sel.company, route: '회송', dest: '차고지', routeColor: '#555' });

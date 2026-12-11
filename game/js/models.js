@@ -316,7 +316,31 @@ function centerScreenMat() {
   return _csMat;
 }
 
-export function makeBusCluster(ev) {
+// 계기판 모양: analog(검은 판 · 크롬 테) · classic(흰 판 · 예전 버스) · night(남색 판 · 하늘색 눈금) · digital(바늘 없는 화면 · 색 막대) · evlcd(전기버스 화면)
+export const BUS_CLUSTERS = [
+  { id: 'analog', name: '아날로그 (검은 판)', d: '요즘 저상버스 기본' },
+  { id: 'classic', name: '클래식 (흰 판)', d: '예전 시내버스 느낌 · 초록 액정' },
+  { id: 'night', name: '나이트 블루', d: '남색 판 · 하늘색 눈금' },
+  { id: 'digital', name: '디지털 화면', d: '바늘 없이 색 막대 · 큰 숫자' },
+  { id: 'evlcd', name: '전기버스 풀 LCD', d: '배터리 · 출력 막대 · 민트색' },
+];
+// 달리는 중에 계기판만 바꾸기 (버스 전체를 다시 만들지 않고)
+export function swapBusCluster(obj, cfg = {}) {
+  if (!obj || !obj.dashMesh || !obj.spec) return false;
+  const d = makeBusCluster(!!obj.spec.ev, cfg);
+  const old = obj.dash; obj.dashMesh.material = d.mat; obj.dash = d;
+  try { if (old && old.tex) old.tex.dispose(); if (old && old.mat) old.mat.dispose(); } catch (e) { /* 무시 */ }
+  return true;
+}
+const CL_THEME = {
+  analog: { rim: ['#e8ecef', '#8d959c', '#3d4349', '#c9ced2'], face: ['#1c1e21', '#101113', '#060607'], tick: '#f2f2ee', num: '#f4f4f0', lab: '#d8dbde', sub: '#9aa1a7', house: ['#0d0e10', '#1d1f22', '#141517'], lcdB: '#050607', lcdF: '#ffffff', lcdM: '#8b9298', needle: '#ff5a1a' },
+  classic: { rim: ['#3a3a3a', '#1c1c1c', '#111111', '#2c2c2c'], face: ['#f6f4ec', '#ebe7da', '#d9d4c4'], tick: '#141414', num: '#141414', lab: '#3a3a3a', sub: '#555555', house: ['#3d3a35', '#4a463f', '#3a3631'], lcdB: '#9fb48a', lcdF: '#10200a', lcdM: '#3c5030', needle: '#d8261c' },
+  night: { rim: ['#9fb6cc', '#4d6175', '#22303d', '#8aa2b8'], face: ['#13243a', '#0c1828', '#060d18'], tick: '#7fdcff', num: '#e9f6ff', lab: '#9fd8ff', sub: '#7fa8c8', house: ['#070c14', '#0e1724', '#0a111b'], lcdB: '#04101c', lcdF: '#bff0ff', lcdM: '#5f8fb0', needle: '#ffffff' },
+  digital: { rim: ['#2a2f36', '#1a1e23', '#14171b', '#262b31'], face: ['#0b0f14', '#070a0e', '#040608'], tick: '#3a4652', num: '#9fb0c0', lab: '#7f909f', sub: '#6f7f8d', house: ['#05070a', '#0b0e12', '#07090c'], lcdB: '#03060a', lcdF: '#e8f4ff', lcdM: '#6d8091', needle: '#36d1ff', digital: true },
+  evlcd: { rim: ['#1e3a38', '#11221f', '#0b1614', '#1a3330'], face: ['#081615', '#050f0e', '#030807'], tick: '#2c4d4a', num: '#8fd8cc', lab: '#6fc4b6', sub: '#5aa497', house: ['#030807', '#071211', '#050c0b'], lcdB: '#020706', lcdF: '#dcfff8', lcdM: '#5c9a90', needle: '#2ee0b8', digital: true },
+};
+export function makeBusCluster(ev, cfg = {}) {
+  const TH = { ...(CL_THEME[cfg.style] || CL_THEME.analog) }; if (cfg.accent) TH.needle = cfg.accent;
   // 뉴 슈퍼 에어로시티 저상 실제 계기판처럼: 검은 문자판 · 흰 눈금 · 주황 바늘 (빛나는 화면이 아니라 인쇄된 아날로그 게이지)
   // 왼쪽 큰 속도계(+연료 작은 게이지) · 오른쪽 큰 회전계(+수온 작은 게이지) · 가운데 위 공기압 게이지 2개 · 가운데 작은 LCD (D1~D6) · 아래 경고등 줄
   const W = 1024, H = 400, SC = 2;
@@ -334,14 +358,15 @@ export function makeBusCluster(ev) {
   const SUB = { a0: Math.PI * 1.25, sw: Math.PI * 0.5 }; // 큰 게이지 아래 빈 곳의 작은 부채꼴 (연료 · 수온): 왼쪽 E/C → 오른쪽 F/H
   const AIR = { a0: Math.PI * 0.8, sw: Math.PI * 1.4, min: 0, max: 10 };
   const angOf = (D, v) => D.a0 + D.sw * clamp((v - D.min) / (D.max - D.min), -0.02, 1.02);
+  const a0Of = (r) => (r > 100 ? Math.PI * 0.75 : r > 55 ? Math.PI * 1.25 : Math.PI * 0.8);
   function ring(g, cx, cy, r) {
     // 크롬 테두리 + 깊이감 있는 검은 문자판
     const rg = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    rg.addColorStop(0, '#e8ecef'); rg.addColorStop(0.35, '#8d959c'); rg.addColorStop(0.65, '#3d4349'); rg.addColorStop(1, '#c9ced2');
+    rg.addColorStop(0, TH.rim[0]); rg.addColorStop(0.35, TH.rim[1]); rg.addColorStop(0.65, TH.rim[2]); rg.addColorStop(1, TH.rim[3]);
     g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r + 9, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#0a0b0c'; g.beginPath(); g.arc(cx, cy, r + 2, 0, Math.PI * 2); g.fill();
     const fg = g.createRadialGradient(cx, cy - r * 0.25, r * 0.05, cx, cy, r);
-    fg.addColorStop(0, '#1c1e21'); fg.addColorStop(0.85, '#101113'); fg.addColorStop(1, '#060607');
+    fg.addColorStop(0, TH.face[0]); fg.addColorStop(0.85, TH.face[1]); fg.addColorStop(1, TH.face[2]);
     g.fillStyle = fg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
   }
   function ticks(g, cx, cy, r, D, major, minor, fmt, numR = 0.7, fs = 0.14, red) {
@@ -351,47 +376,50 @@ export function makeBusCluster(ev) {
     for (let i = 0; i <= n; i++) {
       const v = D.min + i * minor, a = angOf(D, v), big = Math.abs(((v - D.min) / major) - Math.round((v - D.min) / major)) < 1e-6;
       const mid = !big && Math.abs(((v - D.min) / (major / 2)) - Math.round((v - D.min) / (major / 2))) < 1e-6;
-      g.strokeStyle = '#f2f2ee'; g.lineWidth = big ? r * 0.028 : mid ? r * 0.016 : r * 0.01;
+      g.strokeStyle = TH.tick; g.lineWidth = big ? r * 0.028 : mid ? r * 0.016 : r * 0.01;
       const r1 = r * 0.96, r2 = r * (big ? 0.82 : mid ? 0.87 : 0.9);
       g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
-      if (big && fmt !== null) { g.fillStyle = '#f4f4f0'; g.font = `600 ${Math.round(r * fs)}px "Noto Sans KR", sans-serif`; g.fillText(fmt ? fmt(v) : String(v), cx + Math.cos(a) * r * numR, cy + Math.sin(a) * r * numR); }
+      if (big && fmt !== null) { g.fillStyle = TH.num; g.font = `600 ${Math.round(r * fs)}px "Noto Sans KR", sans-serif`; g.fillText(fmt ? fmt(v) : String(v), cx + Math.cos(a) * r * numR, cy + Math.sin(a) * r * numR); }
     }
   }
   function txt(g, t, x, y, size, col = '#c9cdd0', w = 600) { g.fillStyle = col; g.font = `${w} ${size}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); }
   function drawFace() {
     const g = face.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0);
     // 계기판 하우징 (검은 무광 플라스틱 + 위쪽 차양 그림자)
-    const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0d0e10'); hb.addColorStop(0.12, '#1d1f22'); hb.addColorStop(1, '#141517');
+    const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, TH.house[0]); hb.addColorStop(0.12, TH.house[1]); hb.addColorStop(1, TH.house[2]);
     g.fillStyle = hb; g.fillRect(0, 0, W, H);
     g.fillStyle = 'rgba(255,255,255,.025)'; for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
     // ── 속도계
     let [cx, cy, r] = L.sp; ring(g, cx, cy, r);
     ticks(g, cx, cy, r, SPD, 20, 5, null, 0.68, 0.15);
     ticks(g, cx, cy, r, SPD, 20, 20, undefined, 0.68, 0.15);
-    txt(g, 'km/h', cx, cy - r * 0.38, r * 0.09, '#d8dbde');
+    txt(g, 'km/h', cx, cy - r * 0.38, r * 0.09, TH.lab);
     // 연료 작은 게이지 (아래)
     const SF = { ...SUB, min: 0, max: 1 };
     ticks(g, cx, cy + r * 0.8, r * 0.34, SF, 0.5, 0.25, (v) => (v === 0 ? 'E' : v === 1 ? 'F' : ''), 0.66, 0.28, [0, 0.12]);
-    txt(g, ev ? '배터리' : '연료', cx, cy + r * 0.93, r * 0.065, '#9aa1a7');
+    txt(g, ev ? '배터리' : '연료', cx, cy + r * 0.93, r * 0.065, TH.sub);
     // ── 회전계 / 전기버스 출력계
     [cx, cy, r] = L.rp; ring(g, cx, cy, r);
-    if (ev) { ticks(g, cx, cy, r, RPM, 20, 5, (v) => String(Math.abs(v)), 0.68, 0.15); g.strokeStyle = '#2aa84f'; g.lineWidth = r * 0.05; g.beginPath(); g.arc(cx, cy, r * 0.9, angOf(RPM, -40), angOf(RPM, 0)); g.stroke(); txt(g, 'CHARGE   POWER %', cx, cy - r * 0.38, r * 0.07, '#d8dbde'); }
-    else { ticks(g, cx, cy, r, RPM, 5, 1, undefined, 0.68, 0.15, [24, 30]); txt(g, 'r/min x100', cx, cy - r * 0.38, r * 0.08, '#d8dbde'); }
+    if (ev) { ticks(g, cx, cy, r, RPM, 20, 5, (v) => String(Math.abs(v)), 0.68, 0.15); g.strokeStyle = '#2aa84f'; g.lineWidth = r * 0.05; g.beginPath(); g.arc(cx, cy, r * 0.9, angOf(RPM, -40), angOf(RPM, 0)); g.stroke(); txt(g, 'CHARGE   POWER %', cx, cy - r * 0.38, r * 0.07, TH.lab); }
+    else { ticks(g, cx, cy, r, RPM, 5, 1, undefined, 0.68, 0.15, [24, 30]); txt(g, 'r/min x100', cx, cy - r * 0.38, r * 0.08, TH.lab); }
     const ST = { ...SUB, min: 0, max: 1 };
     ticks(g, cx, cy + r * 0.8, r * 0.34, ST, 0.5, 0.25, (v) => (v === 0 ? 'C' : v === 1 ? 'H' : ''), 0.66, 0.28, [0.85, 1]);
-    txt(g, '수온', cx, cy + r * 0.93, r * 0.065, '#9aa1a7');
+    txt(g, '수온', cx, cy + r * 0.93, r * 0.065, TH.sub);
     // ── 공기압 게이지 2개 (브레이크 공기 탱크 1·2)
     for (const [k, lab] of [['a1', 'AIR 1'], ['a2', 'AIR 2']]) {
       const [x, y, rr2] = L[k]; ring(g, x, y, rr2);
       ticks(g, x, y, rr2, AIR, 5, 1, undefined, 0.62, 0.24, [0, 5.5]);
-      txt(g, lab, x, y + rr2 * 0.42, rr2 * 0.18, '#d8dbde'); txt(g, 'bar', x, y - rr2 * 0.36, rr2 * 0.15, '#8f969c');
+      txt(g, lab, x, y + rr2 * 0.42, rr2 * 0.18, TH.lab); txt(g, 'bar', x, y - rr2 * 0.36, rr2 * 0.15, TH.sub);
     }
     // 가운데 LCD 테두리 (작은 흑백 TFT)
     g.fillStyle = '#3a3f44'; rr(g, 386, 142, 252, 214, 12); g.fill();
-    g.fillStyle = '#050607'; rr(g, 392, 148, 240, 202, 8); g.fill();
+    g.fillStyle = TH.lcdB; rr(g, 392, 148, 240, 202, 8); g.fill();
   }
   drawFace();
-  function needle(g, cx, cy, r, a, len = 0.86, wid = 0.045, col = '#ff5a1a') {
+  function needle(g, cx, cy, r, a, len = 0.86, wid = 0.045, col = TH.needle) {
+    if (TH.digital) { // 디지털: 바늘 대신 빛나는 막대 (시작 각 → 지금 각)
+      const D0 = a0Of(r); g.save(); g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = r * (r > 100 ? 0.09 : 0.14); g.shadowColor = col; g.shadowBlur = 12; g.beginPath(); g.arc(cx, cy, r * 0.82, D0, Math.max(D0 + 0.001, a)); g.stroke(); g.restore(); return;
+    }
     const c = Math.cos(a), s2 = Math.sin(a), px = -s2, py = c, L1 = r * len, L0 = r * 0.18, w = r * wid;
     // 그림자
     g.fillStyle = 'rgba(0,0,0,.55)';
@@ -444,19 +472,24 @@ export function makeBusCluster(ev) {
       needle(g, cx, cy, r, angOf(RPM, st.rpmN));
       needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a');
       needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a');
+      if (TH.digital) { // 큰 숫자 (속도 · 출력/회전)
+        txt(g, String(Math.round(st.spdN)), L.sp[0], L.sp[1] + 8, 78, TH.lcdF, 900);
+        txt(g, ev ? Math.round(st.rpmN) + '%' : (st.rpmN / 10).toFixed(1), L.rp[0], L.rp[1] + 8, 58, TH.lcdF, 900);
+        if (ev) { g.fillStyle = '#1b2b29'; rr(g, L.sp[0] - 60, L.sp[1] + 58, 120, 14, 7); g.fill(); g.fillStyle = TH.needle; rr(g, L.sp[0] - 60, L.sp[1] + 58, 120 * clamp(st.fN / 100, 0, 1), 14, 7); g.fill(); txt(g, `🔋 ${Math.round(st.fN)}%`, L.sp[0], L.sp[1] + 90, 18, TH.lab, 800); }
+      }
       // ── 가운데 LCD (흑백 TFT: 흰 글씨)
       const X0 = 392, Y0 = 148, LW = 240;
       if (s.off) { if (!s.noTex) tex.needsUpdate = true; return; } // 시동 꺼짐: 화면 · 경고등 꺼짐
       const gear = String(s.gear || 'N'), gl = gear[0];
       g.textBaseline = 'alphabetic';
-      ['R', 'N', 'D'].forEach((kk, i) => { g.fillStyle = gl === kk ? '#ffffff' : '#3b4146'; g.font = '800 18px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(kk, X0 + 22 + i * 24, Y0 + 26); });
-      g.fillStyle = gl === 'R' ? '#ffb4a8' : '#ffffff'; g.font = '900 58px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(gear, X0 + LW / 2 + 6, Y0 + 72);
+      ['R', 'N', 'D'].forEach((kk, i) => { g.fillStyle = gl === kk ? TH.lcdF : TH.lcdM; g.font = '800 18px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(kk, X0 + 22 + i * 24, Y0 + 26); });
+      g.fillStyle = gl === 'R' ? '#ff8a78' : TH.lcdF; g.font = '900 58px "Noto Sans KR", sans-serif'; g.textAlign = 'center'; g.fillText(gear, X0 + LW / 2 + 6, Y0 + 72);
       g.textAlign = 'right'; g.fillStyle = s.limit && kmh > s.limit + 3 ? '#ffb4a8' : '#e8eaec'; g.font = '800 22px "Noto Sans KR", sans-serif'; g.fillText(String(Math.round(kmh)), X0 + LW - 14, Y0 + 26);
       g.fillStyle = '#8b9298'; g.font = '700 10px sans-serif'; g.fillText('km/h', X0 + LW - 14, Y0 + 38);
       g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.fillText(s.ret ? `${T('리타더')} ${s.ret}` : s.retarder ? T('리타더') : ev ? 'EV' : /^\d$/.test(gear) ? 'MANUAL' : 'AUTO', X0 + 14, Y0 + 60);
       g.strokeStyle = '#2a2f33'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X0 + 10, Y0 + 86); g.lineTo(X0 + LW - 10, Y0 + 86); g.stroke();
       const lx = X0 + 14, rx = X0 + LW - 14;
-      const row = (y, a, b, col = '#eef0f2') => { g.textAlign = 'left'; g.fillStyle = '#8b9298'; g.font = '700 13px "Noto Sans KR", sans-serif'; g.fillText(T(a), lx, y); g.textAlign = 'right'; g.fillStyle = col; g.font = '800 15px "Noto Sans KR", sans-serif'; g.fillText(b, rx, y); };
+      const row = (y, a, b, col = TH.lcdF) => { g.textAlign = 'left'; g.fillStyle = TH.lcdM; g.font = '700 13px "Noto Sans KR", sans-serif'; g.fillText(T(a), lx, y); g.textAlign = 'right'; g.fillStyle = col; g.font = '800 15px "Noto Sans KR", sans-serif'; g.fillText(b, rx, y); };
       const mins = Math.floor((now - st.t0) / 60000);
       if (page === 0) {
         row(Y0 + 108, 'ODO', `${st.odo.toFixed(1)} km`); row(Y0 + 130, 'TRIP', `${st.trip.toFixed(1)} km`);
@@ -1004,13 +1037,27 @@ function busEnd(W, H, skirt, topY, cr, bulge, lean, wsBot, draw) {
 // 가상 광고 (실제 회사 · 상표 아님)
 const BUS_ADS = [['🥛 빛고을 우유', '#2b7bd8', '#59b0ff', '아침마다 고소하게'], ['🎮 빛고을 게임방', '#7b3fe4', '#ff5fa2', '친구랑 한 번 더!'], ['📚 무등 학원', '#1f8a5b', '#58c98f', '꿈을 키우는 공부방'], ['🍗 바삭 치킨', '#e0632b', '#ffb03b', '오늘 저녁은 치킨!'], ['🦷 웃음 치과', '#00a0b0', '#7fe0e8', '건강한 이, 환한 웃음'], ['🚲 초록 자전거', '#2e7d32', '#9ccc65', '가까운 길은 자전거로']];
 let adSeed = 0;
+// ===== 버스 만들기 설정 → 이 버스만의 재질 (같은 색끼리는 재질을 나눠 써요) =====
+const BMC = new Map();
+function bcol(key, base, hex) {
+  if (hex == null || hex === '') return base;
+  const k = key + ':' + hex; let m = BMC.get(k);
+  if (!m) { m = base.clone(); m.color.set(hex); if (key === 'light') { m.color.set('#ffffff'); m.emissive.set(hex); } BMC.set(k, m); }
+  return m;
+}
+function busMats(C) {
+  if (!C) return MAT;
+  const sb = bcol('seat', MAT.seatBlue, C.seat);
+  return { ...MAT, seatBlue: sb, seatOrange: C.prio === false ? sb : bcol('prio', MAT.seatOrange, C.prioC), seatPink: C.prio === false ? sb : MAT.seatPink, seat: bcol('dseat', MAT.seat, C.dseat), pole: bcol('pole', MAT.pole, C.pole), handle: bcol('handle', MAT.handle, C.handle), strap: bcol('strap', MAT.strap, C.strap), busFloor: bcol('floor', MAT.busFloor, C.floor), busCeil: bcol('ceil', MAT.busCeil, C.ceil), cabinLight: bcol('light', MAT.cabinLight, C.light), interior: bcol('dash', MAT.interior, C.dash) };
+}
 let HOOD_ARCH = null, HOOD_MAT = null;
 export function buildBus(spec, opts = {}) {
+  const BC = opts.busCfg || null, MAT = busMats(BC);
   const L = spec.len, W = spec.wid, H = spec.hei, low = spec.low, lod = !!opts.lod;
   const country = spec.style === 'country';
   const coach = !!spec.coach, dd = !!spec.dd, trailer = !!opts.trailer; // trailer: 굴절버스 뒤칸 // 고속·공항 리무진 / 2층 버스
   const DK0 = 2.1, DK1 = 2.42; // 2층 버스: 1층 창 위 · 2층 창 아래
-  const liv = LIVERY_BY_ID[opts.livery || spec.livery] || LIVERY_BY_ID.teal;
+  const liv = BC && BC.liv ? { ...LIVERY_BY_ID.teal, ...BC.liv, id: 'custom' } : LIVERY_BY_ID[opts.livery || spec.livery] || LIVERY_BY_ID.teal;
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
@@ -1274,19 +1321,20 @@ export function buildBus(spec, opts = {}) {
     const baseAt = (z) => (z < platZ ? floorY + 0.36 : floorY);
     const onHump = (z) => low && (Math.abs(z - zF) < r + 0.3 || Math.abs(z - zR) < r + 0.3);
     let count = 0;
-    for (let z = L / 2 - 2.35; z > -L / 2 + 1.1; z -= 0.8) {
+    const LY = BC && BC.layout, pitch = LY === 'more' ? 0.74 : 0.8; // 좌석 배치: 기본 · 좌석 많이 · 서서 가는 공간 넓게
+    for (let z = L / 2 - 2.35; z > -L / 2 + 1.1; z -= pitch) {
       if (country && z > L / 2 - 2.0) continue;
       const hump = onHump(z);
       const b = hump ? 2 * r + 0.12 - 0.3 : baseAt(z);
-      seat(W / 2 - 0.32, z, b, MAT.seatBlue); seat(W / 2 - 0.76, z, b, MAT.seatBlue);
+      seat(W / 2 - 0.32, z, b, MAT.seatBlue); if (LY !== 'less') seat(W / 2 - 0.76, z, b, MAT.seatBlue);
     }
-    for (let z = fdC - doorW / 2 - 0.6; z > -L / 2 + 1.1; z -= 0.8) {
+    for (let z = fdC - doorW / 2 - 0.6; z > -L / 2 + 1.1; z -= pitch) {
       if (mdC !== null && z < mdC + doorW / 2 + 0.45 && z > mdC - doorW / 2 - 0.45) continue;
       const hump = onHump(z);
       const b = hump ? 2 * r + 0.12 - 0.3 : baseAt(z);
       const mat = count < 2 ? MAT.seatOrange : count === 2 ? MAT.seatPink : MAT.seatBlue; // 교통약자석 / 임산부 배려석
       seat(-W / 2 + 0.32, z, b, mat);
-      if (!(low && z > (mdC ?? -99))) seat(-W / 2 + 0.76, z, b, mat);
+      if ((LY === 'more' || !(low && z > (mdC ?? -99))) && LY !== 'less') seat(-W / 2 + 0.76, z, b, mat);
       count++;
     }
     for (let i = 0; i < 5; i++) seat(-W / 2 + 0.35 + i * ((W - 0.7) / 4), -L / 2 + 0.5, baseAt(-L / 2 + 0.5), MAT.seatBlue);
@@ -1336,8 +1384,8 @@ export function buildBus(spec, opts = {}) {
     seat(dX, dZ, dFloor + 0.12, MAT.seat);
     M.add(GEO.box, MAT.interior, mx(W / 2 - 0.75, dFloor + 0.75, L / 2 - 0.45, 0, 0, 0, 1.25, 0.32, 0.6));
     M.add(GEO.box, MAT.interior, mx(-0.1, floorY + 0.5, L / 2 - 0.35, 0, 0, 0, 1.6, 0.25, 0.35));
-    // 운전석 보호 칸막이
-    M.add(GEO.box, MAT.glass, mx(W / 2 - 1.08, floorY + 1.0, dZ - 0.1, 0, 0, 0, 0.03, 0.9, 0.9));
+    // 운전석 보호 칸막이 (버스 만들기에서 끌 수 있어요)
+    if (!BC || BC.part !== false) M.add(GEO.box, MAT.glass, mx(W / 2 - 1.08, floorY + 1.0, dZ - 0.1, 0, 0, 0, 0.03, 0.9, 0.9));
     }
     // 교통카드 단말기
     M.add(GEO.box, MAT.trim, mx(0.05, floorY + 0.55, L / 2 - 1.55, 0, 0, 0, 0.06, 1.1, 0.06));
@@ -1476,9 +1524,10 @@ export function buildBus(spec, opts = {}) {
     const ends = parts.length > 1 ? `${parts[0]}↔${parts[parts.length - 1]}` : (parts[0] || '');
     const via = parts.length > 2 ? parts[Math.floor(parts.length / 2)] : ends;
     const num = String(route);
-    signF.set([{ text: num, box: color || '#2a63d4', size: 0.86, gap: 12 }, { text: ends, size: 0.56, max: 512 - 30 - num.length * 40 }]);
-    signS.set([{ text: num, box: color || '#2a63d4', size: 0.78, gap: 10 }, { text: via, size: 0.5, max: 256 - 24 - num.length * 36 }]);
-    signR.set([{ text: num, size: num.length > 4 ? 0.62 : 0.86, max: 120 }]);
+    const lc = BC && BC.led ? BC.led : undefined; // 행선판 글자 색 (주황 · 흰 · 초록 · 하늘)
+    signF.set([{ text: num, box: color || '#2a63d4', size: 0.86, gap: 12 }, { text: ends, size: 0.56, max: 512 - 30 - num.length * 40, color: lc }]);
+    signS.set([{ text: num, box: color || '#2a63d4', size: 0.78, gap: 10 }, { text: via, size: 0.5, max: 256 - 24 - num.length * 36, color: lc }]);
+    signR.set([{ text: num, size: num.length > 4 ? 0.62 : 0.86, max: 120, color: lc }]);
   };
   obj.setSign(opts.route || '회송', opts.dest || '차고지', opts.routeColor || '#555');
 
@@ -1502,7 +1551,9 @@ export function buildBus(spec, opts = {}) {
     hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.17, fz - 0.47, 0.42, 0, 0, 0.74, 0.31, 0.03));
     // 둥근 갓 (반원 아치) — 각진 상자 대신
     if (!HOOD_ARCH) { HOOD_ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, true, -Math.PI / 2, Math.PI); HOOD_ARCH.rotateX(-Math.PI / 2); HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.8, side: THREE.DoubleSide }); }
-    hoodM.add(HOOD_ARCH, HOOD_MAT, mx(dx, dFloor + 1.12, fz - 0.43, 0.42, 0, 0, 0.84, 0.5, 0.2));
+    const hoodK = BC && BC.hood;
+    if (hoodK === 'box') { hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.35, fz - 0.4, -0.25, 0, 0, 0.78, 0.03, 0.16)); for (const sx of [0.38, -0.38]) hoodM.add(GEO.box, dashM, mx(dx + sx, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17)); }
+    else if (hoodK !== 'none') hoodM.add(HOOD_ARCH, BC && BC.dash ? bcol('hood', HOOD_MAT, BC.dash) : HOOD_MAT, mx(dx, dFloor + 1.12, fz - 0.43, 0.42, 0, 0, 0.84, 0.5, 0.2));
     const hoodG = new THREE.Group(); hoodM.build(hoodG); body.add(hoodG); obj.dashHood = hoodG;
     // 운전석 오른쪽 스위치 판 (비스듬히)
     cockpit.add(GEO.box, dashM, mx(dx - 0.78, dFloor + 1.0, fz - 0.78, -1.0 + Math.PI / 2, 0.45, 0, 0.5, 0.42, 0.06));
@@ -1516,7 +1567,7 @@ export function buildBus(spec, opts = {}) {
     cockpit.add(GEO.box, MAT.seat || MAT.black, mx(dx, dFloor + 0.95, fz - 1.75, 0.08, 0, 0, 0.52, 0.75, 0.1));
     cockpit.build(body);
     // 아날로그 계기판
-    const dash = makeBusCluster(!!spec.ev);
+    const dash = makeBusCluster(!!spec.ev, (BC && BC.cluster) || {});
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
     // 실제 버스처럼: 눈보다 한참 아래, 핸들 너머 (앞 유리 시야를 가리지 않게 작고 낮게)
     dm.scale.set(0.68, 0.266, 1);
@@ -1543,9 +1594,10 @@ export function buildBus(spec, opts = {}) {
     }
     // 운전대: 4스포크 + 큰 허브 (버스는 거의 눕혀진 큰 운전대)
     const sw = new THREE.Group();
-    sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, 12, 40), MAT.black));
+    const rimM = bcol('wheel', MAT.black, BC && BC.wheelc);
+    sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, 12, 40), rimM));
     const hub = new THREE.Mesh(GEO.cyl, MAT.trim); hub.scale.set(0.1, 0.05, 0.1); hub.rotation.x = Math.PI / 2; sw.add(hub);
-    for (const ang of [Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, Math.PI + 0.45, Math.PI - 0.45]) { const sp = new THREE.Mesh(GEO.box, MAT.black); sp.scale.set(0.045, 0.2, 0.028); sp.position.set(Math.sin(ang) * 0.13, -Math.cos(ang) * 0.13, 0); sp.rotation.z = -ang; sw.add(sp); }
+    for (const ang of (BC && BC.spokes === 2 ? [Math.PI / 2, -Math.PI / 2] : BC && BC.spokes === 3 ? [Math.PI / 2, -Math.PI / 2, Math.PI] : [Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, Math.PI + 0.45, Math.PI - 0.45])) { const sp = new THREE.Mesh(GEO.box, MAT.black); sp.scale.set(0.045, 0.2, 0.028); sp.position.set(Math.sin(ang) * 0.13, -Math.cos(ang) * 0.13, 0); sp.rotation.z = -ang; sw.add(sp); }
     const swg = new THREE.Group();
     swg.position.set(dx, dFloor + 1.05, fz - 1.0);
     swg.rotation.x = -0.95;

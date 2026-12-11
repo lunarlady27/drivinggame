@@ -41,6 +41,7 @@
     <button id="btn-scc" class="adbtn" title="스마트 크루즈 컨트롤 (O)">⟳ SCC</button>
     <button class="ico" id="btn-cam360" title="후방 카메라 · 서라운드뷰 (5)">📹</button>
     <button class="ico hidden" id="btn-gap" title="배차 간격 (앞차 · 뒷차) 보기">🚌<small>배차</small></button>
+    <button class="ico" id="btn-clu" title="계기판 종류 바꾸기">📟<small>계기판</small></button>
     <button class="ico" id="btn-bc" title="방송 · 라디오">📢</button>
     <button class="ico" id="btn-sky" title="시간 · 날씨 바로 바꾸기 (4)">🌦️</button>
     <button class="ico" id="btn-mute" title="소리 끄기/켜기 (0)">🔊</button>
@@ -52,6 +53,7 @@
   </div>
   <div id="musicp" class="hidden"><div class="sw-head">🎵 음악 <small>직접 만든 자작곡이에요</small><button class="mp-x">✕</button></div><div class="mp-now"></div><div class="mp-bar"><i></i></div><div class="mp-row"><span class="mp-time">0:00</span><button data-mp="prev">⏮</button><button data-mp="toggle" class="big">▶</button><button data-mp="next">⏭</button><input class="mp-vol" type="range" min="0" max="1" step="0.05" value="0.7" title="음량"></div><div class="mp-list"></div></div>
   <div id="np-pill" class="hidden"><span>🎵</span><span class="np-t"></span><button data-mp="toggle">⏸</button><button data-mp="next">⏭</button></div>
+  <div id="clupanel" class="hidden"><div class="sw-head">📟 계기판 종류 <small>누르면 바로 바뀌어요</small><button class="clu-x">✕</button></div><div class="clu-list"></div><div class="sw-head" style="margin-top:8px">바늘 · 막대 색</div><div class="clu-acc"></div></div>
   <div id="swpanel" class="hidden"><div class="sw-head">🎛 운전석 스위치판<button class="sw-x">✕</button></div><div class="sw-grid"></div></div>
   <div id="navui" class="hidden">
     <div id="nav-card">
@@ -159,6 +161,7 @@
     <button id="t3-bus" class="t3-big bus"><i>🚌</i><span><b>버스 운전</b><small>광주 실제 노선 그대로</small></span></button>
     <button id="t3-free" class="t3-big free"><i>🚗</i><span><b>자유 운전</b><small>내 차로 광주 한 바퀴</small></span></button>
     <button id="t3-co" class="t3-big co"><i>🏢</i><span><b>내 회사</b><small>버스회사 키우기</small></span></button>
+    <button data-go="busbuild" class="t3-big build"><i>🛠️</i><span><b>버스 만들기</b><small>계기판부터 실내까지</small></span></button>
   </div>
   <div class="t3-row">
     <button id="t3-stamp" class="t3-small"><i>📮</i><b>명소 도장 깨기</b><small></small></button>
@@ -212,6 +215,13 @@
   <div class="sheet wide">
     <header><button data-go="back" class="back">←</button><h1>버스 차고</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
     <div class="garage"></div>
+  </div>
+</section>
+
+<section id="s-busbuild" class="screen">
+  <div class="sheet wide">
+    <header><button data-go="back" class="back">←</button><h1>🛠️ 버스 만들기</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
+    <div class="bb"></div>
   </div>
 </section>
 
@@ -352,6 +362,7 @@
       <button data-go="shop">🏬 차량 구매</button>
       <button data-go="garage">🚗 내 차고</button>
       <button data-go="busgarage">🚌 버스 차고</button>
+      <button data-go="busbuild" id="p-bb">🛠️ 버스 만들기</button>
       <button data-go="settings">⚙️ 설정</button>
       <button data-go="help">❓ 조작법</button>
       <button id="p-menu">🏠 메인 메뉴로</button>

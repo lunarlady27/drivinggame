@@ -7,7 +7,25 @@ export const turnType = (L, o) => { if (o === L.rev) return 'U'; const cr = L.di
 import { buildVehicle, buildPed, animPed, schoolLamps } from './models.js';
 import { CARS, BUSES, TRAFFIC_PAINTS, BUS_TYPES, COMPANY_INFO, BY_ID } from './data.js';
 import { clamp, lerp, pick } from './util.js';
+import { rushCurve } from './rush.js';
+export { rushCurve };
 
+
+// 🚦 막히는 길: 시간대(출근 · 퇴근 봉우리, 주말은 덜) × 길 크기 × 실제로 자주 막히는 광주 큰길 × 길마다 조금씩 다르게
+const JAM_ROADS = ['무진대로', '상무대로', '대남대로', '금남로', '필문대로', '서암대로', '하남대로', '죽봉대로', '제봉로', '경열로', '우치로', '북문대로', '빛고을대로', '무등로', '독립로', '백제로', '군분로', '회재로', '운천로', '상무중앙로', '내방로', '화정로', '남문로', '중앙로', '첨단중앙로', '임방울대로', '광산로', '송정로', '동문대로', '서문대로'];
+const JAMC = new Map();
+export function jamOf(edge, h, dow) {
+  if (!edge) return 0;
+  const k = edge.id; let c = JAMC.get(k);
+  if (!c) {
+    const big = edge.kind === 'city' && ((edge.osm || 9) <= 3 || (edge.hw || 0) >= 7); // 큰길 (간선 · 왕복 4차로 이상)
+    const named = edge.name && JAM_ROADS.some((r) => edge.name.indexOf(r) === 0);
+    let hs = 0; const id = String(k); for (let i = 0; i < id.length; i++) hs = (hs * 31 + id.charCodeAt(i)) >>> 0;
+    c = { w: (edge.kind === 'highway' || edge.kind === 'ic' ? 0.55 : edge.kind === 'alley' ? 0.05 : big ? 0.72 : edge.kind === 'city' ? 0.3 : 0.15) + (named ? 0.35 : 0), r: 0.6 + ((hs % 1000) / 1000) * 0.8 };
+    JAMC.set(k, c);
+  }
+  return Math.max(0, Math.min(1, rushCurve(h, dow) * c.w * c.r));
+}
 const CELL = 40;
 const BRAND_W = { hanbit: 34, sora: 30, zenith: 10, bayern: 12, stern: 14 };
 function randomCarSpec() {
@@ -148,6 +166,9 @@ export class Traffic {
     if (a.isBus && a.R && !this.assignRoute(a, px, pz, maxD)) return false;
     for (let tries = 0; tries < 25; tries++) {
       let L = a.isBus && a.R ? a.R.links[Math.floor(Math.random() * a.R.links.length)] : null;
+      // 막히는 시간엔 근처의 막히는 길에 차를 모아서 줄이 생기게
+      let jf = false;
+      if (!L && this.jamFocus && this.jamFocus.length && Math.random() < 0.85) { L = this.jamFocus[Math.floor(Math.random() * this.jamFocus.length)]; jf = true; }
       if (!L) {
         // 플레이어 둘레(링 안)의 아무 점 → 그 근처 도로 (고속도로처럼 길이 드문 곳에서도 차가 생기게)
         const r = minD + Math.random() * (maxD - minD), an = Math.random() * Math.PI * 2;
@@ -157,6 +178,8 @@ export class Traffic {
         L = ls.length ? ls[Math.floor(Math.random() * ls.length)] : W.links[Math.floor(Math.random() * W.links.length)];
       }
       if (L.s1 - L.s0 < 6 || (L.edge.parked && !a.isBus)) continue;
+      // 막히는 시간: 막히는 길에 차가 더 몰려요 (안 막히는 길 후보는 앞쪽 시도에서 자주 건너뜀)
+      if (!a.isBus && tries < 16) { const jl = jamOf(L.edge, this.hour ?? 12, this.dow); if (jl < 0.35 && Math.random() < rushCurve(this.hour ?? 12, this.dow) * 0.7) continue; }
       const s = L.s0 + 5 + Math.random() * Math.max(1, L.s1 - L.s0 - 20);
       let lane = Math.floor(Math.random() * L.n);
       if (L.bus && !a.isBus && lane === L.n - 1 && L.n > 1) lane = L.n - 2;
@@ -165,10 +188,11 @@ export class Traffic {
       if (a.isBus && !a.R && L.edge.kind === 'highway') continue;
       const p = lanePos(L, lane, s);
       const d = Math.hypot(p.x - px, p.z - pz);
-      if (d < minD || d > maxD) continue;
-      if (cam && d < 260) { const dx = p.x - cam.x, dz = p.z - cam.z; if ((dx * cam.fx + dz * cam.fz) / Math.max(1, Math.hypot(dx, dz)) > 0.35) continue; }
+      if (jf ? d < 25 || d > 210 : d < minD || d > maxD) continue; // 막히는 길: 가까이에도 줄을 세워요 (화면 앞쪽은 아래에서 피함)
+      if (cam && d < (jf ? 90 : 260)) { const dx = p.x - cam.x, dz = p.z - cam.z; if ((dx * cam.fx + dz * cam.fz) / Math.max(1, Math.hypot(dx, dz)) > 0.35) continue; }
       let ok = true;
-      for (const o of this.cars) if (o.active && o !== a && Math.hypot(o.x - p.x, o.z - p.z) < 14) { ok = false; break; }
+      const spc = jamOf(L.edge, this.hour ?? 12, this.dow) > 0.5 ? 8.5 : 14; // 막히는 길은 차 사이가 좁게
+      for (const o of this.cars) if (o.active && o !== a && Math.hypot(o.x - p.x, o.z - p.z) < spc) { ok = false; break; }
       if (!ok) continue;
       this.spawnOnLink(a, L, s, lane);
       return true;
@@ -229,6 +253,23 @@ export class Traffic {
   // ---------- 매 프레임 ----------
   update(dt, simT, player, cam, desired, nightF, extras) {
     this.t = simT;
+    if (this.hour == null) this.hour = 12;
+    this.dow = new Date().getDay();
+    // 근처 막히는 길 목록 (2초마다)
+    this.jfT = (this.jfT || 0) - dt;
+    if (this.jfT <= 0) {
+      this.jfT = 2;
+      const px = player.cx ?? player.x, pz = player.cz ?? player.z, seen = new Set(), out = [];
+      if (rushCurve(this.hour, this.dow) > 0.45) for (let r = 0; r <= 280; r += 70) for (let k = 0; k < (r ? 8 : 1); k++) {
+        const an = (k / 8) * Math.PI * 2;
+        for (const e of edgesNear(px + Math.cos(an) * r, pz + Math.sin(an) * r)) {
+          if (seen.has(e)) continue; seen.add(e);
+          if (jamOf(e, this.hour, this.dow) < 0.5) continue;
+          for (const L of [e.fwd, e.bwd]) if (L && L.s1 - L.s0 > 20) out.push(L);
+        }
+      }
+      this.jamFocus = out;
+    }
     this.blink = (simT % 0.8) < 0.4;
     this.rebuildGrid(player, extras);
     // 활성 차량 수 조절 + 먼 차 재배치
@@ -239,7 +280,7 @@ export class Traffic {
       for (const a of this.cars) {
         if (!a.active || a.keep) continue;
         const d = Math.hypot(a.x - (player.cx ?? player.x), a.z - (player.cz ?? player.z));
-        if (d > (a.gapOwned ? 950 : 620)) {
+        if (d > (a.gapOwned ? 950 : this.jamFocus && this.jamFocus.length > 4 ? 240 : 620)) {
           a.gapOwned = false; // 내 노선 앞차 · 뒷차 역할 끝
           if (active > desired) { a.active = false; a.obj.group.visible = false; active--; }
           else this.placeNear(a, player.x, player.z, cam, 150, 520);
@@ -261,6 +302,10 @@ export class Traffic {
     let vDes = a.isBus ? (Math.min(L.limit, L.edge.kind === 'highway' ? 110 : 80) / 3.6) * Math.min(1.08, a.pers + 0.06) : (L.limit / 3.6) * a.pers;
     if (this.hazards && L.edge.bumps && this.hazards.bumpAhead(L, a.s, 22 + a.v * 1.5)) vDes = Math.min(vDes, (L.edge.school ? 15 : 20) / 3.6); // 과속방지턱 앞 감속
     if (W.toll && L.edge.kind === 'highway' && Math.abs(a.z - W.toll.z) + Math.abs(a.x - W.toll.x) < 90) vDes = Math.min(vDes, 12);
+    { // 🚦 정체: 가다 서다 (속도가 물결처럼 오르내려요)
+      const jl = jamOf(L.edge, this.hour ?? 12, this.dow);
+      if (jl > 0.3) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025); vDes *= Math.max(0.05, 1 - jl * 1.1 * (0.55 + 0.45 * (1 - wave))); }
+    }
     let gap = 1e9, lv = 0;
     const ld = a.ghost > 0 ? { gap: 1e9, v: 0 } : this.leader(a);
     gap = ld.gap; lv = ld.v;

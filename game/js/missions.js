@@ -84,7 +84,7 @@ export class BusRouteMission {
   }
   get title() { return this.opts.precision ? '정류장 정차 미션' : this.opts.schedule ? '승객 운송 미션' : '버스 운전 모드'; }
   start(ctx) {
-    try { this.gap = new BusGap(this.route); } catch (e) { this.gap = null; }
+    try { this.gap = new BusGap(this.route, { hour: () => (SAVE.world && SAVE.world.hour != null ? SAVE.world.hour : 12), ts: () => (SAVE.settings.realTime !== false ? 1 : SAVE.settings.timeSpeed || 1), cfg: SAVE.admin && SAVE.admin.routes ? SAVE.admin.routes[this.route.id] : null, atStart: () => this.idx === 0 }); } catch (e) { this.gap = null; }
     this.ctx = ctx;
     const R = this.route;
     // 실제 노선(한 방향): 첫 정류장 바로 앞 길에서 출발 (기점 회차지) — 차고지는 아주 가까울 때만
@@ -397,6 +397,7 @@ export class BusRouteMission {
 
     // HUD
     if (this.gap) { try { this.gap.update(dt, sim.x, sim.z, ctx.traffic, sim.heading); } catch (e) { this.gap = null; } }
+    if (this.gap && this.gap.info && this.gap.info.term && !this.depToast) { this.depToast = true; const T = this.gap.info.term; ctx.toast(`🕐 ${this.route.id}번 이번 차 <b>${T.dep} 출발</b> · 배차 ${this.gap.info.interval}분${T.next ? ` · 다음 차 ${T.next}` : ' · 막차'}${this.gap.info.first ? ' · 오늘 첫차' : ''}`, 'info', 5000); }
     const guide = this.guide(ctx);
     const sched = this.opts.schedule && this.schedule[this.idx] !== undefined ? this.t - this.schedule[this.idx] : null;
     ctx.setMission(`
@@ -479,7 +480,7 @@ export class BusRouteMission {
   }
   dispatchTick(dt, ctx) {
     if (this.opts.precision) return;
-    const I = this.gap && this.gap.info, k = I && I.adv ? I.adv.k : '';
+    const I = this.gap && this.gap.info, k = I && I.adv && !I.term ? I.adv.k : '';
     if (k !== this.lastAdv) {
       this.lastAdv = k;
       if (k && (!this.advT || this.t - this.advT > 45)) {
