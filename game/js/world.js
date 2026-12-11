@@ -676,6 +676,8 @@ function stopLinksAt(x, z, R = 70) {
     }
   }
   if (!c.length && R < 130) return stopLinksAt(x, z, 130); // 정류장 좌표가 길에서 조금 먼 경우
+  // 내가 만든 지도: 정류장은 길 바로 위에 찍혀 있어요 → 그 길만 (옆 블록 길로 붙어 정류장이 빠지던 문제)
+  if (W.custom) { const nearC = c.filter((q) => q.d < 12); if (nearC.length) return nearC.sort((p, q) => p.sc - q.sc).slice(0, 5); }
   return c.sort((p, q) => p.sc - q.sc).slice(0, 5);
 }
 function linksFromStops(list0, step = 1, keep = []) {
@@ -736,7 +738,7 @@ function linksFromStops(list0, step = 1, keep = []) {
   for (const ch of chains) if (ch.length > layers.length) layers = ch;
   skip = list.length - layers.length;
   if (W._routeDbg) W._routeDbg.push({ n: list.length, layers: layers.length, skip, chains: chains.map((c) => c.length), skipN });
-  if (layers.length < 4 || skip > list.length * 0.4) return null;
+  if (layers.length < (W.custom ? 2 : 4) || skip > list.length * (W.custom ? 0.6 : 0.4)) return null;
   // 거꾸로 따라가며 고른 차선
   let k = layers.length - 1, j = 0;
   layers[k].cost.forEach((v, q) => { if (v < layers[k].cost[j]) j = q; });
@@ -1498,7 +1500,9 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const tower = i < GJ.nOsm && area > 280 && area < 900 && bLen < 36 && bWid > 14 && fill < 0.82 && n >= 8; // ㅁ·十자 탑상형
     let h = b[0], mi = 0, col;
     const aptLike = (slab || tower) && (!APT_OK || i >= APT_OK.length || APT_OK[i]); // 혼자 떨어진 길쭉한 건물은 아파트가 아니라 상가 · 오피스
-    if (h <= 8 && aptLike && zk !== 'cbd' && zk !== 'ind') { h = slab ? rg(30, 66) : rg(45, 80); mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
+    const ut = GJ.bt ? GJ.bt[i] : null; // 내가 만든 지도: 건물 종류를 직접 정함
+    if (ut) mi = ut === 'apt' ? 1 : ut === 'office' ? 2 : ut === 'factory' ? 3 : 0;
+    else if (h <= 8 && aptLike && zk !== 'cbd' && zk !== 'ind') { h = slab ? rg(30, 66) : rg(45, 80); mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
     else if (h <= 8) {
       if (zk === 'apt' && area > 350 && area < 1800) { h = rg(38, 72); mi = 1; }
       else if (zk === 'cbd' && area > 400) { h = rg(22, 70); mi = r2 < 0.6 ? 2 : 0; }
@@ -1509,7 +1513,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     col = mi === 1 ? pk(aptColors) : mi === 2 ? pk(officeC) : mi === 3 ? pk(factC) : pk(shopColors);
     if ((i >= GJ.nOsm || OVSET.has(b)) && mi === 0 && h < 16) col = pk(VILLA_C); // 골목 다세대 · 빌라: 붉은 벽돌 · 베이지 · 회색 타일
     // 동네 작은 건물(16m 밑): 벽 모양 4가지 중 하나 — 집집마다 다르게 (벽돌 다가구 · 베란다 빌라 · 방범창 단독 · 석재 상가주택)
-    if (mi === 0 && h < 16 && zk !== 'cbd' && zk !== 'ind') {
+    if (mi === 0 && h < 16 && zk !== 'cbd' && zk !== 'ind' && ut !== 'shop') {
       const st = Math.floor(hrand(i, 41) * 100);
       const sty = h < 7.6 ? (st < 55 ? 2 : st < 85 ? 0 : 3) : (st < 40 ? 0 : st < 75 ? 1 : st < 88 ? 2 : 3);
       mi = 7 + sty;
@@ -2315,13 +2319,16 @@ export const buildingProgress = () => (BG.cells.length ? BG.done / BG.cells.leng
 
 export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const tick = () => new Promise((r) => setTimeout(r, 0));
+  // 🗺️ 내가 만든 지도로 시작: 광주 자료는 받지 않고, 만든 지도만으로 도로 · 건물 · 신호 · 노선을 세워요
+  const CM = opts.customMap || null;
+  if (CM) { GJ = CM; GP = CM.gp || { routes: [], pois: [] }; GH = GD = GB = GG = GI = GB2 = null; W.custom = CM; }
   if (!GJ) { progress(0.02, '광주 실제 지도 자료를 받는 중...'); [GJ, GH, GD, GP, GB, GG, GI, GB2] = await Promise.all([loadData('gjmap'), loadData('gjhwy').catch(() => null), loadData('hw_daejeon').catch(() => null), loadData('rp_gwangju').catch(() => null), loadData('hw_busan').catch(() => null), loadData('hw_daegu').catch(() => null), loadData('hw_incheon').catch(() => null), loadData('gjbld2').catch(() => null)]); }
   // 실제 지도(오픈스트리트맵) 데이터가 있으면 그걸로 도로망을 만듦
   // 태블릿 가벼운 모드: 짧은 골목길(전체 길의 60%)은 빼고 만듦 → 차선 · 표지 · 메모리가 크게 줄어요
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
   // → 골목 하나하나까지 실제처럼: 반경 안의 골목은 모두 살리고, 대신 반경을 4km로 (큰길은 6km까지)
   // 태블릿: 지난번에 운전하던 동네(예: 봉선동)를 가운데로 잘라요 — 시청 쪽만 있고 내 동네는 비어 있던 문제
-  const lc0 = opts.liteCenter, LC = lc0 && Math.hypot(lc0.x, lc0.z) > 1200 && Math.hypot(lc0.x, lc0.z) < 15000 ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
+  const lc0 = CM ? { x: (CM.bounds[0] + CM.bounds[1]) / 2, z: (CM.bounds[2] + CM.bounds[3]) / 2 } : opts.liteCenter, LC = CM ? lc0 : lc0 && Math.hypot(lc0.x, lc0.z) > 1200 && Math.hypot(lc0.x, lc0.z) < 15000 ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
   W.liteC = LC;
   const LR = 3500, inR = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < LR * LR, inR2 = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < 6000 * 6000;
   const liteMap = (m) => ({ ...m,
@@ -2336,12 +2343,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     GJ = { ...GJ, blds: GJ.blds.concat(keep), ovMerged: true }; GB2 = null;
     try { const D = globalThis.__RKD; if (D) { delete D.gjbld2; if (opts.lite) delete D.gjmap; } } catch (e) { /* 무시 */ }
   }
-  if (GJ && GJ.nodes && opts.lite) GJ = liteMap(GJ);
+  if (GJ && GJ.nodes && opts.lite && !CM) GJ = liteMap(GJ);
   if (GJ && GJ.nodes) { buildNetworkOSM(GJ); OG.cell = 5; } else buildNetwork(opts.extraRoads || []);
   // 지도 범위
   if (W.osm) { const b = GJ.bounds; W.bounds = { x0: b[0] - 300, x1: b[1] + 300, z0: b[2] - 300, z1: b[3] + 300 }; }
   // 태블릿 가벼운 모드: 지도 범위도 내 동네(큰길 6km)만 — 땅 · 산 · 물 · 건물 격자가 1/4로 줄어 메모리가 훨씬 적어요
-  if (W.osm && opts.lite && W.liteC) { const b = W.bounds, C = W.liteC, R = 6400; W.bounds = { x0: Math.max(b.x0, C.x - R), x1: Math.min(b.x1, C.x + R), z0: Math.max(b.z0, C.z - R), z1: Math.min(b.z1, C.z + R) }; }
+  if (W.osm && opts.lite && W.liteC && !CM) { const b = W.bounds, C = W.liteC, R = 6400; W.bounds = { x0: Math.max(b.x0, C.x - R), x1: Math.min(b.x1, C.x + R), z0: Math.max(b.z0, C.z - R), z1: Math.min(b.z1, C.z + R) }; }
   else { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
@@ -2353,6 +2360,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const ZW = ZONES.map(([k, lat, lon, r]) => ({ k, ...toXZ(lat, lon), r: r * SCALE }));
   const UW = URBAN.map(([lat, lon, r]) => ({ ...toXZ(lat, lon), r: r * SCALE }));
   const zoneOf = (x, z) => {
+    if (CM) return 'mixed';
     let best = null, bd = 1;
     for (const zz of ZW) { const d = Math.hypot(x - zz.x, z - zz.z) / zz.r; if (d < bd) { bd = d; best = zz.k; } }
     if (best) return best;
@@ -2376,7 +2384,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     chamfer(dist, TG.nx, TG.nz, TG.step);
     TG.road = dist;
-    const MW = MOUNTAINS.map((m) => ({ ...toXZ(m.lat, m.lon), h: m.h, r: m.r * SCALE }));
+    const MW = CM ? [] : MOUNTAINS.map((m) => ({ ...toXZ(m.lat, m.lon), h: m.h, r: m.r * SCALE }));
     // 산마다 자기 범위(√6·r)만 계산 — 전체 격자 × 산 개수로 돌면 몇 초씩 걸림
     const h = new Float32Array(n);
     for (const m of MW) {
@@ -3731,7 +3739,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // ---------- 주유소 · 버스 차고지 더 (큰길 옆 빈 땅) ----------
   try {
     const T = freeTesterForRegion(GJ, (x, z) => !!rInfo(x, z, 'surface'), (x, z) => waterAt(x, z));
-    const gjDepots = COMPANY_INFO.filter((c) => !c.region).map((c) => ({ name: `${c.name} ${c.depot}`, color: c.color }));
+    const gjDepots = CM ? [{ name: `${CM.name || '내 지도'} 버스 차고지`, color: '#2a8c82' }] : COMPANY_INFO.filter((c) => !c.region).map((c) => ({ name: `${c.name} ${c.depot}`, color: c.color }));
     const r = placeFacilities({
       edges: W.edges.filter((e) => e.reg === 'gwangju' && !e.corr), scene,
       free: (x, z) => T.free(x, z) && ogFree(x, z, 1, 1, 0),
@@ -3954,9 +3962,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       if (performance.now() - tk > 350) { progress(0.85, '실제 버스 노선 불러오는 중...'); await tick(); tk = performance.now(); }
     }
     // 처음 실행: 길에 다닐 버스가 있게 간선 몇 개만 먼저
-    const first = ['01', '54', '06', '45', '15', '18'];
-    if (LITE_W && W.liteC) { const C = W.liteC, cnt = (r) => r.realStops.filter((q) => (q[1] - C.x) ** 2 + (q[2] - C.z) ** 2 < 3200 * 3200).length; first.splice(0, 6, ...W.gjPending.filter((r) => r.type !== 'seat').map((r) => [r.id, cnt(r)]).sort((p, q) => q[1] - p[1]).slice(0, 10).map((p) => p[0])); }
-    for (const id of first) if (W.routes.filter((r) => r.gj).length < 6 && W.gjPending.some((r) => r.id === id)) { W.gjRegister(id); await tick(); }
+    const first = CM ? W.gjPending.map((r) => r.id) : ['01', '54', '06', '45', '15', '18'];
+    if (LITE_W && W.liteC && !CM) { const C = W.liteC, cnt = (r) => r.realStops.filter((q) => (q[1] - C.x) ** 2 + (q[2] - C.z) ** 2 < 3200 * 3200).length; first.splice(0, 6, ...W.gjPending.filter((r) => r.type !== 'seat').map((r) => [r.id, cnt(r)]).sort((p, q) => q[1] - p[1]).slice(0, 10).map((p) => p[0])); }
+    for (const id of first) if ((CM || W.routes.filter((r) => r.gj).length < 6) && W.gjPending.some((r) => r.id === id)) { W.gjRegister(id); await tick(); }
     rtSave();
     W.tRoutes = Math.round(performance.now() - t0);
   }
@@ -4184,8 +4192,23 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     return def.promise;
   };
   buildSpawns();
+  if (CM) {
+    // 내가 만든 지도: 출발 위치는 내가 찍은 곳 (없으면 가장 긴 길) · 다른 도시로 가는 출발 위치는 없음
+    const st = CM.start || [0, 0, 0];
+    let bL = null, bd = 1e18, bs = 0;
+    for (const L of W.links) {
+      if (L.s1 - L.s0 < 12) continue;
+      const px = st[0] - L.from.x, pz = st[1] - L.from.z, sAl = Math.max(L.s0 + 6, Math.min(L.s1 - 6, px * L.dir.x + pz * L.dir.z));
+      const qx = L.from.x + L.dir.x * sAl, qz = L.from.z + L.dir.z * sAl, d = (qx - st[0]) ** 2 + (qz - st[1]) ** 2 + (CM.start && Math.cos(L.heading - st[2]) < 0 ? 400 : 0);
+      if (d < bd) { bd = d; bL = L; bs = sAl; }
+    }
+    W.spawns = {};
+    if (bL) { const q = lanePos(bL, bL.n - 1, bs); W.spawns.city = { x: q.x, z: q.z, heading: bL.heading, label: (CM.name || '내 지도') + ' 출발점', link: bL }; }
+    else W.spawns.city = { x: st[0], z: st[1], heading: 0, label: '내 지도' };
+    for (const R of W.routes) { R.custom = true; }
+  }
   // 태블릿: 잘라 낸 지도 밖(광주 외곽) 출발 위치는 빼기 (다른 도시 출발은 그대로)
-  if (LITE_W) for (const k of Object.keys(W.spawns)) { const sp = W.spawns[k]; if (!/^(hw_|[a-z]+\d?_)/.test(k) && sp && Math.hypot(sp.x - (W.liteC ? W.liteC.x : 0), sp.z - (W.liteC ? W.liteC.z : 0)) > 3400) delete W.spawns[k]; }
+  if (LITE_W && !CM) for (const k of Object.keys(W.spawns)) { const sp = W.spawns[k]; if (!/^(hw_|[a-z]+\d?_)/.test(k) && sp && Math.hypot(sp.x - (W.liteC ? W.liteC.x : 0), sp.z - (W.liteC ? W.liteC.z : 0)) > 3400) delete W.spawns[k]; }
   W.nBuildings = nBld;
   progress(1, '완료!');
 }
@@ -4237,8 +4260,8 @@ W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
 W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {
   // 2026.10.31 개편 실제 노선: 기점 → 종점 정류장 그대로, 돌아올 땐 반대편 정류장 (한 대가 기점 ↔ 종점 왕복)
-  if (r.back && r.city) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: false };
-  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 2, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
+  if (r.back && r.city) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: W.custom ? 1 : 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: false };
+  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: W.custom ? 1 : 2, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
   return { type: r.type, id: r.id, name: r.name, dest: r.dest, company: r.company, real: true, loop: true, realStops: r.keys ? [...r.stops, ...r.stops.slice(0, -1).reverse()] : r.stops, keys: !!r.keys, stopDB: r.keys ? stopDB : null, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
 }
 // 지역 노선 정의 → 노선 자료 (지도를 받기 전에도 목록에 보이게)

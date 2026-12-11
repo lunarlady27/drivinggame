@@ -21,6 +21,8 @@ import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt, de
 import { shopInfo, buildShopRoom, buildHomeRoom, roomMove, KIMBAP } from './shopint.js';
 import { Nav, arrowSVG, fmtDist, TURN_WORD } from './nav.js';
 import { initCareer, careerTick, careerDriveFare, careerBusFor, careerAddBuilt } from './career.js';
+import { initMapEdit, myMapToPlay, playMyMap } from './mapedit.js';
+import { initStory, storyOn, storyGate, renderCard as storyCard } from './story.js';
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
@@ -335,7 +337,7 @@ async function boot() {
     app.careerAdd = careerAddBuilt;
     initUI(app);
     initNavUI(app);
-    initAdmin(app); initCareer(app);
+    initAdmin(app); initCareer(app); initMapEdit(app); initStory(app);
     // 로딩 화면: 다 되면 '화면을 눌러 시작' → 누르면 타이틀로 (지도는 그동안 뒤에서 만들어요)
     {
       bar.style.width = '100%'; txt.textContent = '준비 완료!';
@@ -366,7 +368,10 @@ async function boot() {
       if (pill) { pill.classList.remove('hidden'); pill.querySelector('i').style.width = Math.round(p * 100) + '%'; pill.querySelector('span').textContent = '🗺️ 광주 지도 준비 중 ' + Math.round(p * 100) + '%'; }
       if (app.waiters.length) goLoad(true, p, t);
     };
-    await buildWorld(scene, prog, { extraRoutes: customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos });
+    let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
+    G.myMap = MYMAP;
+    if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
+    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos, customMap: MYMAP });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
     prog(0.95, '차들을 도로에 놓는 중...');
@@ -789,6 +794,8 @@ $('#t3-stamp').onclick = () => { audio.init(); show('stamps'); };
 $('#t3-duo').onclick = () => startModeUI('duo', {});
 $('#t3-bus').onclick = () => { audio.init(); openBusSetup(); };
 $('#t3-free').onclick = () => startModeUI('free', {});
+$('#t3-map').onclick = () => { audio.init(); show('mapedit'); };
+$('#t-mymap button').onclick = () => playMyMap(null);
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
 $('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
 $('#t-easy').onclick = () => { S.settings.easy = !S.settings.easy; applyEasy(); save(); toast(S.settings.easy ? '🧒 쉬운 운전 모드 켜짐 — 최고 60km/h · 자동 긴급 제동 · 벌금·경찰 없음' : '쉬운 운전 모드 꺼짐', S.settings.easy ? 'good' : 'info', 3500); };
@@ -915,6 +922,7 @@ $('#retlever').addEventListener('pointerdown', (e) => { e.preventDefault(); cons
 function engineButton() {
   const P = G.P; if (!P || P.onFoot) return;
   audio.init();
+  if (!P.engine && P.preOk === false) return toast('🧾 운행 전 점검을 먼저 끝내요', 'warn', 1800);
   if (P.engine) {
     if (P.sim.kmh > 5) return toast('달리는 중엔 시동을 끌 수 없어요', 'warn', 1400);
     P.engine = false; audio.tone(60, 0.4, 'sine', 0.06); toast('🔑 시동 꺼짐', 'info', 1200); return;
@@ -1086,7 +1094,7 @@ async function doTrip(hub, trip) {
   toast(`${trip.kind === 'air' ? '✈️' : trip.kind === 'xbus' ? '🚌' : '🚄'} <b>${dest.name}</b> 도착! 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000);
   save();
 }
-const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false); // 👑 관리자 무제한 머니
+const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && !storyOn(); // 👑 관리자 무제한 머니
 function moneyTxt() { return adminInf() ? '♾️ 무제한' : won(S.money); }
 function refreshMoneyHud() { const el = $('#money'); if (el) el.textContent = moneyTxt(); }
 // ---- 운전 보조 켜고 끄기 ----
@@ -1266,6 +1274,7 @@ function loadRegionThen(id, fn) {
 }
 function startMode(modeId, opts = {}) {
   if (!app.ready) { app.whenReady(() => startMode(modeId, opts)); return; }
+  if (!storyGate(modeId)) return;
   { const need = regionNeeded(modeId, opts); if (need) { loadRegionThen(need, () => startMode(modeId, opts)); return; } }
   audio.init();
   endMission();
@@ -1318,8 +1327,8 @@ function startMode(modeId, opts = {}) {
   }
   let m;
   switch (modeId) {
-    case 'bus': m = new BusRouteMission(withLinks(route, opts.dir), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift }); break;
-    case 'stopping': m = new BusRouteMission(withLinks(route, opts.dir), { precision: true }); break;
+    case 'bus': m = new BusRouteMission(withLinks(route, opts.dir), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift, story: !!opts.story && storyOn() }); break;
+    case 'stopping': m = new BusRouteMission(withLinks(route, opts.dir), { precision: true, story: !!opts.story && storyOn() }); break;
     case 'passenger': m = new CharterMission(); break;
     case 'express': m = new ExpressMission({ lite: ULTRA }); break;
     case 'treasure': m = new TreasureMission(); break;

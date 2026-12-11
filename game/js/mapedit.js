@@ -1,0 +1,546 @@
+// 🗺️ 지도 만들기: 길 · 교차로 신호등(위치 · 시간) · 건물 · 물 · 정류장 · 버스 노선 · 출발 위치를 직접 그려요
+// 만든 지도는 게임의 실제 지도와 같은 모양의 자료로 바뀌어서, 같은 3D 도로 · 차선 · 신호 · 건물로 세워져요
+import { S, save } from './state.js';
+import { W } from './world.js';
+import { registerScreen, show, modal, confirmBox } from './ui.js';
+
+const OX = 60000, OZ = 30000; // 만든 지도는 광주에서 멀리 떨어진 빈 땅에 세움 (광주 시설과 겹치지 않게)
+// 길 종류: 실제 지도 등급 그대로 (차로 수 · 제한속도 · 폭)
+export const ME_ROADS = [
+  [1, '자동차 전용', '왕복 6차로 · 80', 11.9],
+  [2, '큰 대로', '왕복 6차로 · 60', 11.3],
+  [3, '4차로 길', '왕복 4차로 · 50', 7.5],
+  [4, '2차로 길', '왕복 2차로 · 50', 4.3],
+  [5, '골목길', '좁은 길 · 30', 3.7],
+];
+const HW = { 0: 12, 1: 11.9, 2: 11.3, 3: 7.5, 4: 4.3, 5: 3.7, 6: 3.4 };
+export const ME_BLD = [['house', '🏠 집', 7, '#d9b38c'], ['villa', '🏘️ 빌라', 13, '#c98f6c'], ['shop', '🏪 상가', 16, '#e7c45a'], ['apt', '🏢 아파트', 48, '#9fb6d6'], ['office', '🏙️ 빌딩', 62, '#8fd0e0'], ['factory', '🏭 공장', 11, '#b4b8bc']];
+const BT = Object.fromEntries(ME_BLD.map((b) => [b[0], b]));
+const NAMES = ['해님', '달빛', '별빛', '무지개', '햇살', '구름', '바람', '은하', '꿈나무', '새싹', '푸른', '하늘', '빛고을', '솔빛', '사랑'];
+const SUF = { 1: '대로', 2: '대로', 3: '로', 4: '길', 5: '골목', 6: '골목' };
+const RT = [['trunk', '간선'], ['branch', '지선'], ['village', '마을'], ['express', '급행']];
+const SIG0 = [1, 30, 3, 10, 25, 8, 0];
+
+const ED = { m: null, tool: 'road', cls: 3, one: false, bt: 'house', sel: null, draw: [], route: null, undo: [], view: { cx: 0, cz: 0, sc: 1.2 }, ptr: new Map(), hover: null, dirty: false };
+let cv = null, g = null, raf = 0, app = null;
+
+// ---------- 지도 자료 ----------
+function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], s: [], r: [], sig: {}, start: null }; }
+const maps = () => (S.myMaps = S.myMaps || []);
+function snapshot() { ED.undo.push(JSON.stringify(ED.m)); if (ED.undo.length > 40) ED.undo.shift(); ED.dirty = true; }
+function undo() { const s = ED.undo.pop(); if (!s) return hint('더 되돌릴 게 없어요'); ED.m = JSON.parse(s); ED.sel = null; ED.draw = []; panel(); redraw(); }
+const alive = (i) => !!ED.m.n[i];
+const deg = (i) => ED.m.e.reduce((a, e) => a + (e && (e[0] === i || e[1] === i) ? 1 : 0), 0);
+// 자동 신호: 실제 지도처럼 큰길(골목 아닌 길) 3개 이상이 만나는 교차로
+function autoSig(i) { let k = 0, hw = false; for (const e of ED.m.e) if (e && (e[0] === i || e[1] === i)) { if (e[2] <= 4) k++; if (e[2] === 0) hw = true; } return k >= 3 && !hw; }
+function sigOn(i) { const q = ED.m.sig[i]; return q ? !!q[0] : autoSig(i); }
+
+function addNode(x, z) { ED.m.n.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10]); return ED.m.n.length - 1; }
+function segInt(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98 ? { t, u, x: a[0] + r[0] * t, z: a[1] + r[1] * t } : null;
+}
+function splitEdge(k, ni) { const e = ED.m.e[k]; ED.m.e[k] = [e[0], ni, e[2], e[3], e[4]]; ED.m.e.push([ni, e[1], e[2], e[3], e[4]]); }
+// a → b 길 놓기: 지나가는 길과 만나는 곳마다 교차로를 만들어요
+function addRoad(a, b, cls, one, name) {
+  if (a === b) return;
+  const A = ED.m.n[a], B = ED.m.n[b];
+  if (Math.hypot(A[0] - B[0], A[1] - B[1]) < 4) return;
+  if (ED.m.e.some((e) => e && ((e[0] === a && e[1] === b) || (e[0] === b && e[1] === a)))) return;
+  const hits = [];
+  ED.m.e.forEach((e, k) => {
+    if (!e || e[0] === a || e[1] === a || e[0] === b || e[1] === b) return;
+    const p = segInt(A, B, ED.m.n[e[0]], ED.m.n[e[1]]); if (p) hits.push({ ...p, k });
+  });
+  hits.sort((p, q) => p.t - q.t);
+  let prev = a;
+  for (const h of hits) { const ni = addNode(h.x, h.z); splitEdge(h.k, ni); ED.m.e.push([prev, ni, cls, one ? 1 : 0, name]); prev = ni; }
+  ED.m.e.push([prev, b, cls, one ? 1 : 0, name]);
+}
+function nearNode(x, z, r) { let b = -1, bd = r * r; ED.m.n.forEach((p, i) => { if (!p) return; const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; b = i; } }); return b; }
+function projEdge(e, x, z) { const A = ED.m.n[e[0]], B = ED.m.n[e[1]], dx = B[0] - A[0], dz = B[1] - A[1], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (z - A[1]) * dz) / L2)); return { t, x: A[0] + dx * t, z: A[1] + dz * t, d: Math.hypot(A[0] + dx * t - x, A[1] + dz * t - z), dir: Math.atan2(dx, dz) }; }
+function nearEdge(x, z, r) { let b = -1, bp = null; ED.m.e.forEach((e, k) => { if (!e) return; const p = projEdge(e, x, z); if (p.d < r && (!bp || p.d < bp.d)) { bp = p; b = k; } }); return b < 0 ? null : { k: b, ...bp }; }
+// 탭한 곳 → 교차점(있는 점) / 길 위(쪼개기) / 새 점
+function pickPoint(x, z) {
+  const r = 16 / ED.view.sc;
+  const ni = nearNode(x, z, r); if (ni >= 0) return ni;
+  const pe = nearEdge(x, z, r * 0.8);
+  if (pe && pe.t > 0.04 && pe.t < 0.96) { const n = addNode(pe.x, pe.z); splitEdge(pe.k, n); return n; }
+  const sn = ED.snap ? 5 : 1;
+  return addNode(Math.round(x / sn) * sn, Math.round(z / sn) * sn);
+}
+function delNode(i) { ED.m.n[i] = null; ED.m.e = ED.m.e.map((e) => (e && (e[0] === i || e[1] === i) ? null : e)); delete ED.m.sig[i]; }
+function cleanup() { // 길이 없는 점 지우기
+  const used = new Set(); for (const e of ED.m.e) if (e) { used.add(e[0]); used.add(e[1]); }
+  ED.m.n.forEach((p, i) => { if (p && !used.has(i) && !ED.draw.includes(i)) ED.m.n[i] = null; });
+}
+function strokeName(cls) {
+  const used = new Set(ED.m.e.filter(Boolean).map((e) => e[4]));
+  for (let k = 0; k < 200; k++) { const nm = NAMES[(ED.m.e.length + k) % NAMES.length] + (k >= NAMES.length ? Math.floor(k / NAMES.length) + 1 : '') + SUF[cls]; if (!used.has(nm)) return nm; }
+  return '새' + SUF[cls];
+}
+function rectPoly(cx, cz, w, d, ang) {
+  const ux = Math.sin(ang), uz = Math.cos(ang), vx = uz, vz = -ux, out = [];
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) out.push(Math.round((cx + ux * a * w / 2 + vx * b * d / 2) * 10) / 10, Math.round((cz + uz * a * w / 2 + vz * b * d / 2) * 10) / 10);
+  return out;
+}
+const bCenter = (b) => { let x = 0, z = 0; const n = (b.length - 2) / 2; for (let k = 0; k < n; k++) { x += b[2 + k * 2]; z += b[3 + k * 2]; } return [x / n, z / n]; };
+function inPoly(b, x, z) { const n = (b.length - 2) / 2; let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = b[2 + i * 2], zi = b[3 + i * 2], xj = b[2 + j * 2], zj = b[3 + j * 2]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; }
+function roadClear(x, z, r) { for (const e of ED.m.e) if (e && projEdge(e, x, z).d < HW[e[2]] + 3.5 + r) return false; return true; }
+// 🏘️ 길 따라 건물 채우기
+function fillBuildings() {
+  snapshot();
+  const cent = ED.m.b.map(bCenter); let made = 0;
+  for (const e of ED.m.e) {
+    if (!e) continue;
+    const A = ED.m.n[e[0]], B = ED.m.n[e[1]], dx = B[0] - A[0], dz = B[1] - A[1], L = Math.hypot(dx, dz); if (L < 30) continue;
+    const ux = dx / L, uz = dz / L, ang = Math.atan2(dx, dz);
+    const big = e[2] <= 2, mid = e[2] === 3;
+    for (const side of [-1, 1]) for (let s = 14; s < L - 14; s += big ? 30 : mid ? 22 : 17) {
+      const t = big ? (Math.random() < 0.45 ? 'apt' : Math.random() < 0.6 ? 'office' : 'shop') : mid ? (Math.random() < 0.55 ? 'shop' : Math.random() < 0.5 ? 'villa' : 'apt') : (Math.random() < 0.6 ? 'house' : Math.random() < 0.6 ? 'villa' : 'shop');
+      const w = t === 'apt' ? 26 : t === 'office' ? 22 : t === 'house' ? 11 : 14, dd = t === 'apt' ? 15 : t === 'office' ? 20 : t === 'house' ? 10 : 13;
+      const off = HW[e[2]] + 4.5 + dd / 2 + 1;
+      const cx = A[0] + ux * s + uz * off * side, cz = A[1] + uz * s - ux * off * side;
+      if (!roadClear(cx, cz, Math.max(w, dd) / 2 - 1.5)) continue;
+      if (cent.some((c) => Math.hypot(c[0] - cx, c[1] - cz) < Math.max(w, dd) * 0.85)) continue;
+      const h = Math.round(BT[t][2] * (0.8 + Math.random() * 0.45));
+      ED.m.b.push([t, h, ...rectPoly(cx, cz, w, dd, ang)]); cent.push([cx, cz]); made++;
+      if (ED.m.b.length > 2400) break;
+    }
+  }
+  hint(`🏘️ 건물 ${made}채를 길가에 세웠어요`); redraw();
+}
+
+// ---------- 견본 지도 ----------
+function gridTown() {
+  const m = blank('바둑판 마을'); ED.m = m;
+  const N = 5, B = 130, o = -(N - 1) * B / 2, id = (i, j) => i * N + j;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m.n.push([o + i * B, o + j * B]);
+  const cls = (i, edge) => (i === 2 ? 2 : edge ? 3 : 4);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N - 1; j++) {
+    m.e.push([id(i, j), id(i, j + 1), cls(i, i === 0 || i === N - 1), 0, i === 2 ? '빛고을대로' : NAMES[i] + '로']);
+    m.e.push([id(j, i), id(j + 1, i), cls(i, i === 0 || i === N - 1), 0, i === 2 ? '해님대로' : NAMES[5 + i] + '길']);
+  }
+  ED.m = m; fillBuildings(); ED.undo = [];
+  // 정류장 6개 + 순환 노선 1개
+  const sp = [[o + 2 * B, o + 65], [o + 2 * B, o + B + 65], [o + 2 * B, o + 3 * B - 65], [o + 3 * B, o + 4 * B - 65], [o + 4 * B, o + 2 * B + 65], [o + 3 * B - 65, o + 2 * B]];
+  sp.forEach((p, k) => { const pe = nearEdge(p[0], p[1], 60), q = pe ? stopSpot(pe) : null; m.s.push([['시장', '학교', '공원', '도서관', '병원', '마을회관'][k], q ? q[0] : p[0], q ? q[1] : p[1]]); });
+  m.r.push({ id: '1', type: 'trunk', stops: [0, 1, 2, 3, 4, 5] });
+  m.start = [o + 2 * B + 6, o + 10, 0];
+  return m;
+}
+// 지금 있는 광주 동네(반경 450m)를 그대로 옮겨 와서 고치기
+function copyHere() {
+  const GJ = W._gj && W._gj(); const P = app && app.playerPose && app.playerPose();
+  if (!GJ || !GJ.nodes || !P || W.custom) return null;
+  const R = 450, cx = P.x, cz = P.z, m = blank('우리 동네 지도'), map = new Map();
+  const loc = (x, z) => [Math.round((x - cx) * 10) / 10, Math.round((z - cz) * 10) / 10];
+  const inR = (x, z) => (x - cx) ** 2 + (z - cz) ** 2 < R * R;
+  const nid = (gi) => { if (!map.has(gi)) { const q = GJ.nodes[gi]; m.n.push(loc(q[0], q[1])); map.set(gi, m.n.length - 1); } return map.get(gi); };
+  for (const w of GJ.ways) {
+    const [cls, fl, ia, ib, mid, ni] = w; if (cls === 0 || (fl & 4)) continue;
+    const a = GJ.nodes[ia], b = GJ.nodes[ib]; if (!a || !b || !inR(a[0], a[1]) || !inR(b[0], b[1])) continue;
+    const nm = ni >= 0 ? GJ.names[ni] : SUF[cls];
+    let prev = nid(ia);
+    for (const q of mid) { m.n.push(loc(q[0], q[1])); const k = m.n.length - 1; m.e.push([prev, k, Math.min(5, Math.max(1, cls)), fl & 8 ? 1 : 0, nm]); prev = k; }
+    m.e.push([prev, nid(ib), Math.min(5, Math.max(1, cls)), fl & 8 ? 1 : 0, nm]);
+    if (m.e.length > 5000) break;
+  }
+  for (const b of GJ.blds) {
+    if (!inR(b[1], b[2])) continue;
+    const out = ['', b[0]]; for (let k = 1; k < b.length; k += 2) out.push(...loc(b[k], b[k + 1]));
+    m.b.push(out); if (m.b.length > 2400) break;
+  }
+  m.start = [0, 0, P.heading || 0];
+  return m;
+}
+
+// ---------- 게임 지도로 바꾸기 ----------
+export function meToWorld(m) {
+  const idx = new Map(), nodes = [], ways = [], names = [], nIdx = new Map();
+  const nm = (s) => { if (!s) return -1; if (!nIdx.has(s)) { nIdx.set(s, names.length); names.push(s); } return nIdx.get(s); };
+  const node = (i) => { if (!idx.has(i)) { const p = m.n[i]; nodes.push([p[0] + OX, p[1] + OZ]); idx.set(i, nodes.length - 1); } return idx.get(i); };
+  for (const e of m.e) if (e && m.n[e[0]] && m.n[e[1]]) ways.push([e[2], e[3] ? 8 : 0, node(e[0]), node(e[1]), [], nm(e[4])]);
+  const blds = [], bt = [];
+  for (const b of m.b) { const t = b[0] || null, out = [Math.max(3, +b[1] || 7)]; for (let k = 2; k < b.length; k += 2) out.push(b[k] + OX, b[k + 1] + OZ); if (out.length >= 7) { blds.push(out); bt.push(t); } }
+  const water = m.w.map((r) => ['lake', r[0] + OX, r[1] + OZ, r[2] + OX, r[1] + OZ, r[2] + OX, r[3] + OZ, r[0] + OX, r[3] + OZ]);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  const ext = (x, z) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; };
+  for (const p of nodes) ext(p[0], p[1]); for (const b of blds) for (let k = 1; k < b.length; k += 2) ext(b[k], b[k + 1]);
+  if (x0 > x1) { x0 = x1 = OX; z0 = z1 = OZ; }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = Math.max(700, (x1 - x0) / 2 + 500), hz = Math.max(700, (z1 - z0) / 2 + 500);
+  const sig = []; for (const k in m.sig) { const p = m.n[k], q = m.sig[k]; if (p && q) sig.push([p[0] + OX, p[1] + OZ, q[0], q[1], q[2], q[3], q[4], q[5], q[6]]); }
+  const stopXZ = (si) => { const s = m.s[si]; return s ? [s[0] || '정류장', s[1] + OX, s[2] + OZ] : null; };
+  const routes = (m.r || []).filter((r) => r.stops && r.stops.filter((si) => m.s[si]).length >= 2).map((r) => {
+    const st = r.stops.map(stopXZ).filter(Boolean);
+    return { type: r.type || 'trunk', id: String(r.id), name: String(r.id), dest: `${st[0][0]} ↔ ${st[st.length - 1][0]}`, from: st[0][0], to: st[st.length - 1][0], company: 'dh', interval: r.iv || 12, stops: st, back: st.slice(0, -1).reverse() };
+  });
+  return { name: m.name, nodes, ways, names, blds, bt, water, rail: [], bounds: [cx - hx, cx + hx, cz - hz, cz + hz], sig, start: m.start ? [m.start[0] + OX, m.start[1] + OZ, m.start[2] || 0] : (nodes[0] ? [nodes[0][0], nodes[0][1], 0] : [OX, OZ, 0]), gp: { routes, pois: [], stops: null } };
+}
+export function myMapToPlay() {
+  let id = null; try { id = localStorage.getItem('rk_mymap'); } catch (e) { /* 무시 */ }
+  if (!id) return null;
+  const it = (S.myMaps || []).find((q) => q.id === id);
+  if (!it || !it.m || !it.m.e.some(Boolean)) { try { localStorage.removeItem('rk_mymap'); } catch (e) { /* 무시 */ } return null; }
+  return meToWorld(it.m);
+}
+export function playMyMap(id) {
+  try { if (id) localStorage.setItem('rk_mymap', id); else localStorage.removeItem('rk_mymap'); } catch (e) { /* 무시 */ }
+  S.world.spawn = 'city'; save();
+  setTimeout(() => location.reload(), 120);
+}
+
+// ---------- 화면 ----------
+const $ = (s, r = document) => r.querySelector(s);
+const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['sig', '🚦', '신호등'], ['bld', '🏢', '건물'], ['water', '🌊', '물'], ['stop', '🚏', '정류장'], ['route', '🚌', '노선'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
+function hint(t) { const h = $('#me-hint'); if (h) { h.innerHTML = t; h.classList.add('show'); clearTimeout(hint.t); hint.t = setTimeout(() => h.classList.remove('show'), 3200); } }
+function persist() {
+  const L = maps(), m = ED.m; cleanup();
+  const it = L.find((q) => q.id === m.id);
+  const data = { id: m.id, name: m.name, t: Date.now(), m: JSON.parse(JSON.stringify(m)) };
+  const size = JSON.stringify(data).length;
+  if (size > 700000) { modal('<h3>지도가 너무 커요</h3><p>건물이나 길을 조금 줄여 주세요 (저장 공간이 모자라요).</p>'); return false; }
+  if (it) Object.assign(it, data); else L.unshift(data);
+  if (L.length > 12) L.length = 12;
+  save(); ED.dirty = false; return true;
+}
+function render() {
+  const root = $('#s-mapedit .me'); if (!root) return;
+  if (!ED.m) return renderList();
+  root.innerHTML = `<div class="me-top"><button class="me-back">←</button><input id="me-name" maxlength="20" value="${esc(ED.m.name)}"><button id="me-undo">↩️ 되돌리기</button><button id="me-save">💾 저장</button><button id="me-play" class="go">▶ 이 지도로 운전</button><button id="me-list">📂 내 지도</button></div>
+    <div class="me-tools">${TOOLS.map(([k, i, n]) => `<button data-tool="${k}" class="${ED.tool === k ? 'sel' : ''}"><i>${i}</i><small>${n}</small></button>`).join('')}</div>
+    <canvas id="me-cv"></canvas><div class="me-panel"></div><div id="me-hint"></div>
+    <div class="me-zoom"><button data-z="1.4">＋</button><button data-z="0.7">－</button><button data-z="fit">⛶</button></div>`;
+  cv = $('#me-cv'); g = cv.getContext('2d');
+  root.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => { finishRoad(); ED.tool = b.dataset.tool; ED.sel = null; ED.route = ED.tool === 'route' ? ED.route : null; render(); });
+  $('.me-back', root).onclick = async () => { finishRoad(); if (ED.dirty && await confirmBox('<h3>저장할까요?</h3><p>바꾼 내용을 저장하고 나갈까요?</p>')) persist(); ED.m = null; show('title'); };
+  $('#me-name').onchange = (e) => { ED.m.name = e.target.value.trim() || '내 지도'; ED.dirty = true; };
+  $('#me-undo').onclick = undo;
+  $('#me-save').onclick = () => { finishRoad(); if (persist()) hint('💾 저장했어요'); };
+  $('#me-list').onclick = async () => { finishRoad(); if (ED.dirty && await confirmBox('<h3>저장할까요?</h3>')) persist(); ED.m = null; render(); };
+  $('#me-play').onclick = async () => {
+    finishRoad();
+    if (!ED.m.e.some(Boolean)) return modal('<h3>길이 없어요</h3><p>🛣️ 길을 먼저 그려 주세요.</p>');
+    if (!persist()) return;
+    if (await confirmBox(`<h3>▶ ‘${esc(ED.m.name)}’에서 운전</h3><p>게임을 다시 불러서 이 지도로 시작해요. 광주로 돌아갈 땐 첫 화면의 <b>🗺️ 광주로 돌아가기</b>를 누르세요.</p>`)) playMyMap(ED.m.id);
+  };
+  root.querySelectorAll('[data-z]').forEach((b) => b.onclick = () => { if (b.dataset.z === 'fit') fit(); else ED.view.sc = Math.max(0.08, Math.min(12, ED.view.sc * +b.dataset.z)); redraw(); });
+  bindCanvas(); resize(); panel(); redraw();
+}
+function renderList() {
+  const root = $('#s-mapedit .me');
+  const L = maps(), here = !!(W._gj && W._gj() && !W.custom && app && app.playerPose && app.ready);
+  const playing = W.custom ? (L.find((q) => { try { return q.id === localStorage.getItem('rk_mymap'); } catch (e) { return false; } }) || { name: W.custom.name }) : null;
+  root.innerHTML = `<div class="me-list"><header><button class="me-back">←</button><h1>🗺️ 지도 만들기</h1></header>
+    ${playing ? `<div class="me-now">지금 <b>${esc(playing.name)}</b> 지도에서 놀고 있어요 <button id="me-home">🏙️ 광주로 돌아가기</button></div>` : ''}
+    <h3>새 지도</h3><div class="me-new">
+      <button data-new="blank"><i>📄</i><b>빈 지도</b><small>처음부터 길을 그려요</small></button>
+      <button data-new="grid"><i>🏘️</i><b>바둑판 마을</b><small>길 · 신호등 · 건물 · 노선이 다 있어요</small></button>
+      <button data-new="here" ${here ? '' : 'disabled'}><i>📍</i><b>지금 우리 동네 복사</b><small>${here ? '내 차 주변 450m 실제 길 · 건물' : '광주에서 운전 중일 때만'}</small></button>
+    </div>
+    <h3>내 지도 (${L.length}/12)</h3><div class="me-maps">${L.map((q) => `<div class="me-map"><b>${esc(q.name)}</b><small>길 ${q.m.e.filter(Boolean).length} · 건물 ${q.m.b.length} · 정류장 ${q.m.s.length} · 노선 ${q.m.r.length}</small>
+      <button data-open="${q.id}">✏️ 고치기</button><button data-play="${q.id}" class="go">▶ 운전</button><button data-del="${q.id}" class="ghost">🗑️</button></div>`).join('') || '<p class="muted">아직 만든 지도가 없어요</p>'}</div></div>`;
+  $('.me-back', root).onclick = () => show('title');
+  if ($('#me-home')) $('#me-home').onclick = () => playMyMap(null);
+  const open = (m) => { ED.m = m; ED.undo = []; ED.sel = null; ED.draw = []; ED.route = null; ED.tool = m.e.some(Boolean) ? 'hand' : 'road'; ED.dirty = true; render(); setTimeout(fit, 30); };
+  root.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => {
+    const k = b.dataset.new;
+    if (k === 'blank') open(blank('내 지도 ' + (L.length + 1)));
+    else if (k === 'grid') { open(gridTown()); hint('🏘️ 바둑판 마을! 🚦를 눌러 신호 시간을 바꿔 보세요'); }
+    else { const m = copyHere(); if (m) { open(m); hint(`📍 실제 길 ${m.e.length}개 · 건물 ${m.b.length}채를 가져왔어요`); } }
+  });
+  root.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { const q = L.find((x) => x.id === b.dataset.open); open(JSON.parse(JSON.stringify(q.m))); ED.dirty = false; });
+  root.querySelectorAll('[data-play]').forEach((b) => b.onclick = () => playMyMap(b.dataset.play));
+  root.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { const q = L.find((x) => x.id === b.dataset.del); if (await confirmBox(`<h3>🗑️ ‘${esc(q.name)}’ 지우기</h3><p>지우면 되돌릴 수 없어요.</p>`)) { S.myMaps = L.filter((x) => x !== q); save(); renderList(); } });
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function panel() {
+  const P = $('#s-mapedit .me-panel'); if (!P) return;
+  const t = ED.tool, sel = ED.sel; let h = '';
+  if (t === 'road') {
+    h = `<h4>🛣️ 길 그리기</h4><p class="muted">지도를 톡톡 눌러 점을 이어요. 다른 길과 만나면 교차로가 저절로 생겨요.</p>
+      <div class="me-chips">${ME_ROADS.map(([c, n, d]) => `<button data-cls="${c}" class="${ED.cls === c ? 'sel' : ''}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>
+      <label class="me-chk"><input type="checkbox" id="me-one" ${ED.one ? 'checked' : ''}> ➡️ 일방통행</label>
+      <label class="me-chk"><input type="checkbox" id="me-snap" ${ED.snap ? 'checked' : ''}> 📐 5m 칸에 맞추기</label>
+      ${ED.draw.length ? `<button id="me-fin" class="go">✔ 이 길 끝내기 (${ED.draw.length}점)</button>` : ''}`;
+  } else if (t === 'sig') {
+    if (sel && sel.k === 'node' && alive(sel.i)) {
+      const q = ED.m.sig[sel.i], mode = q ? (q[0] ? 'on' : 'off') : 'auto', v = q && q[0] ? q : SIG0, d = deg(sel.i);
+      const sl = (k, lab, min, max) => `<label class="me-sl"><span>${lab} <b>${v[k]}초</b></span><input type="range" data-sg="${k}" min="${min}" max="${max}" value="${v[k]}" ${mode === 'on' ? '' : 'disabled'}></label>`;
+      h = `<h4>🚦 교차로 신호 (${d}갈래)</h4>
+        <div class="me-chips"><button data-sm="auto" class="${mode === 'auto' ? 'sel' : ''}"><b>자동</b><small>${autoSig(sel.i) ? '지금: 신호 있음' : '지금: 신호 없음'}</small></button><button data-sm="on" class="${mode === 'on' ? 'sel' : ''}" ${d < 3 ? 'disabled' : ''}><b>🚦 켜기</b><small>시간 직접</small></button><button data-sm="off" class="${mode === 'off' ? 'sel' : ''}"><b>⛔ 없애기</b><small>신호 없음</small></button></div>
+        ${mode === 'on' ? `<div class="me-sigprev" id="me-sigprev"></div>` : ''}
+        ${sl(1, '🟢 이 방향 직진', 5, 90)}${sl(2, '🟡 노란불', 2, 6)}${sl(3, '⬅️ 좌회전 (0초 = 비보호)', 0, 40)}${sl(4, '🟢 옆 방향 직진', 5, 90)}${sl(5, '⬅️ 옆 방향 좌회전', 0, 40)}${sl(6, '⏱️ 시작 지연', 0, 120)}
+        ${mode === 'on' ? `<p class="muted">한 바퀴 ${cycle(v)}초</p><button id="me-sigall">이 신호를 모든 신호등에</button>` : ''}`;
+    } else h = `<h4>🚦 신호등</h4><p class="muted">교차로(점)를 누르면 신호를 켜고 끄고, 초록 · 노랑 · 좌회전 시간을 정할 수 있어요.</p><p>🟢 켜짐 · ⚪ 자동 · 🔴 없음</p><button id="me-sigreset">모든 신호 자동으로</button>`;
+  } else if (t === 'bld') {
+    const b = sel && sel.k === 'bld' ? ED.m.b[sel.i] : null;
+    h = `<h4>🏢 건물</h4><p class="muted">누르면 길 방향에 맞춰 세우고, 끌면 원하는 크기로 그려요.</p>
+      <div class="me-chips">${ME_BLD.map(([k, n, hh]) => `<button data-bt="${k}" class="${(b ? b[0] : ED.bt) === k ? 'sel' : ''}"><b>${n}</b><small>${hh}m</small></button>`).join('')}</div>
+      ${b ? `<label class="me-sl"><span>높이 <b>${b[1]}m</b> (${Math.max(1, Math.round(b[1] / 3))}층)</span><input type="range" id="me-bh" min="3" max="200" value="${b[1]}"></label><div class="me-row"><button id="me-brot">↻ 돌리기</button><button id="me-bdel" class="ghost">🗑️ 지우기</button></div>` : ''}
+      <button id="me-fill">🏘️ 길 따라 건물 채우기</button>`;
+  } else if (t === 'water') h = `<h4>🌊 물 (호수 · 강)</h4><p class="muted">끌어서 네모난 물을 그려요. 물 위로는 길을 놓지 마세요.</p>`;
+  else if (t === 'stop') {
+    const s = sel && sel.k === 'stop' ? ED.m.s[sel.i] : null;
+    h = `<h4>🚏 정류장</h4><p class="muted">길 가까이를 누르면 정류장이 생겨요.</p>${s ? `<label>이름 <input id="me-sname" maxlength="16" value="${esc(s[0])}"></label><button id="me-sdel" class="ghost">🗑️ 지우기</button>` : ''}`;
+  } else if (t === 'route') {
+    const R = ED.route;
+    h = `<h4>🚌 버스 노선</h4>${R ? `<label>번호 <input id="me-rid" maxlength="6" value="${esc(R.id)}"></label><div class="me-chips">${RT.map(([k, n]) => `<button data-rt="${k}" class="${R.type === k ? 'sel' : ''}"><b>${n}</b></button>`).join('')}</div>
+      <p>정류장을 순서대로 누르세요 (${R.stops.length}곳)</p><ol class="me-rl">${R.stops.map((si) => `<li>${esc((ED.m.s[si] || ['?'])[0])}</li>`).join('')}</ol>
+      <div class="me-row"><button id="me-rback">↩ 하나 빼기</button><button id="me-rok" class="go" ${R.stops.length < 2 ? 'disabled' : ''}>✔ 노선 완성</button></div>`
+      : `<p class="muted">정류장을 먼저 만들고, 순서대로 이어서 노선을 만들어요. 끝까지 가면 거꾸로 돌아와요.</p>
+      ${ED.m.r.map((r, k) => `<div class="me-ritem"><b style="background:${{ trunk: '#2a63d4', branch: '#4bb048', village: '#f2a21a', express: '#d8383a' }[r.type] || '#2a63d4'}">${esc(r.id)}</b><small>${r.stops.length}곳</small><button data-redit="${k}">✏️</button><button data-rdel="${k}" class="ghost">🗑️</button></div>`).join('')}
+      <button id="me-rnew" class="go" ${ED.m.s.length < 2 ? 'disabled' : ''}>＋ 새 노선</button>`}`;
+  } else if (t === 'start') h = `<h4>📍 출발 위치</h4><p class="muted">길 위를 누르면 거기서 출발해요. 길 방향으로 서요.</p>`;
+  else if (t === 'erase') h = `<h4>🧽 지우기</h4><p class="muted">지울 것을 누르세요: 정류장 → 건물 → 교차로 점 → 길 순서로 골라요.</p>`;
+  else h = `<h4>✋ 움직이기</h4><p class="muted">한 손가락으로 끌면 지도가 움직이고, 두 손가락으로 벌리면 커져요.</p>
+    <p>길 ${ED.m.e.filter(Boolean).length} · 교차로 신호 ${ED.m.n.filter((p, i) => p && sigOn(i)).length} · 건물 ${ED.m.b.length} · 정류장 ${ED.m.s.length} · 노선 ${ED.m.r.length}</p>`;
+  P.innerHTML = h;
+  // 손잡이
+  P.querySelectorAll('[data-cls]').forEach((b) => b.onclick = () => { ED.cls = +b.dataset.cls; finishRoad(); panel(); });
+  if ($('#me-one')) $('#me-one').onchange = (e) => { ED.one = e.target.checked; };
+  if ($('#me-snap')) $('#me-snap').onchange = (e) => { ED.snap = e.target.checked; };
+  if ($('#me-fin')) $('#me-fin').onclick = () => { finishRoad(); panel(); redraw(); };
+  P.querySelectorAll('[data-sm]').forEach((b) => b.onclick = () => { snapshot(); const i = ED.sel.i; if (b.dataset.sm === 'auto') delete ED.m.sig[i]; else if (b.dataset.sm === 'off') ED.m.sig[i] = [0]; else ED.m.sig[i] = (ED.m.sig[i] && ED.m.sig[i][0]) ? ED.m.sig[i] : [...SIG0]; panel(); redraw(); });
+  P.querySelectorAll('[data-sg]').forEach((inp) => inp.oninput = () => { const q = ED.m.sig[ED.sel.i]; if (!q) return; q[+inp.dataset.sg] = +inp.value; ED.dirty = true; inp.previousElementSibling.querySelector('b').textContent = inp.value + '초'; const c = P.querySelector('p.muted'); if (c) c.textContent = `한 바퀴 ${cycle(q)}초`; });
+  if ($('#me-sigall')) $('#me-sigall').onclick = () => { snapshot(); const q = ED.m.sig[ED.sel.i]; let k = 0; ED.m.n.forEach((p, i) => { if (p && deg(i) >= 3 && sigOn(i)) { ED.m.sig[i] = [...q]; k++; } }); hint(`🚦 신호등 ${k}곳에 똑같이 넣었어요`); redraw(); };
+  if ($('#me-sigreset')) $('#me-sigreset').onclick = () => { snapshot(); ED.m.sig = {}; redraw(); hint('모든 신호를 자동으로 돌렸어요'); };
+  P.querySelectorAll('[data-bt]').forEach((b) => b.onclick = () => { ED.bt = b.dataset.bt; if (ED.sel && ED.sel.k === 'bld') { snapshot(); const B = ED.m.b[ED.sel.i]; B[0] = ED.bt; B[1] = BT[ED.bt][2]; } panel(); redraw(); });
+  if ($('#me-bh')) $('#me-bh').oninput = (e) => { const B = ED.m.b[ED.sel.i]; B[1] = +e.target.value; ED.dirty = true; e.target.previousElementSibling.querySelector('b').textContent = B[1] + 'm'; };
+  if ($('#me-brot')) $('#me-brot').onclick = () => { snapshot(); const B = ED.m.b[ED.sel.i], [cx, cz] = bCenter(B), a = Math.PI / 12; for (let k = 2; k < B.length; k += 2) { const x = B[k] - cx, z = B[k + 1] - cz; B[k] = Math.round((cx + x * Math.cos(a) + z * Math.sin(a)) * 10) / 10; B[k + 1] = Math.round((cz - x * Math.sin(a) + z * Math.cos(a)) * 10) / 10; } redraw(); };
+  if ($('#me-bdel')) $('#me-bdel').onclick = () => { snapshot(); ED.m.b.splice(ED.sel.i, 1); ED.sel = null; panel(); redraw(); };
+  if ($('#me-fill')) $('#me-fill').onclick = () => { if (!ED.m.e.some(Boolean)) return hint('길을 먼저 그려 주세요'); fillBuildings(); panel(); };
+  if ($('#me-sname')) $('#me-sname').onchange = (e) => { ED.m.s[ED.sel.i][0] = e.target.value.trim() || '정류장'; ED.dirty = true; redraw(); };
+  if ($('#me-sdel')) $('#me-sdel').onclick = () => { snapshot(); delStop(ED.sel.i); ED.sel = null; panel(); redraw(); };
+  if ($('#me-rnew')) $('#me-rnew').onclick = () => { let n = 1; while (ED.m.r.some((r) => String(r.id) === String(n))) n++; ED.route = { id: String(n), type: 'trunk', stops: [], k: -1 }; panel(); redraw(); };
+  P.querySelectorAll('[data-redit]').forEach((b) => b.onclick = () => { const k = +b.dataset.redit; ED.route = { ...JSON.parse(JSON.stringify(ED.m.r[k])), k }; panel(); redraw(); });
+  P.querySelectorAll('[data-rdel]').forEach((b) => b.onclick = () => { snapshot(); ED.m.r.splice(+b.dataset.rdel, 1); panel(); redraw(); });
+  if ($('#me-rid')) $('#me-rid').onchange = (e) => { ED.route.id = e.target.value.trim() || ED.route.id; };
+  P.querySelectorAll('[data-rt]').forEach((b) => b.onclick = () => { ED.route.type = b.dataset.rt; panel(); redraw(); });
+  if ($('#me-rback')) $('#me-rback').onclick = () => { ED.route.stops.pop(); panel(); redraw(); };
+  if ($('#me-rok')) $('#me-rok').onclick = () => { snapshot(); const R = ED.route, k = R.k; delete R.k; if (k >= 0) ED.m.r[k] = R; else ED.m.r.push(R); ED.route = null; hint(`🚌 ${R.id}번 노선 완성!`); panel(); redraw(); };
+  if (t === 'sig' && $('#me-sigprev')) sigPreview();
+}
+const cycle = (v) => { const y = v[2]; return v[1] + y + (v[3] ? v[3] + y : 0) + v[4] + y + (v[5] ? v[5] + y : 0); };
+function sigPreview() {
+  const el = $('#me-sigprev'); if (!el) return;
+  const t0 = performance.now();
+  const tick = () => {
+    if (!document.body.contains(el) || !ED.sel || !ED.m.sig[ED.sel.i]) return;
+    const q = ED.m.sig[ED.sel.i], y = q[2], dur = [q[1], y, q[3], q[3] ? y : 0, q[4], y, q[5], q[5] ? y : 0], tot = dur.reduce((a, b) => a + b, 0);
+    let u = ((performance.now() - t0) / 1000 * 4 + q[6]) % tot, p = 0; while (u >= dur[p]) { u -= dur[p]; p++; }
+    const st = (ax) => { const k = p - (ax ? 4 : 0); const s = k === 0 ? 'G' : k === 1 ? 'Y' : 'R'; const l = !dur[ax ? 6 : 2] ? s : k === 2 ? 'G' : k === 3 ? 'Y' : 'R'; return [s, l]; };
+    const lamp = ([s, l]) => `<span class="lp ${s === 'R' ? 'r' : ''}"></span><span class="lp ${s === 'Y' || l === 'Y' ? 'y' : ''}"></span><span class="lp ar ${l === 'G' && s !== 'G' ? 'g' : ''}">⬅</span><span class="lp ${s === 'G' ? 'g' : ''}"></span>`;
+    el.innerHTML = `<div><small>이 방향</small><div class="lamps">${lamp(st(0))}</div></div><div><small>옆 방향</small><div class="lamps">${lamp(st(1))}</div></div><em>4배 빠르게 보기</em>`;
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+// 정류장은 교차로에서 30m 이상 떨어진 곳 (교차로 바로 옆이면 버스가 서기 어렵고 옆길로 잘못 붙어요)
+function stopSpot(pe) {
+  const e = ED.m.e[pe.k], A = ED.m.n[e[0]], B = ED.m.n[e[1]], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  if (L < 40) return null;
+  const mA = deg(e[0]) >= 3 ? 30 : 8, mB = deg(e[1]) >= 3 ? 30 : 8;
+  if (L - mA - mB < 4) return null;
+  const s = Math.max(mA, Math.min(L - mB, pe.t * L)), t = s / L;
+  return [Math.round((A[0] + (B[0] - A[0]) * t) * 10) / 10, Math.round((A[1] + (B[1] - A[1]) * t) * 10) / 10];
+}
+function delStop(i) { ED.m.s.splice(i, 1); for (const r of ED.m.r) r.stops = r.stops.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)); ED.m.r = ED.m.r.filter((r) => r.stops.length >= 2); }
+function finishRoad() {
+  if (ED.draw.length >= 2) { snapshot(); const nm = strokeName(ED.cls); for (let k = 0; k < ED.draw.length - 1; k++) addRoad(ED.draw[k], ED.draw[k + 1], ED.cls, ED.one, nm); hint('🛣️ 길을 놓았어요'); }
+  ED.draw = []; cleanup();
+}
+
+// ---------- 그리기 ----------
+function resize() { if (!cv) return; const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.max(10, r.width * dpr); cv.height = Math.max(10, r.height * dpr); cv.dpr = dpr; }
+const S2 = (x, z) => [(-(x - ED.view.cx) * ED.view.sc + cv.width / cv.dpr / 2), (-(z - ED.view.cz) * ED.view.sc + cv.height / cv.dpr / 2)];
+const W2 = (sx, sy) => [ED.view.cx - (sx - cv.width / cv.dpr / 2) / ED.view.sc, ED.view.cz - (sy - cv.height / cv.dpr / 2) / ED.view.sc];
+function fit() {
+  if (!ED.m || !cv) return;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const p of ED.m.n) if (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
+  if (x0 > x1) { ED.view = { cx: 0, cz: 0, sc: 1.2 }; redraw(); return; }
+  const r = cv.getBoundingClientRect();
+  ED.view.cx = (x0 + x1) / 2; ED.view.cz = (z0 + z1) / 2; ED.view.sc = Math.min(6, Math.max(0.08, 0.85 * Math.min(r.width / Math.max(60, x1 - x0), r.height / Math.max(60, z1 - z0))));
+  redraw();
+}
+function redraw() { if (!raf) raf = requestAnimationFrame(draw); }
+function draw() {
+  raf = 0; if (!cv || !ED.m || !document.body.contains(cv)) return;
+  const m = ED.m, sc = ED.view.sc, w = cv.width / cv.dpr, h = cv.height / cv.dpr;
+  g.setTransform(cv.dpr, 0, 0, cv.dpr, 0, 0);
+  g.fillStyle = '#b9d89a'; g.fillRect(0, 0, w, h);
+  // 격자 50m
+  const step = sc < 0.3 ? 250 : 50; g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1;
+  const [ax, az] = W2(w, h), [bx, bz] = W2(0, 0);
+  g.beginPath();
+  for (let x = Math.floor(ax / step) * step; x <= bx; x += step) { const [sx] = S2(x, 0); g.moveTo(sx, 0); g.lineTo(sx, h); }
+  for (let z = Math.floor(az / step) * step; z <= bz; z += step) { const [, sy] = S2(0, z); g.moveTo(0, sy); g.lineTo(w, sy); }
+  g.stroke();
+  // 물
+  g.fillStyle = '#5aa9e6'; for (const r of m.w) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); }
+  // 길: 보도 → 차도 → 가운데 선
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const pass of [0, 1, 2]) for (const e of m.e) {
+    if (!e) continue; const A = m.n[e[0]], B = m.n[e[1]]; if (!A || !B) continue;
+    const [x1, y1] = S2(A[0], A[1]), [x2, y2] = S2(B[0], B[1]);
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2);
+    if (pass === 0) { g.strokeStyle = '#d7d3cb'; g.lineWidth = Math.max(3, (HW[e[2]] + 4) * 2 * sc); g.stroke(); }
+    else if (pass === 1) { g.strokeStyle = e[2] <= 2 ? '#4a4f57' : '#5d626a'; g.lineWidth = Math.max(2, HW[e[2]] * 2 * sc); g.stroke(); }
+    else if (sc > 0.35) {
+      if (!e[3]) { g.strokeStyle = '#f2c418'; g.lineWidth = Math.max(1, 0.3 * sc); g.stroke(); }
+      else { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, an = Math.atan2(y2 - y1, x2 - x1); g.fillStyle = '#fff'; g.save(); g.translate(mx, my); g.rotate(an); g.beginPath(); g.moveTo(8, 0); g.lineTo(-6, -5); g.lineTo(-6, 5); g.fill(); g.restore(); }
+    }
+  }
+  // 건물
+  for (let k = 0; k < m.b.length; k++) {
+    const b = m.b[k]; g.beginPath();
+    for (let i = 2; i < b.length; i += 2) { const [x, y] = S2(b[i], b[i + 1]); if (i === 2) g.moveTo(x, y); else g.lineTo(x, y); }
+    g.closePath(); g.fillStyle = (BT[b[0]] || [0, 0, 0, b[1] >= 30 ? '#9fb6d6' : '#cdb9a0'])[3]; g.fill();
+    const sel = ED.sel && ED.sel.k === 'bld' && ED.sel.i === k; g.strokeStyle = sel ? '#ff3d7f' : 'rgba(0,0,0,.35)'; g.lineWidth = sel ? 3 : 1; g.stroke();
+  }
+  // 교차로 점 · 신호등
+  for (let i = 0; i < m.n.length; i++) {
+    const p = m.n[i]; if (!p) continue; const d = deg(i); const [x, y] = S2(p[0], p[1]);
+    if (d >= 3) {
+      const q = m.sig[i], on = sigOn(i);
+      if (on || ED.tool === 'sig') { g.font = `${Math.max(12, Math.min(26, 9 * sc))}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(on ? '🚦' : '✖', x, y); }
+      if (ED.tool === 'sig') { g.beginPath(); g.arc(x, y, Math.max(9, 7 * sc), 0, 7); g.strokeStyle = q ? (q[0] ? '#20c070' : '#ff4040') : '#ffffff'; g.lineWidth = 3; g.stroke(); }
+    } else if (ED.tool === 'road' || ED.tool === 'erase') { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fillStyle = '#fff'; g.fill(); }
+    if (ED.sel && ED.sel.k === 'node' && ED.sel.i === i) { g.beginPath(); g.arc(x, y, Math.max(14, 9 * sc), 0, 7); g.strokeStyle = '#ff3d7f'; g.lineWidth = 3; g.stroke(); }
+  }
+  // 노선
+  const R0 = [...m.r.map((r) => [r, false]), ...(ED.route ? [[ED.route, true]] : [])];
+  for (const [r, cur] of R0) {
+    g.strokeStyle = cur ? '#ff3d7f' : { trunk: '#2a63d4', branch: '#4bb048', village: '#f2a21a', express: '#d8383a' }[r.type] || '#2a63d4';
+    g.lineWidth = cur ? 4 : 3; g.setLineDash([10, 7]); g.beginPath();
+    r.stops.forEach((si, k) => { const s = m.s[si]; if (!s) return; const [x, y] = S2(s[1], s[2]); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.stroke(); g.setLineDash([]);
+    if (cur) r.stops.forEach((si, k) => { const s = m.s[si]; if (!s) return; const [x, y] = S2(s[1], s[2]); g.fillStyle = '#ff3d7f'; g.beginPath(); g.arc(x + 12, y - 12, 9, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k + 1, x + 12, y - 12); });
+  }
+  // 정류장
+  g.font = 'bold 12px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  m.s.forEach((s, k) => {
+    const [x, y] = S2(s[1], s[2]); const sel = ED.sel && ED.sel.k === 'stop' && ED.sel.i === k;
+    g.fillStyle = sel ? '#ff3d7f' : '#174ea6'; g.fillRect(x - 8, y - 8, 16, 16); g.fillStyle = '#fff'; g.fillText('🚏', x, y + 7);
+    if (sc > 0.5 || sel) { g.fillStyle = 'rgba(0,0,0,.65)'; const tw = g.measureText(s[0]).width + 8; g.fillRect(x - tw / 2, y - 26, tw, 16); g.fillStyle = '#fff'; g.fillText(s[0], x, y - 11); }
+  });
+  // 출발 위치
+  if (m.start) { const [x, y] = S2(m.start[0], m.start[1]); g.font = '24px sans-serif'; g.textBaseline = 'bottom'; g.fillText('📍', x, y); }
+  // 그리는 중인 길
+  if (ED.draw.length) {
+    g.strokeStyle = '#ff3d7f'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath();
+    ED.draw.forEach((i, k) => { const p = m.n[i]; const [x, y] = S2(p[0], p[1]); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
+    if (ED.hover) g.lineTo(ED.hover[0], ED.hover[1]);
+    g.stroke(); g.setLineDash([]);
+  }
+  if (ED.rect) { g.strokeStyle = '#ff3d7f'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(ED.rect[0], ED.rect[1], ED.rect[2] - ED.rect[0], ED.rect[3] - ED.rect[1]); g.setLineDash([]); }
+  // 축척
+  const L = step; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(12, h - 30, L * sc + 12, 20); g.fillStyle = '#fff'; g.font = '11px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(L + 'm', 16, h - 20);
+  g.fillStyle = '#fff'; g.fillRect(16 + 30, h - 22, L * sc - 34, 3);
+}
+
+// ---------- 손가락 ----------
+function bindCanvas() {
+  const P = ED.ptr; P.clear();
+  let start = null, pinch = null, moved = false;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.onpointerdown = (e) => {
+    cv.setPointerCapture(e.pointerId); P.set(e.pointerId, pos(e));
+    if (P.size === 2) { const [a, b] = [...P.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), sc: ED.view.sc, c: W2((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) }; start = null; ED.rect = null; return; }
+    start = { p: pos(e), v: { ...ED.view } }; moved = false;
+  };
+  cv.onpointermove = (e) => {
+    const p = pos(e);
+    if (!P.has(e.pointerId)) { if (ED.draw.length) { ED.hover = p; redraw(); } return; }
+    P.set(e.pointerId, p);
+    if (pinch && P.size >= 2) {
+      const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      ED.view.sc = Math.max(0.08, Math.min(12, pinch.sc * d / Math.max(10, pinch.d)));
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], now = W2(mid[0], mid[1]);
+      ED.view.cx += pinch.c[0] - now[0]; ED.view.cz += pinch.c[1] - now[1]; redraw(); return;
+    }
+    if (!start) return;
+    const dx = p[0] - start.p[0], dy = p[1] - start.p[1];
+    if (Math.hypot(dx, dy) > 8) moved = true;
+    if (!moved) return;
+    if (ED.tool === 'bld' || ED.tool === 'water') { ED.rect = [start.p[0], start.p[1], p[0], p[1]]; redraw(); return; }
+    ED.view.cx = start.v.cx + dx / ED.view.sc; ED.view.cz = start.v.cz + dy / ED.view.sc; ED.hover = p; redraw();
+  };
+  const up = (e) => {
+    const had = P.has(e.pointerId); P.delete(e.pointerId);
+    if (pinch) { if (P.size < 2) pinch = null; start = null; return; }
+    if (!had || !start) return;
+    const p = pos(e);
+    if (ED.rect) { const r = ED.rect; ED.rect = null; const a = W2(r[0], r[1]), b = W2(r[2], r[3]); rectDone(a, b); start = null; return; }
+    if (!moved) tap(...W2(p[0], p[1]), p);
+    start = null;
+  };
+  cv.onpointerup = up; cv.onpointercancel = up;
+  cv.onwheel = (e) => { e.preventDefault(); const p = pos(e), c = W2(p[0], p[1]); ED.view.sc = Math.max(0.08, Math.min(12, ED.view.sc * (e.deltaY < 0 ? 1.15 : 0.87))); const now = W2(p[0], p[1]); ED.view.cx += c[0] - now[0]; ED.view.cz += c[1] - now[1]; redraw(); };
+}
+function rectDone(a, b) {
+  const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), z0 = Math.min(a[1], b[1]), z1 = Math.max(a[1], b[1]);
+  if (x1 - x0 < 4 || z1 - z0 < 4) return;
+  snapshot();
+  if (ED.tool === 'water') { ED.m.w.push([x0, z0, x1, z1].map((v) => Math.round(v))); hint('🌊 물을 그렸어요'); }
+  else { ED.m.b.push([ED.bt, BT[ED.bt][2], ...rectPoly((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, Math.PI / 2)]); ED.sel = { k: 'bld', i: ED.m.b.length - 1 }; panel(); }
+  redraw();
+}
+function tap(x, z) {
+  const m = ED.m, r = 18 / ED.view.sc, t = ED.tool;
+  if (t === 'road') {
+    const before = m.n.length, ni = pickPoint(x, z);
+    if (ED.draw.length && ni === ED.draw[ED.draw.length - 1]) { finishRoad(); panel(); redraw(); return; }
+    if (ED.draw.length === 0 && ni < before && m.n.length === before) { /* 있는 점에서 시작 */ }
+    ED.draw.push(ni); panel(); redraw();
+    if (ED.draw.length === 1) hint('이어서 다음 점을 누르세요 · 마지막 점을 한 번 더 누르면 끝나요');
+    return;
+  }
+  if (t === 'sig') {
+    const ni = nearNode(x, z, r * 1.4);
+    if (ni >= 0 && deg(ni) >= 3) { ED.sel = { k: 'node', i: ni }; } else { ED.sel = null; if (ni >= 0) hint('신호등은 세 갈래 이상 만나는 교차로에만 있어요'); }
+    panel(); redraw(); return;
+  }
+  if (t === 'bld') {
+    const k = m.b.findIndex((b) => inPoly(b, x, z));
+    if (k >= 0) { ED.sel = { k: 'bld', i: k }; panel(); redraw(); return; }
+    const pe = nearEdge(x, z, 80), bt = BT[ED.bt];
+    const w = ED.bt === 'apt' ? 26 : ED.bt === 'office' ? 22 : ED.bt === 'factory' ? 30 : ED.bt === 'house' ? 11 : 14, d = ED.bt === 'apt' ? 15 : ED.bt === 'office' ? 20 : ED.bt === 'factory' ? 22 : ED.bt === 'house' ? 10 : 13;
+    let cx = x, cz = z, ang = Math.PI / 2;
+    if (pe) { ang = pe.dir; const side = Math.sign((x - pe.x) * Math.cos(pe.dir) - (z - pe.z) * Math.sin(pe.dir)) || 1, off = HW[m.e[pe.k][2]] + 4.5 + d / 2 + 1; if (pe.d < off) { cx = pe.x + Math.cos(ang) * off * side; cz = pe.z - Math.sin(ang) * off * side; } }
+    snapshot(); m.b.push([ED.bt, bt[2], ...rectPoly(cx, cz, w, d, ang)]); ED.sel = { k: 'bld', i: m.b.length - 1 }; panel(); redraw(); return;
+  }
+  if (t === 'stop') {
+    const k = m.s.findIndex((s) => Math.hypot(s[1] - x, s[2] - z) < r); if (k >= 0) { ED.sel = { k: 'stop', i: k }; panel(); redraw(); return; }
+    const pe = nearEdge(x, z, 40 / ED.view.sc + 10); if (!pe) return hint('길 가까이를 눌러 주세요');
+    const q = stopSpot(pe); if (!q) return hint('길이 너무 짧아요 — 더 긴 길에 놓아 주세요');
+    snapshot(); m.s.push([`정류장 ${m.s.length + 1}`, q[0], q[1]]); ED.sel = { k: 'stop', i: m.s.length - 1 }; panel(); redraw(); hint('🚏 정류장! 오른쪽에서 이름을 바꿀 수 있어요'); return;
+  }
+  if (t === 'route') {
+    if (!ED.route) return hint('＋ 새 노선을 먼저 누르세요');
+    const k = m.s.findIndex((s) => Math.hypot(s[1] - x, s[2] - z) < r * 1.3); if (k < 0) return hint('정류장(🚏)을 눌러 주세요');
+    if (ED.route.stops[ED.route.stops.length - 1] === k) return;
+    ED.route.stops.push(k); panel(); redraw(); return;
+  }
+  if (t === 'start') { const pe = nearEdge(x, z, 40 / ED.view.sc + 10); if (!pe) return hint('길 위를 눌러 주세요'); snapshot(); m.start = [Math.round(pe.x), Math.round(pe.z), pe.dir]; redraw(); hint('📍 여기서 출발해요'); return; }
+  if (t === 'erase') {
+    snapshot();
+    const si = m.s.findIndex((s) => Math.hypot(s[1] - x, s[2] - z) < r); if (si >= 0) { delStop(si); redraw(); return; }
+    const bi = m.b.findIndex((b) => inPoly(b, x, z)); if (bi >= 0) { m.b.splice(bi, 1); redraw(); return; }
+    const ni = nearNode(x, z, r); if (ni >= 0) { delNode(ni); cleanup(); redraw(); return; }
+    const pe = nearEdge(x, z, r); if (pe) { m.e[pe.k] = null; cleanup(); redraw(); return; }
+    const wi = m.w.findIndex((w) => x > w[0] && x < w[2] && z > w[1] && z < w[3]); if (wi >= 0) { m.w.splice(wi, 1); redraw(); return; }
+    ED.undo.pop();
+  }
+}
+
+export function initMapEdit(a) {
+  app = a;
+  registerScreen('mapedit', () => { render(); if (ED.m) setTimeout(() => { resize(); redraw(); }, 30); });
+  addEventListener('resize', () => { if (cv && document.body.contains(cv)) { resize(); redraw(); } });
+}
+export function openMapEdit() { ED.m = null; show('mapedit'); }

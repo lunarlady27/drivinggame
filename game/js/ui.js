@@ -129,7 +129,7 @@ export function modal(html, buttons = [{ label: '확인', primary: true }]) {
     $$('button[data-i]', m).forEach((b) => b.onclick = () => { m.classList.add('hidden'); res(Number(b.dataset.i)); });
   });
 }
-const confirmBox = (html) => modal(html, [{ label: '취소' }, { label: '확인', primary: true }]).then((i) => i === 1);
+export const confirmBox = (html) => modal(html, [{ label: '취소' }, { label: '확인', primary: true }]).then((i) => i === 1);
 
 function specBars(spec, own) {
   const t = own?.tune || { engine: 0, brake: 0, handling: 0 };
@@ -148,7 +148,7 @@ function specBars(spec, own) {
 }
 const brandName = (id) => BRANDS.find((b) => b.id === id)?.name || id;
 const vehTitle = (spec) => `${brandName(spec.brand)} ${spec.name}`;
-function refreshMoney() { const inf = isAdmin() && !(S.gm && S.gm.unlimited === false); if (inf && S.money < 1e12) S.money = 1e13; $$('.money-now').forEach((e) => (e.textContent = inf ? '♾️ 무제한' : won(S.money))); }
+function refreshMoney() { const inf = isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on); if (inf && S.money < 1e12) S.money = 1e13; $$('.money-now').forEach((e) => (e.textContent = inf ? '♾️ 무제한' : won(S.money))); }
 
 // ===================== 🛠️ 버스 만들기 =====================
 // 차종 → 외관(도색 · 행선판) → 계기판 → 운전석 → 실내(좌석 · 기둥 · 손잡이 · 바닥 · 천장 · 조명) → 마무리(이름 · 번호판 · 회사)

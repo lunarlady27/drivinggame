@@ -1437,3 +1437,77 @@ body:not(.isbus) #btn-clu { display: none; }
 .bb-sl { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: 14px; }
 .bb-sl input[type=range] { width: 100%; height: 30px; accent-color: #36d1c4; }
 .bb-sum em { font-style: normal; color: #ffd23a; font-weight: 900; }
+/* 🗺️ 지도 만들기 */
+#s-mapedit { padding: 0; background: #0f141b; }
+#s-mapedit .me { position: absolute; inset: 0; display: grid; grid-template-columns: 74px 1fr 300px; grid-template-rows: 58px 1fr; color: #fff; font-family: inherit; }
+.me-top { grid-column: 1 / 4; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #18202a; border-bottom: 1px solid #2a3542; overflow-x: auto; }
+.me-top button, .me-panel button, .me-list button { padding: 9px 14px; border-radius: 10px; border: 1px solid #3b4756; background: #263140; color: #fff; font-weight: 800; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.me-top button.go, .me-panel button.go, .me-list button.go { background: linear-gradient(160deg, #36d1c4, #1c9a8f); border-color: transparent; color: #04211e; }
+.me-top .me-back, .me-list .me-back { font-size: 20px; padding: 6px 14px; }
+.me-top input { flex: 1; min-width: 120px; max-width: 260px; padding: 9px 12px; border-radius: 10px; border: 1px solid #3b4756; background: #0f141b; color: #fff; font-size: 16px; font-weight: 800; }
+.me-tools { grid-row: 2; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #18202a; overflow-y: auto; }
+.me-tools button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; border-radius: 12px; border: 2px solid transparent; background: #232d3a; color: #fff; cursor: pointer; }
+.me-tools button i { font-style: normal; font-size: 24px; line-height: 1.1; } .me-tools button small { font-size: 11px; font-weight: 800; }
+.me-tools button.sel { border-color: #36d1c4; background: #1f3b3d; }
+#me-cv { grid-row: 2; grid-column: 2; width: 100%; height: 100%; touch-action: none; display: block; cursor: crosshair; }
+.me-panel { grid-row: 2; grid-column: 3; background: #18202a; padding: 12px; overflow-y: auto; border-left: 1px solid #2a3542; }
+.me-panel h4 { margin: 0 0 6px; font-size: 18px; } .me-panel p { font-size: 13px; margin: 6px 0; line-height: 1.45; }
+.me-panel .muted, .me-list .muted { color: #9fb0c0; }
+.me-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.me-chips button { display: flex; flex-direction: column; align-items: flex-start; padding: 7px 10px; text-align: left; }
+.me-chips button b { font-size: 14px; } .me-chips button small { font-size: 11px; opacity: .8; font-weight: 600; }
+.me-chips button.sel { outline: 3px solid #36d1c4; background: #1f3b3d; }
+.me-chips button:disabled { opacity: .4; }
+.me-chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 700; font-size: 14px; } .me-chk input { width: 22px; height: 22px; }
+.me-sl { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; font-size: 13px; } .me-sl input { width: 100%; height: 28px; accent-color: #36d1c4; }
+.me-sl input:disabled { opacity: .35; }
+.me-row { display: flex; gap: 6px; margin: 8px 0; }
+.me-panel label { display: block; font-weight: 700; margin: 8px 0; } .me-panel label input[type=text], .me-panel label input:not([type]) { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #3b4756; background: #0f141b; color: #fff; font-size: 15px; margin-top: 4px; }
+.me-rl { margin: 6px 0; padding-left: 22px; font-size: 14px; max-height: 180px; overflow-y: auto; }
+.me-ritem { display: flex; align-items: center; gap: 8px; margin: 6px 0; } .me-ritem b { padding: 4px 10px; border-radius: 8px; color: #fff; } .me-ritem small { flex: 1; }
+.me-sigprev { display: flex; gap: 14px; align-items: center; background: #0c1016; border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
+.me-sigprev small { font-size: 11px; color: #9fb0c0; } .me-sigprev em { font-size: 10px; color: #6f8090; font-style: normal; }
+.me-sigprev .lamps { display: flex; gap: 3px; background: #222; padding: 4px; border-radius: 8px; margin-top: 2px; }
+.me-sigprev .lp { width: 18px; height: 18px; border-radius: 50%; background: #333; font-size: 11px; line-height: 18px; text-align: center; color: #333; }
+.me-sigprev .lp.r { background: #ff3b30; box-shadow: 0 0 8px #ff3b30; } .me-sigprev .lp.y { background: #ffc400; box-shadow: 0 0 8px #ffc400; } .me-sigprev .lp.g { background: #22d36b; box-shadow: 0 0 8px #22d36b; color: #053; }
+#me-hint { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); background: rgba(0,0,0,.78); padding: 9px 16px; border-radius: 12px; font-weight: 800; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 70%; text-align: center; }
+#me-hint.show { opacity: 1; }
+.me-zoom { position: absolute; left: 84px; bottom: 40px; display: flex; flex-direction: column; gap: 6px; }
+.me-zoom button { width: 46px; height: 46px; border-radius: 12px; border: none; background: rgba(15,20,27,.85); color: #fff; font-size: 22px; font-weight: 900; }
+.me-list { grid-column: 1 / 4; grid-row: 1 / 3; overflow-y: auto; padding: 16px 22px; }
+.me-list header { display: flex; align-items: center; gap: 12px; } .me-list h1 { font-size: 26px; margin: 0; } .me-list h3 { margin: 18px 0 8px; }
+.me-new { display: flex; gap: 12px; flex-wrap: wrap; }
+.me-new button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 230px; padding: 16px; border-radius: 18px; text-align: left; }
+.me-new button i { font-style: normal; font-size: 40px; } .me-new button b { font-size: 18px; } .me-new button small { font-size: 12px; opacity: .8; font-weight: 600; white-space: normal; }
+.me-new button:disabled { opacity: .4; }
+.me-maps { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.me-map { display: flex; align-items: center; gap: 8px; background: #18202a; border-radius: 14px; padding: 10px 14px; } .me-map b { font-size: 16px; } .me-map small { flex: 1; color: #9fb0c0; }
+.me-now { background: #1f3b3d; border-radius: 14px; padding: 12px 16px; margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.t-mymap { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; background: rgba(31,59,61,.92); color: #fff; padding: 8px 10px 8px 16px; border-radius: 14px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+.t-mymap button { padding: 7px 12px; border-radius: 10px; border: none; background: #36d1c4; color: #04211e; font-weight: 900; }
+@media (max-width: 900px) { #s-mapedit .me { grid-template-columns: 62px 1fr 230px; } .me-tools button i { font-size: 20px; } }
+/* 📖 처음부터 끝까지 모드 */
+.t-modesw { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; background: rgba(10,14,22,.78); border-radius: 14px; padding: 4px; gap: 4px; border: 1px solid rgba(255,255,255,.15); }
+.t-modesw button { border: none; background: transparent; color: #cfd6de; padding: 8px 14px; border-radius: 10px; font-weight: 900; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.t-modesw button.sel { background: linear-gradient(160deg, #36d1c4, #1c9a8f); color: #04211e; }
+.t-mymap { top: 64px; }
+.t-story { position: absolute; left: 50%; top: calc(52% - 200px); transform: translate(-50%, -100%); z-index: 6; width: min(640px, 92vw); background: rgba(10,14,22,.88); border: 1px solid rgba(54,209,196,.5); border-radius: 18px; padding: 12px 16px; color: #fff; box-shadow: 0 14px 30px rgba(0,0,0,.4); }
+.t-story .st-head { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; } .t-story .st-head span { color: #ffd23a; font-weight: 800; }
+.t-story .st-steps { display: flex; gap: 4px; margin: 8px 0; } .t-story .st-steps i { flex: 1; text-align: center; font-style: normal; font-size: 18px; padding: 3px 0; border-radius: 8px; background: rgba(255,255,255,.07); opacity: .55; }
+.t-story .st-steps i.ok { opacity: 1; background: rgba(32,192,112,.25); } .t-story .st-steps i.cur { opacity: 1; background: rgba(255,210,58,.3); outline: 2px solid #ffd23a; }
+.t-story .st-now { display: flex; flex-direction: column; } .t-story .st-now b { font-size: 18px; } .t-story .st-now small { color: #b8c4d0; font-size: 13px; }
+.t-story .st-btns { display: flex; gap: 8px; margin-top: 8px; } .t-story .st-btns button { padding: 9px 16px; border-radius: 12px; border: none; font-weight: 900; font-size: 15px; cursor: pointer; }
+.t-story .st-go { background: linear-gradient(160deg, #ffd23a, #f2a21a); color: #2a1a00; } .t-story .st-shift { background: #263140; color: #fff; }
+body.story .t3-home { top: 56%; }
+@media (max-height: 760px) { .t-story { top: 70px; transform: translate(-50%, 0); padding: 8px 12px; } .t-story .st-now b { font-size: 15px; } body.story .t3-home { top: 60%; } body.story .t3-big { width: 190px; height: 190px; } body.story .t3-big i { font-size: 64px; } body.story .t3-row { top: calc(60% + 110px); } }
+.st-co { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.st-co button { display: flex; flex-direction: column; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 2px solid; background: #18202a; color: #fff; cursor: pointer; } .st-co small { color: #9fb0c0; }
+.st-pay { width: 100%; border-collapse: collapse; margin: 8px 0; } .st-pay td { padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,.1); } .st-pay td:last-child { text-align: right; font-weight: 800; }
+#pretrip { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+#pretrip .pt-card { background: #141b24; color: #fff; border-radius: 22px; padding: 18px 20px; width: min(560px, 94vw); border: 1px solid #2c3846; }
+#pretrip h3 { margin: 0 0 4px; font-size: 22px; } #pretrip .muted { color: #9fb0c0; margin: 0 0 12px; }
+#pretrip .pt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#pretrip .pt-grid button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px; border-radius: 14px; border: 2px solid #2c3846; background: #1c2531; color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }
+#pretrip .pt-grid button i { font-style: normal; font-size: 34px; } #pretrip .pt-grid button.ok { border-color: #20c070; background: #133326; }
+#pretrip .pt-go { width: 100%; margin-top: 14px; padding: 14px; border-radius: 14px; border: none; font-size: 17px; font-weight: 900; background: linear-gradient(160deg, #36d1c4, #1c9a8f); color: #04211e; cursor: pointer; }
+#pretrip .pt-go:disabled { background: #2c3846; color: #8a97a5; }

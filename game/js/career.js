@@ -38,7 +38,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export function career() { return S.career && S.career.on ? S.career : null; }
 function C0() { return S.career; }
-const isAdm = () => isAdmin() && !(S.gm && S.gm.unlimited === false);
+const isAdm = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && !(S.story && S.story.on);
 // 버스 사양 (설계한 버스는 설계도로 계산)
 const specOf = (v) => (v.busCfg && v.busCfg.body ? designSpec(BY_ID[v.model], v.busCfg.body) : BY_ID[v.model]);
 // 🛠️ 버스 만들기에서 만든 버스를 내 회사로
@@ -63,10 +63,12 @@ function newDriver() {
 
 // ---------- 시작 ----------
 export function startCareer(name, livery) {
-  S.career = { on: true, name: name || '빛고을운수', livery: livery || 'teal', cash: 200000000, debt: 0, rep: 30, day: 1, buses: [], drivers: [], routes: [], log: [], hist: [], market: [], drive: { pax: 0, fare: 0 }, founded: Date.now() };
+  const storyCash = S.story && S.story.on ? (S.money >= 100000000 ? (S.money -= 100000000, 100000000) : null) : 0;
+  if (storyCash === null) return false;
+  S.career = { on: true, name: name || '빛고을운수', livery: livery || 'teal', cash: storyCash || 200000000, debt: 0, rep: 30, day: 1, buses: [], drivers: [], routes: [], log: [], hist: [], market: [], drive: { pax: 0, fare: 0 }, founded: Date.now() };
   const C = S.career;
   C.market = Array.from({ length: 4 }, newDriver);
-  log(C, `🎉 ${C.name} 창업! 돈 2억 원으로 시작해요. ① 마을버스 노선 면허 → ② 중고 버스 → ③ 기사 고용 순서로 준비해요`, 'good');
+  log(C, `🎉 ${C.name} 창업! 돈 ${won(C.cash)}으로 시작해요. ① 마을버스 노선 면허 → ② 중고 버스 → ③ 기사 고용 순서로 준비해요`, 'good');
   syncWorld();
   save();
 }
@@ -179,7 +181,7 @@ function renderStart(el) {
   </div>`;
   let liv = LIVERIES[0].id;
   $$('[data-liv]', el).forEach((b) => b.onclick = () => { liv = b.dataset.liv; $$('[data-liv]', el).forEach((x) => x.classList.toggle('sel', x === b)); });
-  $('#cr-go', el).onclick = () => { startCareer($('#cr-name', el).value.trim(), liv); tab = 'home'; render(); };
+  $('#cr-go', el).onclick = () => { if (startCareer($('#cr-name', el).value.trim(), liv) === false) return modal(`<h3>📖 돈이 모자라요</h3><p>처음부터 끝까지 모드에서는 내 돈 <b>1억 원</b>을 내고 회사를 세워요. (지금 ${won(S.money)})</p>`); tab = 'home'; render(); };
 }
 function steps(C) {
   if (!C.routes.length) return ['① <b>🚏 노선</b> 탭에서 마을버스 노선 면허를 받아요', 'routes'];

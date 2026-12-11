@@ -386,6 +386,7 @@ export class LicenseMission {
     if (pass) {
       ctx.save.license = ctx.save.license || { at: Date.now(), score: this.score };
       ctx.addMoney(3000000, '🪪 운전면허 합격!');
+      dispatchEvent(new CustomEvent('rk-story', { detail: { k: 'license', pass: true } }));
       this.say('합격입니다. 축하합니다.');
     }
     const rows = [['결과', pass ? '합격 🎉' : '불합격'], ['점수', this.fail ? '실격' : this.score + '점'], ['시간', fmtT(this.t)]];

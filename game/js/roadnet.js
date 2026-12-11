@@ -181,6 +181,18 @@ function ingestOSM(map, reg) {
       done.add(m); m.offset = nd.offset; m.dur = nd.dur; m.total = nd.total; m.refAng = nd.refAng;
     }
   }
+  // 🚦 내가 만든 지도: 교차로마다 정한 신호 (켜기/끄기 · 초록/노랑/좌회전 시간 · 시작 지연)
+  if (map.sig) for (const q of map.sig) {
+    let b = null, bd = 49;
+    for (const nd of NN) { const d = (nd.x - q[0]) ** 2 + (nd.z - q[1]) ** 2; if (d < bd) { bd = d; b = nd; } }
+    if (!b) continue;
+    if (!q[2]) { b.signal = false; continue; }
+    if (b.edges.length < 3) continue;
+    const g = Math.max(5, +q[3] || 20), y = Math.max(2, +q[4] || 3), l = Math.max(0, +q[5] || 0), g2 = Math.max(5, +q[6] || g), l2 = Math.max(0, +q[7] ?? l);
+    b.signal = true; b.userSig = true;
+    b.dur = [g, y, l, l ? y : 0, g2, y, l2, l2 ? y : 0];
+    b.total = b.dur.reduce((a, c) => a + c, 0); b.offset = ((+q[8] || 0) % b.total + b.total) % b.total;
+  }
   for (const e of NE) makeLinks(e);
   for (const nd of NN) { nd.ext.x = nd.ext.z = nd.r; }
   return { nodes: NN, edges: NE, ...hts };
@@ -786,7 +798,10 @@ export function signalState(n, axis, t) {
   let u = (t + n.offset) % n.total, p = 0;
   while (u >= n.dur[p]) { u -= n.dur[p]; p++; }
   const q = p - (axis === 'z' ? 0 : 4);
-  return { s: q === 0 ? 'G' : q === 1 ? 'Y' : 'R', l: q === 2 ? 'G' : q === 3 ? 'Y' : 'R', remain: n.dur[p] - u };
+  const s = q === 0 ? 'G' : q === 1 ? 'Y' : 'R';
+  // 좌회전 신호가 없는 교차로(0초): 직진 신호에 맞춰 비보호 좌회전
+  if (!n.dur[axis === 'z' ? 2 : 6]) return { s, l: s, remain: n.dur[p] - u };
+  return { s, l: q === 2 ? 'G' : q === 3 ? 'Y' : 'R', remain: n.dur[p] - u };
 }
 
 // ---------- 도로 공간 격자 ----------

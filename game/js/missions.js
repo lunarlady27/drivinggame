@@ -111,6 +111,8 @@ export class BusRouteMission {
     this.marker = makeMarker(0xffb21a, 3);
     ctx.scene.add(this.marker);
     this.announce(true);
+    // 📖 이야기 모드 출근: 시동은 꺼진 채 · 주차 브레이크 · 운행 전 점검부터
+    if (this.opts.story && !this.opts.precision) { ctx.P.engine = false; ctx.P.park = true; dispatchEvent(new CustomEvent('rk-story', { detail: { k: 'shiftStart', P: ctx.P } })); }
     if (this.depot && ctx.toast) ctx.toast(`🚌 ${this.depot.name}에서 출발해요 — 첫 정류장 <b>${R.stops[0].name}</b>까지 운행하세요`, 'good', 4200);
   }
   get stop() { return this.route.stops[this.idx % this.route.stops.length]; }
@@ -516,8 +518,10 @@ export class BusRouteMission {
     if (!info || !info.link) return false;
     const sk = R.links.indexOf(st.link), k = R.links.indexOf(info.link);
     if (sk < 0 || k < 0) return false;
-    const d = (k - sk + R.links.length) % R.links.length;
-    return d >= 6 && d <= 60;
+    const n = R.links.length, d = (k - sk + n) % n;
+    // 짧은 노선(내가 만든 지도 · 마을버스): 출발 길(정류장 바로 앞 몇 칸)은 '지나친' 게 아님
+    if (d > n - 4) return false;
+    return d >= 6 && d <= Math.min(60, Math.floor(n * 0.6));
   }
   passedStop(ctx, st, sim) {
     const L = st.link, hd = Math.sin(sim.heading) * L.dir.x + Math.cos(sim.heading) * L.dir.z;
@@ -584,6 +588,10 @@ export class BusRouteMission {
     if (this.opts.shift) { shiftPay = Math.round(bonus * 0.5); ctx.addMoney(shiftPay, this.opts.shift === 'first' ? '🌅 첫차 새벽 수당' : '🌙 막차 야간 수당'); this.stats.earned += shiftPay; }
     // 실제 노선 완주 배지
     if (this.route.real && ctx.save) { const D = ctx.save.realDone || (ctx.save.realDone = {}); D[this.route.id] = (D[this.route.id] || 0) + 1; }
+    if (this.opts.story) {
+      const avg = this.stats.prec.length ? this.stats.prec.reduce((a, b) => a + b, 0) / this.stats.prec.length : 0;
+      setTimeout(() => dispatchEvent(new CustomEvent('rk-story', { detail: this.opts.precision ? { k: 'busTest', avg } : { k: 'shiftEnd', board: this.stats.board, sat: this.stats.sat, fines: this.stats.fines } })), 50);
+    }
     ctx.summary({
       title: `${this.title} 완료!`, grade,
       rows: [['노선', this.route.name], ['정차한 정류장', this.stats.stops + '곳'], ['승차 승객', this.stats.board + '명'], ['하차 승객', this.stats.alight + '명'],

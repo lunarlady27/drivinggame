@@ -157,6 +157,8 @@
     <button data-go="modes" class="play"><span>플레이</span><em>▶</em></button>
   </div>
   <!-- 쉬운 첫 화면: 큰 버튼 3개 (나머지는 ☰ 더보기) -->
+  <div id="t-modesw" class="t-modesw"></div>
+  <div id="t-story" class="t-story hidden"></div>
   <div class="t3-home">
     <button id="t3-bus" class="t3-big bus"><i>🚌</i><span><b>버스 운전</b><small>광주 실제 노선 그대로</small></span></button>
     <button id="t3-free" class="t3-big free"><i>🚗</i><span><b>자유 운전</b><small>내 차로 광주 한 바퀴</small></span></button>
@@ -167,10 +169,12 @@
     <button id="t3-stamp" class="t3-small"><i>📮</i><b>명소 도장 깨기</b><small></small></button>
     <button id="t3-duo" class="t3-small"><i>👨‍👦</i><b>둘이서 달리기</b><small>화면 나눠 같이</small></button>
     <button id="t3-mp" class="t3-small" data-go="mp"><i>🏁</i><b>친구랑 시합</b><small>온라인 · 같은 채널</small></button>
+    <button id="t3-map" class="t3-small"><i>🗺️</i><b>지도 만들기</b><small>길 · 신호등 · 건물 · 노선</small></button>
   </div>
   <button id="t3-admin" class="t3-acct t3-admin">🛠️ <b>관리자</b></button>
   <button id="t3-acct" class="t3-acct" data-go="acct">🔐 <b>로그인 · 회원가입</b></button>
   <button id="t3-more" class="t3-more">☰ 더보기</button>
+  <div id="t-mymap" class="t-mymap hidden">🗺️ 내 지도 <b></b> <button>🏙️ 광주로 돌아가기</button></div>
   <small class="t-credit">지도 데이터 © OpenStreetMap contributors (ODbL) · 타일 © OpenMapTiles / OpenFreeMap · 건물 윤곽 Overture Maps Foundation · Shi et al. 2023 동아시아 건물 데이터 (CC BY 4.0)</small>
 </section>
 
@@ -218,6 +222,7 @@
   </div>
 </section>
 
+<section id="s-mapedit" class="screen"><div class="me"></div></section>
 <section id="s-busbuild" class="screen">
   <div class="sheet wide">
     <header><button data-go="back" class="back">←</button><h1>🛠️ 버스 만들기</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
