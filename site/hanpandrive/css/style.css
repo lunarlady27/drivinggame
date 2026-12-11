@@ -1420,3 +1420,8 @@ body:not(.pads) #gearsel { display: none; }
 #clupanel .clu-acc button i { display: block; width: 100%; height: 100%; border-radius: 50%; }
 body:not(.isbus) #btn-clu { display: none; }
 #dashHi { pointer-events: auto; cursor: pointer; }
+.t3-home .t3-big { gap: 10px; padding: 0 14px; }
+.t3-home .t3-big i { font-size: 46px; }
+.t3-home .t3-big b { font-size: 22px; white-space: nowrap; }
+.t3-home .t3-big small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+#rainglass { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; display: none; }

@@ -3945,6 +3945,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const RS = (GP && GP.routes) || [];
     // 광주 실제 노선(110여 개)은 처음엔 목록만 — 길 잇기는 고를 때 · 쉬는 틈에 하나씩 (시작이 오래 걸리지 않게)
     W.gjPending = RS.map((r) => ({ ...realRoute(r), cacheKey: 'gj:' + r.id }));
+    W.gjAll = W.gjPending.map((r) => ({ id: r.id, realStops: r.realStops, fwdN: r.fwdN })); // 기점 찾기용 (등록에 실패해도 남겨 둠)
     // 저장된 길이 있는 노선(두 번째부터)은 바로 등록 — 금방 끝나요
     const c0 = rtLoad();
     for (let i = 0; i < W.gjPending.length; i++) {
@@ -4200,8 +4201,21 @@ function liteClip(R0) {
   if (a.length < 4) return null;
   if (a.length === n && (!R0.fwdN || b.length === R0.realStops.length - n)) return R0; // 다 들어 있음
   const back = b.length >= 4 ? b : [...a].reverse();
-  return { ...R0, realStops: [...a, ...back], fwdN: a.length, cacheKey: R0.cacheKey + '@' + Math.round(C.x / 100) + ',' + Math.round(C.z / 100), dest: back[0][0] || R0.dest, liteCut: true };
+  // 진짜 기점 · 기점 쪽 지도 중심 (기점에서 정류장을 따라 2.4km쯤) — '실제 기점부터 운행'에 써요
+  const st0 = R0.realStops[0]; let acc = 0, mid = st0;
+  for (let i = 1; i < n; i++) { const p = R0.realStops[i - 1], q = R0.realStops[i]; acc += Math.hypot(q[1] - p[1], q[2] - p[2]); mid = q; if (acc > 2400) break; }
+  return { ...R0, realStops: [...a, ...back], fwdN: a.length, cacheKey: R0.cacheKey + '@' + Math.round(C.x / 100) + ',' + Math.round(C.z / 100), dest: back[0][0] || R0.dest, liteCut: true, realFrom: st0[0], cutFrom: a[0][0], realCenter: { x: (st0[1] + mid[1]) / 2, z: (st0[2] + mid[2]) / 2 } };
 }
+// 노선의 진짜 기점 · 그 둘레 지도 중심 (태블릿에서 '실제 기점부터 달리기'용)
+W.routeHome = (id) => {
+  const R0 = (W.gjPending || []).find((r) => r.id === id) || (W.gjAll || []).find((r) => r.id === id) || W.routes.find((r) => r.id === id);
+  if (!R0) return null;
+  if (R0.realCenter) return { from: R0.realFrom, center: R0.realCenter };
+  const st = R0.realStops; if (!st || !st.length) return null;
+  const n = R0.fwdN || st.length; let acc = 0, mid = st[0];
+  for (let i = 1; i < n; i++) { acc += Math.hypot(st[i][1] - st[i - 1][1], st[i][2] - st[i - 1][2]); mid = st[i]; if (acc > 2400) break; }
+  return { from: st[0][0], center: { x: (st[0][1] + mid[1]) / 2, z: (st[0][2] + mid[2]) / 2 } };
+};
 W.gjRegister = (id) => {
   const L = W.gjPending || [], i = L.findIndex((r) => r.id === id);
   if (i < 0) return W.routes.find((r) => r.id === id) || null;

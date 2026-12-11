@@ -419,6 +419,7 @@ async function boot() {
     try { for (const h of HUBS) if (!h.reg) { hubSign(scene, h); hubCurb(h); if (h.kind === 'air') decorateAirport(scene, h); } } catch (e) { console.warn('airport', e); }
     if (pill) pill.classList.add('hidden');
     for (const f of app.waiters.splice(0)) f();
+    try { const as = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); localStorage.removeItem('rk_autostart'); if (as && Date.now() - as.t < 120000) setTimeout(() => { hideAll(); startMode(as.mode, { route: as.route, bus: as.bus || 'company', cutOk: true }); }, 600); } catch (e) { /* 무시 */ }
     // 나머지 광주 노선: 쉬는 틈에 하나씩 길 잇기 (운전 중엔 천천히)
     { let n = 0, on = false; const bg = () => { if (!W.gjPending || !W.gjPending.length) { on = false; W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; W.gjKick = () => { if (!on) { on = true; setTimeout(bg, 800); } }; W.gjKick(); }
     setTimeout(() => { if (!GL.busy) goLoad(false); }, 200);
@@ -581,7 +582,7 @@ function action(code) {
     case 'KeyX': case 'Period': P.hazard = false; P.blink = P.blink === 1 ? 0 : 1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === 1) { autod.requestLane(1); toast('↗ 오른쪽 차로로 바꿀게요', 'info', 1200); } break;
     case 'KeyY': if (autod.on) { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도 자동 맞춤 켜짐 (구간마다 속도를 바꿔요)' : '제한속도 자동 맞춤 꺼짐 — +/-로 속도를 정해요', 'info', 1800); } break;
     case 'KeyV': P.hazard = !P.hazard; break;
-    case 'KeyK': P.wiper = (P.wiper + 1) % 4; toast(['와이퍼 끔', '와이퍼 간헐 (INT)', '와이퍼 1단 (LO)', '와이퍼 2단 (HI)'][P.wiper], 'info', 1000); break;
+    case 'KeyK': P.wiperManual = true; P.wiper = (P.wiper + 1) % 4; toast(['와이퍼 끔', '와이퍼 간헐 (INT)', '와이퍼 1단 (LO)', '와이퍼 2단 (HI)'][P.wiper], 'info', 1000); break;
     case 'KeyQ': if (P.spec.type === 'bus' && !P.spec.ev) { P.retarder = ((P.retarder || 0) + 1) % 5; toast(P.retarder ? `🛑 리타더 ${P.retarder}단 — 발을 떼면 엔진 쪽에서 감속해요` : '리타더 끔', 'info', 1200); retUI(); } break;
     case 'KeyH': audio.horn(true, P.spec.type === 'bus'); break;
     case 'Digit1': case 'Numpad1': door(0); break;
@@ -1263,7 +1264,19 @@ function startMode(modeId, opts = {}) {
   let own = ownedBy(S.current);
   G.routeForSign = null;
   if (mode.veh === 'bus') {
-    const route = W.routes.find((r) => r.id === opts.route) || (opts.route && W.gjRegister && W.gjRegister(opts.route)) || W.routes[0];
+    const route0 = W.routes.find((r) => r.id === opts.route) || (opts.route && W.gjRegister && W.gjRegister(opts.route));
+    // 태블릿: 이 노선 기점이 지금 불러온 지도 밖이면 (다른 노선으로 바꿔 달리지 말고) 기점 쪽 지도로 다시 불러오기
+    if (!route0 && opts.route && LITE && W.routeHome && W.routeHome(opts.route) && !opts.cutOk) {
+      const home = W.routeHome(opts.route);
+      modal(`<h3>📍 ${opts.route}번 기점은 <b>${home.from}</b>이에요</h3><p>태블릿은 메모리를 아끼려고 지금 동네 둘레 지도만 불러와서, 이 노선이 지도 밖에 있어요. 기점 쪽 지도로 다시 불러올까요? (잠깐 새로 시작해요)</p>`, [{ label: '취소' }, { label: `🗺️ ${home.from}부터 달리기`, primary: true }]).then((i) => {
+        if (i !== 1) { show('modes'); return; }
+        S.world.lastPos = { x: home.center.x, z: home.center.z };
+        try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: opts.route, bus: opts.bus, t: Date.now() })); } catch (e) { /* 무시 */ }
+        save(); setTimeout(() => location.reload(), 300);
+      });
+      return;
+    }
+    const route = route0 || W.routes[0];
     G.routeForSign = route;
     const WR = withLinks(route) || route;
     const T = BUS_TYPES[route.type] || BUS_TYPES.trunk;
@@ -1287,6 +1300,17 @@ function startMode(modeId, opts = {}) {
   if (own && BY_ID[own.id] && BY_ID[own.id].type === 'bus') own = { ...own, busFuel: G.busFuel || 'auto' };
   setPlayer(own);
   const route = G.routeForSign;
+  // 📍 태블릿 지도는 내 동네 둘레만 있어서 긴 노선은 잘린 구간만 달려요 → 실제 기점부터 달리고 싶으면 지도를 기점 쪽으로 다시 불러와요
+  let cutAsked = {}; try { cutAsked = JSON.parse(localStorage.getItem('rk_cutask') || '{}'); } catch (e) { /* 무시 */ }
+  if (route && route.liteCut && modeId === 'bus' && !opts.cutOk && !cutAsked[route.id]) setTimeout(async () => {
+    try { cutAsked[route.id] = 1; localStorage.setItem('rk_cutask', JSON.stringify(cutAsked)); } catch (e) { /* 무시 */ }
+    const i = await modal(`<h3>📍 ${route.id}번 실제 기점은 <b>${route.realFrom}</b>이에요</h3><p>태블릿은 메모리를 아끼려고 지금 동네 둘레 지도만 불러와서, 이번엔 <b>${route.cutFrom}</b>부터 그 지도 안의 구간만 달려요.</p><p>실제 기점부터 달리려면 지도를 기점 쪽으로 다시 불러와요 (잠깐 새로 시작해요).</p>`, [{ label: `이대로 (${route.cutFrom}부터)` }, { label: `🗺️ ${route.realFrom}부터 달리기`, primary: true }]);
+    if (i !== 1) return;
+    S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
+    try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: 'bus', route: route.id, bus: opts.bus, t: Date.now() })); } catch (e) { /* 무시 */ }
+    save(); setTimeout(() => location.reload(), 300);
+  }, 1200);
+  else if (route && route.liteCut && modeId === 'bus' && !opts.cutOk) setTimeout(() => toast(`📍 태블릿 지도 범위라 <b>${route.cutFrom}</b>부터 달려요 (실제 기점: ${route.realFrom})`, 'info', 3500), 1500);
   let m;
   switch (modeId) {
     case 'bus': m = new BusRouteMission(withLinks(route, opts.dir), { noDepot: !!opts.noDepot, forceDepot: !!opts.forceDepot, shift: opts.shift }); break;
@@ -1653,6 +1677,7 @@ function updatePlay(dt) {
 
   // ---- 조작 ----
   const camName = CAMS[G.camMode][0];
+  try { rainGlass(dt, camName); } catch (e) { /* 무시 */ }
   const control = !P.onFoot && camName !== 'free' && !G.photo;
   const tl = control && key('KeyA', 'ArrowLeft'), tr = control && key('KeyD', 'ArrowRight');
   let steerT = (tl ? 1 : 0) - (tr ? 1 : 0);
@@ -1829,6 +1854,7 @@ function updatePlay(dt) {
   if ((P.blink || P.hazard) && blinkOn !== P.lastBlinkOn) audio.tick(blinkOn);
   P.lastBlinkOn = blinkOn;
   if (P.blink && !P.hazard) { P.blinkAcc += sim.yawRate * dt; if (Math.abs(P.blinkAcc) > 1.1 && Math.abs(G.steerIn) < 0.1) { P.blink = 0; } }
+  { const rn = env && env.w ? env.w.rain || 0 : 0; if (!P.wiperManual && !P.onFoot) { const want = rn > 1.5 ? 3 : rn > 0 ? (Math.abs(sim.kmh) > 40 ? 2 : 1) : 0; if (want !== P.wiper && (G.wAutoT || 0) < G.simT) { P.wiper = want; G.wAutoT = G.simT + 3; } } } // 레인센서: 비 오면 와이퍼가 알아서
   if (P.wiper === 1) { // 간헐: 한 번 닦고 잠깐 쉬어요
     const before = Math.floor(P.wiperPh / (2 * Math.PI));
     if (!(G.wipeRest > 0)) P.wiperPh += dt * 3.2; else G.wipeRest -= dt;
@@ -2495,6 +2521,67 @@ function updateRoadHud() {
     // 막히는 길에 들어오면 한 번 알려줘요 (출근 · 퇴근길)
     if (jl > 0.55 && G.jamRoad !== r.name && (G.jamT || 0) < G.simT) { G.jamRoad = r.name; G.jamT = G.simT + 90; const h = env.hour; toast(`🚦 ${h < 12 ? '출근길' : h < 16 ? '낮' : '퇴근길'} 정체 — <b>${r.name}</b> 가다 서다 해요${G.P.spec.type === 'bus' ? ' · 버스전용차로를 이용해요' : ''}`, 'info', 3200); }
   } else { lim.classList.add('hidden'); rn.innerHTML = ''; }
+}
+// 🌧️ 앞유리 빗방울: 운전석 · 실내 시점에서 비가 오면 유리에 물방울이 맺히고, 달리면 위로 밀려 흐르고, 와이퍼가 지나간 자리는 닦여요
+const rainCv = document.createElement('canvas'); rainCv.id = 'rainglass'; document.body.insertBefore(rainCv, dashHi);
+const RG = { drops: [], lastF: 0, spr: null, w: 0, h: 0, on: false, acc: 0 };
+function rainSprite() {
+  const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(20, 18, 2, 24, 24, 22);
+  gr.addColorStop(0, 'rgba(255,255,255,0.8)'); gr.addColorStop(0.3, 'rgba(215,228,240,0.42)'); gr.addColorStop(0.72, 'rgba(110,130,150,0.38)'); gr.addColorStop(0.9, 'rgba(20,28,36,0.6)'); gr.addColorStop(1, 'rgba(20,28,36,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(24, 24, 22, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.arc(17, 15, 3.2, 0, Math.PI * 2); g.fill();
+  return c;
+}
+function rainGlass(dt, camName) {
+  const P = G.P, rain = env && env.w ? env.w.rain || 0 : 0;
+  const inside = !P.onFoot && (camName === 'driver' || camName === 'interior') && G.state === 'play';
+  const show = inside && (rain > 0 || RG.drops.length > 0);
+  if (!show) { if (RG.on) { RG.on = false; rainCv.style.display = 'none'; RG.drops.length = 0; } return; }
+  if (!RG.on) { RG.on = true; rainCv.style.display = 'block'; }
+  const sc = LITE ? 0.45 : 0.6, W2 = Math.round(innerWidth * sc), H2 = Math.round(innerHeight * sc);
+  if (RG.w !== W2 || RG.h !== H2) { rainCv.width = RG.w = W2; rainCv.height = RG.h = H2; }
+  if (!RG.spr) RG.spr = rainSprite();
+  const sim = P.sim, kmh = Math.abs(sim.kmh || 0), bus = P.spec.type === 'bus', glassB = H2 * (bus ? 0.6 : 0.55); // 유리 아래 끝 (계기판 위)
+  const roofed = G.road && (G.road.tunnel || G.road.under); // 터널 · 고가 밑은 안 맞아요
+  // 새 물방울
+  if (rain > 0 && !roofed) {
+    RG.acc += dt * rain * (48 + kmh * 1.1) * (LITE ? 0.8 : 1);
+    while (RG.acc >= 1 && RG.drops.length < (LITE ? 170 : 260)) { RG.acc -= 1; RG.drops.push({ x: Math.random() * W2, y: Math.random() * glassB, r: (2.6 + Math.random() * Math.random() * 8) * (W2 / 640), a: 0, vy: 0 }); }
+    if (RG.acc > 5) RG.acc = 0;
+  }
+  // 움직임: 빠르면 위 · 바깥으로, 서 있으면 큰 방울이 아래로 흘러요
+  const up = Math.max(0, kmh - 25) * 0.9 * (W2 / 640), cx = W2 / 2;
+  for (const d of RG.drops) {
+    d.a = Math.min(1, d.a + dt * 4);
+    if (up > 0) { d.y -= up * dt * (0.4 + d.r * 0.15); d.x += (d.x - cx) / W2 * up * dt * 0.8; }
+    else if (d.r > 4 * (W2 / 640)) { d.vy = Math.min(26, d.vy + dt * 6); d.y += d.vy * dt; }
+  }
+  // 와이퍼: 피벗 두 개(왼쪽 · 가운데)에서 쓸고 지나간 각도 안의 물방울 지우기 (f: 0 누운 자리 → 1 끝까지)
+  const f = P.wiper ? 0.5 - 0.5 * Math.cos(P.wiperPh) : 0;
+  if (P.wiper && Math.abs(f - RG.lastF) > 1e-4) {
+    const a0 = Math.min(f, RG.lastF) * 1.35 - 0.06, a1 = Math.max(f, RG.lastF) * 1.35 + 0.06, R = W2 * 0.5;
+    const piv = [[W2 * 0.16, glassB + H2 * 0.08], [W2 * 0.6, glassB + H2 * 0.08]];
+    RG.drops = RG.drops.filter((d) => { for (const [px, py] of piv) { const dx = d.x - px, dy = py - d.y, rr = Math.hypot(dx, dy), th = Math.atan2(dy, dx); if (rr < R && th >= a0 && th <= a1) return false; } return true; });
+  }
+  RG.lastF = f;
+  RG.drops = RG.drops.filter((d) => d.y > -10 && d.y < glassB + 6 && d.x > -10 && d.x < W2 + 10);
+  // 그리기
+  const g = rainCv.getContext('2d');
+  g.clearRect(0, 0, W2, H2);
+  g.save(); g.beginPath(); g.rect(0, 0, W2, glassB); g.clip();
+  if (rain > 0 && !roofed) { g.fillStyle = `rgba(170,185,200,${Math.min(0.16, RG.drops.length / 1800)})`; g.fillRect(0, 0, W2, glassB); } // 젖은 유리 뿌옇게
+  for (const d of RG.drops) {
+    g.globalAlpha = d.a;
+    if (up > 30 && d.r > 2) { g.save(); g.translate(d.x, d.y); g.scale(1, 1 + Math.min(1.6, up / 60)); g.drawImage(RG.spr, -d.r, -d.r, d.r * 2, d.r * 2); g.restore(); }
+    else g.drawImage(RG.spr, d.x - d.r, d.y - d.r, d.r * 2, d.r * 2);
+  }
+  g.restore(); g.globalAlpha = 1;
+  // 와이퍼 날 (화면에도 지나가는 게 보이게)
+  if (P.wiper && f > 0.01) {
+    g.strokeStyle = 'rgba(12,13,15,0.95)'; g.lineWidth = Math.max(4, W2 * 0.013); g.lineCap = 'round';
+    for (const [px, py] of [[W2 * 0.16, glassB + H2 * 0.08], [W2 * 0.6, glassB + H2 * 0.08]]) { const th = f * 1.35, L = W2 * 0.47; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(th) * L, py - Math.sin(th) * L); g.stroke(); }
+  }
 }
 function updateHud(dt) {
   const P = G.P, sim = P.sim;

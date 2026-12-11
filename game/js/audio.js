@@ -219,21 +219,51 @@ export class GameAudio {
     src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
   }
   thunk(when = 0, gain = 0.35) { if (!this.ctx) return; const c = this.ctx; setTimeout(() => this.burst(0.18, 110, 'lowpass', gain, 1.2), when * 1000); this.tone(70, 0.15, 'sine', gain * 0.5, when); }
-  // 버스 문 (뉴 슈퍼 에어로시티 같은 시내버스 느낌)
-  //  앞문(접이식): 열림 "치익~ 탁" · 닫힘 "치익 — 쿵"
-  //  뒷문(하차문): 열리고 닫히는 동안 "삐— 삐—" 경고 부저가 이어지고, 공기 빠지는 "푸슉" + 문 끝 "철컥"
+  // 버스 문 — 실제 시내버스(공기압 문) 소리 순서대로:
+  //  ① 전자 밸브 "딸깍" → ② 공기 빠지는 "푸쉬이익" (처음 세고 점점 낮아짐) → ③ 문짝이 움직이는 "드르륵" → ④ 끝에서 "덜컹"(열림) / 고무 패킹 "쿵"(닫힘) → ⑤ 남은 공기 "칙"
+  //  뒷문(하차문)은 열리고 닫히는 동안 "삐익— 삐익—" 경고 부저가 계속 울려요
+  airSweep(dur, f0, f1, gain, when = 0, q = 0.9) {
+    if (!this.ctx) return;
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.noiseBuf; const t0 = c.currentTime + when;
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 700;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.025); g.gain.setValueAtTime(gain, t0 + dur * 0.18); g.gain.exponentialRampToValueAtTime(gain * 0.35, t0 + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
+  }
+  valve(when = 0, g = 0.22) { this.burst(0.025, 3800, 'highpass', g, 1, when); this.tone(2100, 0.03, 'square', g * 0.12, when); }
+  doorRoll(dur, when = 0, g = 0.09) { this.burst(dur, 260, 'lowpass', g, 0.7, when); for (let i = 0; i < 4; i++) this.burst(0.03, 1200, 'bandpass', g * 0.6, 3, when + (i / 4) * dur); }
+  doorBuzzer(n, when = 0) { // 하차문 경고 부저: 2.3kHz 쪽 "삐익" (조금 떨림) · 0.22초 울리고 0.16초 쉼
+    if (!this.ctx) return;
+    const c = this.ctx;
+    for (let i = 0; i < n; i++) {
+      const t0 = c.currentTime + when + i * 0.38, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), bp = c.createBiquadFilter();
+      o.type = 'square'; o.frequency.setValueAtTime(2320, t0); o.frequency.linearRampToValueAtTime(2260, t0 + 0.22); o2.type = 'sine'; o2.frequency.value = 1160;
+      bp.type = 'bandpass'; bp.frequency.value = 2300; bp.Q.value = 2.2;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.11, t0 + 0.012); g.gain.setValueAtTime(0.11, t0 + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.23);
+      o.connect(bp); o2.connect(g); bp.connect(g); g.connect(this.master); o.start(t0); o2.start(t0); o.stop(t0 + 0.26); o2.stop(t0 + 0.26);
+    }
+  }
   door(open = true, rear = false) {
     if (!this.ctx) return;
     if (!rear) {
-      if (open) { this.hiss(0.85, 3400, 0.3); this.thunk(0.5, 0.26); }
-      else { this.hiss(0.7, 3000, 0.26, 0.05); this.thunk(0.75, 0.38); }
+      // 앞문 (접이식 · 두 짝)
+      this.valve(0);
+      if (open) {
+        this.airSweep(0.95, 4200, 1600, 0.34, 0.03); this.doorRoll(0.55, 0.12); this.thunk(0.68, 0.24); this.burst(0.06, 900, 'bandpass', 0.1, 2, 0.72); this.airSweep(0.35, 2400, 1800, 0.08, 0.85);
+      } else {
+        this.airSweep(0.8, 4600, 2000, 0.3, 0.03); this.doorRoll(0.6, 0.1); this.thunk(0.74, 0.42); this.burst(0.12, 180, 'lowpass', 0.3, 1, 0.75); this.airSweep(0.22, 3600, 2600, 0.12, 0.92);
+      }
       return;
     }
-    // 뒷문 부저: 1.8kHz 가까운 사각파 "삐—" 0.32초씩, 1.6초 동안
-    const beeps = open ? 4 : 5;
-    for (let i = 0; i < beeps; i++) { this.tone(1760, 0.32, 'square', 0.04, i * 0.48); this.tone(880, 0.32, 'sine', 0.025, i * 0.48); }
-    if (open) { this.hiss(0.6, 2600, 0.34, 0.08); this.burst(0.25, 900, 'bandpass', 0.12, 2); this.thunk(0.95, 0.22); }
-    else { this.hiss(0.9, 2400, 0.3, 0.9); this.thunk(1.85, 0.42); this.burst(0.08, 3200, 'highpass', 0.15); }
+    // 뒷문 (슬라이딩 플러그문 · 하차문)
+    this.doorBuzzer(open ? 5 : 6, 0);
+    this.valve(0.05);
+    if (open) {
+      this.airSweep(1.1, 3800, 1400, 0.3, 0.08); this.doorRoll(0.9, 0.25, 0.07); this.thunk(1.15, 0.2); this.burst(0.05, 1500, 'bandpass', 0.08, 3, 1.2);
+    } else {
+      this.airSweep(0.7, 4200, 2200, 0.22, 0.6); this.doorRoll(0.9, 0.7, 0.07); this.thunk(1.7, 0.4); this.burst(0.14, 170, 'lowpass', 0.28, 1, 1.72); this.airSweep(0.28, 3800, 2800, 0.1, 1.9);
+    }
   }
   airBrake() { this.hiss(0.55, 4200, 0.22); } // 정차 후 브레이크 공기 빠지는 소리
   kneel(down) { this.hiss(down ? 1.3 : 1.0, down ? 1800 : 2400, 0.16); }
