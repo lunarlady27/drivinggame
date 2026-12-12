@@ -490,9 +490,10 @@ function stopNameFor(L) {
   e.stopName = name;
   return name;
 }
-function ensureStop(L) {
+function ensureStop(L, sHint) {
   if (L.stop) return L.stop;
-  const s = L.s0 + (L.s1 - L.s0) * 0.45;
+  // 실제 정류장 자리(길 따라 위치)에 세워요 — 없으면 길 가운데쯤
+  const s = sHint != null && L.s1 - L.s0 > 24 ? Math.max(L.s0 + 8, Math.min(L.s1 - 12, sHint)) : L.s0 + (L.s1 - L.s0) * 0.45;
   // 중앙버스전용차로: 정류장은 1차로(버스) 오른쪽, 2차로 자리에 놓인 섬(교통섬 승강장)
   const lat = L.cbus ? L.median / 2 + LANE_W + 0.05 : L.median / 2 + L.n * LANE_W + L.edge.shoulder;
   const P2 = (ss, la) => ({ x: L.from.x + L.dir.x * ss + L.right.x * la, z: L.from.z + L.dir.z * ss + L.right.z * la });
@@ -598,7 +599,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a6';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a7';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -808,13 +809,14 @@ function realStopsOn(list, links, fwdN = 0) {
       if (e.elevated || e.ramp || e.kind === 'highway' || L.s1 - L.s0 < 14) continue;
       const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z);
       const side = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z;
-      const sc = d + (side < -2 ? 25 : 0) + t * 0.02;
+      // 반대 방향 길(정류장이 왼쪽)에는 거의 붙이지 않아요 — 버스가 지나가는 쪽 길가에
+      const sc = d + (side < -1.5 ? 48 : side < 0.5 ? 6 : 0) + t * 0.02;
       if (sc < bd) { bd = sc; best = L; bk = k; }
       if (t > 400 && best) break;
     }
     if (!best) continue;
     from = bk;
-    const st = ensureStop(best);
+    const st = ensureStop(best, (x - best.from.x) * best.dir.x + (z - best.from.z) * best.dir.z);
     if (!st.real) { st.name = name; st.real = true; usedStopNames.set(name, 1); }
     if (stops[stops.length - 1] !== st) stops.push(st);
   }
@@ -4269,8 +4271,8 @@ W.dbgRealRoute = (id) => realRoute(GP.routes.find((r) => r.id === id));
 W.dbgRegister = (R0) => registerRoute(R0);
 function realRoute(r) {
   // 2026.10.31 개편 실제 노선: 기점 → 종점 정류장 그대로, 돌아올 땐 반대편 정류장 (한 대가 기점 ↔ 종점 왕복)
-  if (r.back && r.city) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: W.custom ? 1 : 2, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: false };
-  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: W.custom ? 1 : 2, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
+  if (r.back && r.city) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 1, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: false };
+  if (r.back) return { type: r.type, id: r.id, name: r.name, dest: r.dest, from: r.from, to: r.to, company: r.company, interval: r.interval, real: true, gj: true, loop: true, realStops: [...r.stops, ...r.back], fwdN: r.stops.length, pathStep: 1, color: (GJ_TYPE[r.type] || {}).color || ROUTE_COLORS[r.type], livery: (GJ_TYPE[r.type] || {}).livery || BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
   return { type: r.type, id: r.id, name: r.name, dest: r.dest, company: r.company, real: true, loop: true, realStops: r.keys ? [...r.stops, ...r.stops.slice(0, -1).reverse()] : r.stops, keys: !!r.keys, stopDB: r.keys ? stopDB : null, color: ROUTE_COLORS[r.type], livery: BUS_TYPES[r.type].livery, express: BUS_TYPES[r.type].stopEvery > 1 };
 }
 // 지역 노선 정의 → 노선 자료 (지도를 받기 전에도 목록에 보이게)

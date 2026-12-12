@@ -25,6 +25,7 @@ import { initMapEdit, myMapToPlay, playMyMap } from './mapedit.js';
 import { initStory, storyOn, storyGate, renderCard as storyCard } from './story.js';
 import { initGod, openGod } from './godmode.js';
 import { initDaily } from './daily.js';
+import { initRealSigns, updateRealSigns } from './realsigns.js';
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
@@ -374,6 +375,7 @@ async function boot() {
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
     await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos, customMap: MYMAP });
+    initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
     prog(0.95, '차들을 도로에 놓는 중...');
@@ -1703,7 +1705,7 @@ function updatePlay(dt) {
           : `<div class="bd-row ${o.st}"><i>${lab}</i><b>${mn(o.min)}</b><small>${o.stops}정류장${o.real ? ' <span class="bd-real">👀</span>' : ''}</small></div>`;
         const ns = gp.nextStop();
         el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
-          <div class="bd-next">다음 정류장<b>${G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
+          <div class="bd-next">다음 정류장<b>${G.mission && G.mission.home ? "🅿️ " + G.mission.home.name : G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
           ${I.term ? `<div class="bd-row depot"><i>🕐 이번 차</i><b>${I.term.dep}</b><small>출발 · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + '분 뒤' : I.term.left > -2 ? '지금' : Math.round(-I.term.left) + '분 늦음'}</small></div>` : ''}
           ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row(I.term ? '▼ 다음 차' : '▼ 뒷차', I.rear)}
           ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}
@@ -2000,6 +2002,7 @@ function updatePlay(dt) {
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
   traffic.hour = env.hour;
   traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
+  if (G.P && G.P.sim) updateRealSigns(dt, G.P.sim.x, G.P.sim.z);
   if (!mp.active && race && race.on && !race.R.solo) race.clear();
   if (race && race.on && (race.R.solo || !mp.active)) race.update(dt);
   if (mp.active) {
@@ -2719,7 +2722,9 @@ function missionNav() {
   if (!m || S.settings.navAuto === false) return;
   if (nav.active && !nav.auto) return;
   let key = null, dest = null, routeFn = null;
-  if (m instanceof BusRouteMission && !m.done) {
+  if (m instanceof BusRouteMission && !m.done && m.home) {
+    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true };
+  } else if (m instanceof BusRouteMission && !m.done) {
     const st = m.stop; key = 'bus:' + m.idx;
     dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true };
     routeFn = (from) => busRoutePlan(m, from);
@@ -2783,7 +2788,8 @@ function updateHudProj(info) {
     const gi = M.gap && M.gap.info, adv = gi && gi.adv ? gi.adv.k : '';
     const gapTxt = !gi ? '' : adv === 'slow' ? '<em class="w">앞차 가까움 · 천천히</em>' : adv ? '<em class="w">조금 서둘러요</em>' : '<em class="ok">배차 정상</em>';
     const icons = `${P.bell ? '<em class="bell">🔔 정차</em>' : ''}${P.obj.doors.some((x) => x.target > 0) ? '<em>🚪 문 열림</em>' : ''}`;
-    busRow = `<div class="hp-bus"><span>🚏 ${st ? st.name : '-'}</span><b>${M.state === 'stopped' ? '정차 중' : d >= 1000 ? (d / 1000).toFixed(1) + 'km' : d + 'm'}</b>${icons}${gapTxt}</div>${G.hintT > 0 && $('#hint').textContent ? `<div class="hp-hint">${$('#hint').textContent}</div>` : ''}`;
+    const hd = M.home ? Math.round(M.homeD || 0) : 0;
+    busRow = M.home ? `<div class="hp-bus"><span>🅿️ 회송 · ${M.home.name}</span><b>${hd >= 1000 ? (hd / 1000).toFixed(1) + 'km' : hd + 'm'}</b>${icons}</div>` : `<div class="hp-bus"><span>🚏 ${st ? st.name : '-'}</span><b>${M.state === 'stopped' ? '정차 중' : d >= 1000 ? (d / 1000).toFixed(1) + 'km' : d + 'm'}</b>${icons}${gapTxt}</div>${G.hintT > 0 && $('#hint').textContent ? `<div class="hp-hint">${$('#hint').textContent}</div>` : ''}`;
   }
   const html = `<div class="hp-row">${navh}<div class="hp-spd ${over ? 'over' : ''}"><b>${kmh}</b><small>km/h</small></div>${lim ? `<div class="hp-lim ${over ? 'over' : ''}">${lim}</div>` : ''}${ad}</div>${busRow}${lanes}`;
   if (html !== lastHudProj) { el.innerHTML = html; lastHudProj = html; }

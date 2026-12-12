@@ -232,7 +232,9 @@ export class Nav {
 
   // ---------- 장소 목록 ----------
   places() {
-    if (this._places) return this._places;
+    const pk = W.realPois ? W.realPois.length : 0;
+    if (this._places && this._placesK === pk) return this._places;
+    this._placesK = pk;
     const out = [];
     const add = (name, cat, icon, x, z, extra = {}) => out.push({ name, cat, icon, x, z, sub: `${guAt(x, z)} ${dongAt(x, z)}`, cho: chosung(name), kw: extra.kw || '', ...extra });
     for (const l of W.landmarks) {
@@ -243,6 +245,12 @@ export class Nav {
         continue;
       }
       add(l.name, 'poi', l.poi === '학교' ? '🏫' : l.poi === '시장' ? '🛒' : l.poi === '교통' ? '🚉' : l.poi === '공원' ? '🌳' : l.poi === '관광' ? '⛰️' : '📍', l.x, l.z, { kw: l.poi || '명소' });
+    }
+    // 🏪 실제 가게 · 관공서 (오픈스트리트맵)
+    if (W.realPois) {
+      const IC = { shop: ['🛍️', '가게 쇼핑'], food: ['🍽️', '식당 음식'], cafe: ['☕', '카페'], bank: ['🏦', '은행'], gov: ['🏛️', '관공서 구청 동사무소'], med: ['🏥', '병원 약국'], edu: ['🏫', '학교 학원 도서관'], hotel: ['🛏️', '숙소 호텔'], fuel: ['⛽', '주유소'] };
+      const have = new Set(out.map((o) => o.name));
+      for (const [nm, c, x, z] of W.realPois) { if (have.has(nm) && c !== 'shop' && c !== 'food' && c !== 'cafe') continue; const I = IC[c] || ['📍', '']; add(nm, 'poi', I[0], x, z, { kw: I[1] }); }
     }
     const seen = new Set();
     for (const st of W.stops) {

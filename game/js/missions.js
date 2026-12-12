@@ -61,6 +61,12 @@ function findDepot(R, p0, any = false, maxD = 3500) {
   const best = deps.sort((a, b) => near(a) - near(b))[0];
   return any || near(best) < maxD ? best : null;
 }
+// 노선 기점 · 종점 차고지 (회사 차고지가 멀면): 정류장 근처 길가 회차지
+function termDepot(name, L, s) {
+  if (!L) return null;
+  const p = lanePos(L, L.n - 1, s);
+  return { name, spawn: { x: p.x, z: p.z, h: L.heading }, term: true };
+}
 // 🧓 특별한 손님들
 const STORIES = [
   { icon: '👵', who: '할머니', text: '지팡이를 짚은 할머니가 천천히 타세요. 앉으실 때까지 문을 열고 기다려 주세요', wait: 5, thanks: '할머니: "기사 양반, 고마워요~"' },
@@ -92,7 +98,8 @@ export class BusRouteMission {
     const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
     let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)
-    const dep = this.opts.precision || this.opts.noDepot ? null : findDepot(R, p, !!this.opts.forceDepot, R.oneWay ? 1500 : 3500);
+    // 버스 운행은 언제나 차고지에서 출발 → 마지막 정류장 뒤 차고지로 입고 (정차 연습만 노선 위에서)
+    const dep = this.opts.precision || this.opts.noDepot ? null : (findDepot(R, p, false, 4000) || termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6));
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
@@ -166,6 +173,7 @@ export class BusRouteMission {
     this.t += dt;
     const P = ctx.P, sim = P.sim, obj = P.obj;
     const st = this.stop;
+    if (this.home) return this.homeTick(dt, ctx);
     // ⏩ 급행: 서지 않는 정류장을 지나갈 때 알려 줘요
     if (this.route.passStops && (this.passT = (this.passT || 0) - dt) <= 0) {
       this.passT = 0.4; this.passed = this.passed || new Set();
@@ -549,6 +557,7 @@ export class BusRouteMission {
     return d > 0 && d <= 4;
   }
   guide(ctx) {
+    if (this.home) return `🅿️ 회송 중 — ${this.home.name}까지 ${Math.round(this.homeD || 0)}m (내비를 따라가요)`;
     const info = ctx.road;
     const R = this.route;
     if (!info || !info.link) return '노선 경로로 돌아가세요 (미니맵의 노선 색 선을 따라가요)';
@@ -576,10 +585,31 @@ export class BusRouteMission {
     this.cleanupStop(st);
     this.next();
   }
+  // 🅿️ 마지막 정류장 뒤: 회송 → 차고지 입고까지 해야 끝나요
+  goHome() {
+    const ctx = this.ctx, R = this.route, last = R.stops[Math.min(R.stops.length - 1, this.maxStops - 1)];
+    const at = last ? last.door : { x: ctx.P.sim.x, z: ctx.P.sim.z };
+    // 가까운(4km) 회사 차고지 → 없으면 처음 출발한 차고지가 가까우면 거기 → 아니면 종점 차고지(종점 정류장 조금 앞)
+    let dep = findDepot(R, at, false, 4000);
+    if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = this.depot;
+    if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
+    if (!dep) return false;
+    this.home = dep; this.state = 'home'; this.homeT = 0;
+    const obj = ctx.P.obj; if (obj.setSign) obj.setSign(R.id, '회송 · 차고지', R.color); if (obj.setInner) obj.setInner('회송 차량입니다');
+    const km = Math.hypot(dep.spawn.x - ctx.P.sim.x, dep.spawn.z - ctx.P.sim.z) / 1000;
+    ctx.toast(`🏁 마지막 정류장까지 운행 끝! 이제 <b>회송</b> — 🅿️ <b>${dep.name}</b>로 돌아가 주차하면 끝나요 (약 ${km.toFixed(1)}km)`, 'good', 5500);
+    return true;
+  }
+  homeTick(dt, ctx) {
+    const sim = ctx.P.sim, d = Math.hypot(this.home.spawn.x - sim.x, this.home.spawn.z - sim.z);
+    this.homeD = d; this.homeT += dt;
+    if (d < 16 && Math.abs(sim.kmh) < 2) { this.stats.home = true; ctx.toast(`🅿️ ${this.home.name} 입고 완료! 수고했어요`, 'good', 3000); return this.finish(); }
+    if (d < 60 && !this.homeNear) { this.homeNear = true; ctx.toast('🅿️ 차고지 다 왔어요 — 주차 칸에 천천히 세워요', 'info', 2600); }
+  }
   next() {
     this.state = 'drive'; this.bell = false;
     this.idx++;
-    if (this.idx >= this.maxStops) return this.finish();
+    if (this.idx >= this.maxStops) { if (!this.home && !this.opts.precision && !this.opts.noDepot && this.goHome()) return; return this.finish(); }
     if (this.stop.waiting === 0 && Math.random() < (this.opts.shift ? 0.2 : 0.35)) this.stop.waiting = Math.round((1 + Math.floor(Math.random() * (this.opts.shift ? 2 : 3))) * evMul());
     this.announce(false);
   }
@@ -617,6 +647,7 @@ export class BusRouteMission {
         ...(this.opts.precision ? [['평균 정차 정확도', (this.stats.prec.reduce((a, b) => a + b, 0) / Math.max(1, this.stats.prec.length)).toFixed(0) + '점']] : []),
         ...(this.opts.schedule ? [['승객 만족도', Math.round(this.stats.sat) + '%']] : []),
         this.bestRow,
+        ...(this.stats.home ? [['🅿️ 차고지', `${this.home.name} 입고 완료`]] : []),
         ...(this.route.express ? [['⏩ 급행 통과 정류장', (this.stats.pass || 0) + '곳']] : []),
         ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)],
         ...(shiftPay ? [[this.opts.shift === 'first' ? '🌅 첫차 수당' : '🌙 막차 수당', won(shiftPay)]] : []),
@@ -626,6 +657,7 @@ export class BusRouteMission {
     });
   }
   minimap() {
+    if (this.home) return { path: this.route.drawLinks || this.route.links, color: this.route.color, stops: this.route.stops, target: { x: this.home.spawn.x, z: this.home.spawn.z } };
     return { path: this.route.drawLinks || this.route.links, color: this.route.color, stops: this.route.stops, current: this.stop, target: this.stop.door };
   }
   dispose(scene) {
