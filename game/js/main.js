@@ -1613,7 +1613,8 @@ let fpsAcc = 0, fpsN = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = (now - last) / 1000;
-  const dt = Math.min(0.05, rawDt); last = now;
+  // 느린 기기(태블릿)에서도 게임 시간이 실제 시간대로: 1초에 10장까지는 그대로 따라가요 (물리는 안에서 잘게 나눠 계산)
+  const dt = rawDt > 0.5 ? 0.016 : Math.min(0.1, rawDt); last = now;
   fpsAcc += rawDt; fpsN++; perfTick(rawDt);
   if (fpsAcc > 0.5) { const f = $('#fps'); f.classList.toggle('hidden', !S.settings.fps); f.textContent = `${(fpsAcc / fpsN * 1000).toFixed(1)} ms (${Math.round(fpsN / fpsAcc)} fps)`; fpsAcc = 0; fpsN = 0; }
   G.frame++;
@@ -2454,7 +2455,7 @@ function perfTick(rawDt) {
   PERF.fps = fps;
   if (S.settings.autoRes === false) return;
   let pr = PERF.pr;
-  if (fps < 45) pr = Math.max(S.settings.sharp ? 1 : 0.8, pr - (fps < 30 ? 0.12 : 0.06)); // 너무 흐려지지 않게 아래 한계를 올렸어요
+  if (fps < 45) pr = Math.max(S.settings.sharp ? 1 : LITE && fps < 24 ? 0.6 : 0.8, pr - (fps < 30 ? 0.12 : 0.06)); // 태블릿이 많이 버벅이면 더 낮춰요 // 너무 흐려지지 않게 아래 한계를 올렸어요
   else if (fps > 57) pr = Math.min(PERF.base, pr + 0.05);
   PERF.slow = fps < 40 ? Math.min(3, PERF.slow + 1) : Math.max(0, PERF.slow - 1);
   if (Math.abs(pr - PERF.pr) > 0.01) { PERF.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); }
