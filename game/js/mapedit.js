@@ -25,7 +25,7 @@ const ED = { m: null, tool: 'road', cls: 3, one: false, bt: 'house', sel: null, 
 let cv = null, g = null, raf = 0, app = null;
 
 // ---------- 지도 자료 ----------
-function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], s: [], r: [], sig: {}, start: null }; }
+function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], p: [], s: [], r: [], sig: {}, start: null }; }
 const maps = () => (S.myMaps = S.myMaps || []);
 function snapshot() { ED.undo.push(JSON.stringify(ED.m)); if (ED.undo.length > 40) ED.undo.shift(); ED.dirty = true; }
 function undo() { const s = ED.undo.pop(); if (!s) return hint('더 되돌릴 게 없어요'); ED.m = JSON.parse(s); ED.sel = null; ED.draw = []; panel(); redraw(); }
@@ -105,6 +105,7 @@ function fillBuildings() {
       const cx = A[0] + ux * s + uz * off * side, cz = A[1] + uz * s - ux * off * side;
       if (!roadClear(cx, cz, Math.max(w, dd) / 2 - 1.5)) continue;
       if (cent.some((c) => Math.hypot(c[0] - cx, c[1] - cz) < Math.max(w, dd) * 0.85)) continue;
+      if ((ED.m.p || []).some((r) => cx > r[0] - 6 && cx < r[2] + 6 && cz > r[1] - 6 && cz < r[3] + 6)) continue;
       const h = Math.round(BT[t][2] * (0.8 + Math.random() * 0.45));
       ED.m.b.push([t, h, ...rectPoly(cx, cz, w, dd, ang)]); cent.push([cx, cz]); made++;
       if (ED.m.b.length > 2400) break;
@@ -123,6 +124,7 @@ function gridTown() {
     m.e.push([id(i, j), id(i, j + 1), cls(i, i === 0 || i === N - 1), 0, i === 2 ? '빛고을대로' : NAMES[i] + '로']);
     m.e.push([id(j, i), id(j + 1, i), cls(i, i === 0 || i === N - 1), 0, i === 2 ? '해님대로' : NAMES[5 + i] + '길']);
   }
+  m.p = [[o + B + 12, o + B + 12, o + 2 * B - 12, o + 2 * B - 12]];
   ED.m = m; fillBuildings(); ED.undo = [];
   // 정류장 6개 + 순환 노선 1개
   const sp = [[o + 2 * B, o + 65], [o + 2 * B, o + B + 65], [o + 2 * B, o + 3 * B - 65], [o + 3 * B, o + 4 * B - 65], [o + 4 * B, o + 2 * B + 65], [o + 3 * B - 65, o + 2 * B]];
@@ -165,6 +167,7 @@ export function meToWorld(m) {
   for (const e of m.e) if (e && m.n[e[0]] && m.n[e[1]]) ways.push([e[2], e[3] ? 8 : 0, node(e[0]), node(e[1]), [], nm(e[4])]);
   const blds = [], bt = [];
   for (const b of m.b) { const t = b[0] || null, out = [Math.max(3, +b[1] || 7)]; for (let k = 2; k < b.length; k += 2) out.push(b[k] + OX, b[k + 1] + OZ); if (out.length >= 7) { blds.push(out); bt.push(t); } }
+  const parks = (m.p || []).map((r) => [r[0] + OX, r[1] + OZ, r[2] + OX, r[3] + OZ]);
   const water = m.w.map((r) => ['lake', r[0] + OX, r[1] + OZ, r[2] + OX, r[1] + OZ, r[2] + OX, r[3] + OZ, r[0] + OX, r[3] + OZ]);
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   const ext = (x, z) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; };
@@ -177,7 +180,7 @@ export function meToWorld(m) {
     const st = r.stops.map(stopXZ).filter(Boolean);
     return { type: r.type || 'trunk', id: String(r.id), name: String(r.id), dest: `${st[0][0]} ↔ ${st[st.length - 1][0]}`, from: st[0][0], to: st[st.length - 1][0], company: 'dh', interval: r.iv || 12, stops: st, back: st.slice(0, -1).reverse() };
   });
-  return { name: m.name, nodes, ways, names, blds, bt, water, rail: [], bounds: [cx - hx, cx + hx, cz - hz, cz + hz], sig, start: m.start ? [m.start[0] + OX, m.start[1] + OZ, m.start[2] || 0] : (nodes[0] ? [nodes[0][0], nodes[0][1], 0] : [OX, OZ, 0]), gp: { routes, pois: [], stops: null } };
+  return { name: m.name, nodes, ways, names, blds, bt, water, parks, rail: [], bounds: [cx - hx, cx + hx, cz - hz, cz + hz], sig, start: m.start ? [m.start[0] + OX, m.start[1] + OZ, m.start[2] || 0] : (nodes[0] ? [nodes[0][0], nodes[0][1], 0] : [OX, OZ, 0]), gp: { routes, pois: [], stops: null } };
 }
 export function myMapToPlay() {
   let id = null; try { id = localStorage.getItem('rk_mymap'); } catch (e) { /* 무시 */ }
@@ -192,9 +195,30 @@ export function playMyMap(id) {
   setTimeout(() => location.reload(), 120);
 }
 
+// ---------- 지도 코드 (다른 기기와 나누기) ----------
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function pipe(u8, T) { const r = new Response(new Blob([u8]).stream().pipeThrough(new T('gzip'))); return new Uint8Array(await r.arrayBuffer()); }
+export async function mapToCode(m) {
+  const raw = new TextEncoder().encode(JSON.stringify(m));
+  try { if (typeof CompressionStream !== 'undefined') return 'BGM1:' + b64(await pipe(raw, CompressionStream)); } catch (e) { /* 그대로 */ }
+  return 'BGM0:' + b64(raw);
+}
+export async function codeToMap(code) {
+  code = String(code || '').replace(/\s+/g, '');
+  const k = code.slice(0, 5), body = code.slice(5);
+  let raw;
+  if (k === 'BGM1:') raw = await pipe(unb64(body), DecompressionStream); else if (k === 'BGM0:') raw = unb64(body); else throw new Error('지도 코드가 아니에요');
+  const m = JSON.parse(new TextDecoder().decode(raw));
+  if (!m || !Array.isArray(m.n) || !Array.isArray(m.e)) throw new Error('지도 코드가 망가졌어요');
+  for (const k2 of ['b', 'w', 'p', 's', 'r']) if (!Array.isArray(m[k2])) m[k2] = [];
+  m.sig = m.sig || {}; m.id = 'm' + Date.now().toString(36); m.name = String(m.name || '받은 지도').slice(0, 20);
+  return m;
+}
+
 // ---------- 화면 ----------
 const $ = (s, r = document) => r.querySelector(s);
-const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['sig', '🚦', '신호등'], ['bld', '🏢', '건물'], ['water', '🌊', '물'], ['stop', '🚏', '정류장'], ['route', '🚌', '노선'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
+const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['sig', '🚦', '신호등'], ['bld', '🏢', '건물'], ['park', '🌳', '공원'], ['water', '🌊', '물'], ['stop', '🚏', '정류장'], ['route', '🚌', '노선'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
 function hint(t) { const h = $('#me-hint'); if (h) { h.innerHTML = t; h.classList.add('show'); clearTimeout(hint.t); hint.t = setTimeout(() => h.classList.remove('show'), 3200); } }
 function persist() {
   const L = maps(), m = ED.m; cleanup();
@@ -241,7 +265,9 @@ function renderList() {
       <button data-new="here" ${here ? '' : 'disabled'}><i>📍</i><b>지금 우리 동네 복사</b><small>${here ? '내 차 주변 450m 실제 길 · 건물' : '광주에서 운전 중일 때만'}</small></button>
     </div>
     <h3>내 지도 (${L.length}/12)</h3><div class="me-maps">${L.map((q) => `<div class="me-map"><b>${esc(q.name)}</b><small>길 ${q.m.e.filter(Boolean).length} · 건물 ${q.m.b.length} · 정류장 ${q.m.s.length} · 노선 ${q.m.r.length}</small>
-      <button data-open="${q.id}">✏️ 고치기</button><button data-play="${q.id}" class="go">▶ 운전</button><button data-del="${q.id}" class="ghost">🗑️</button></div>`).join('') || '<p class="muted">아직 만든 지도가 없어요</p>'}</div></div>`;
+      <button data-open="${q.id}">✏️ 고치기</button><button data-play="${q.id}" class="go">▶ 운전</button><button data-share="${q.id}">📤 코드</button><button data-del="${q.id}" class="ghost">🗑️</button></div>`).join('') || '<p class="muted">아직 만든 지도가 없어요</p>'}</div>
+    <h3>📥 지도 코드로 받기</h3><p class="muted">다른 기기에서 📤 코드를 복사해 와서 붙여 넣으면 그 지도가 생겨요.</p>
+    <div class="me-imp"><textarea id="me-code" rows="3" placeholder="BGM1:로 시작하는 지도 코드를 붙여 넣어요"></textarea><button id="me-import" class="go">📥 받기</button></div><div id="me-out"></div></div>`;
   $('.me-back', root).onclick = () => show('title');
   if ($('#me-home')) $('#me-home').onclick = () => playMyMap(null);
   const open = (m) => { ED.m = m; ED.undo = []; ED.sel = null; ED.draw = []; ED.route = null; ED.tool = m.e.some(Boolean) ? 'hand' : 'road'; ED.dirty = true; render(); setTimeout(fit, 30); };
@@ -253,6 +279,21 @@ function renderList() {
   });
   root.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { const q = L.find((x) => x.id === b.dataset.open); open(JSON.parse(JSON.stringify(q.m))); ED.dirty = false; });
   root.querySelectorAll('[data-play]').forEach((b) => b.onclick = () => playMyMap(b.dataset.play));
+  root.querySelectorAll('[data-share]').forEach((b) => b.onclick = async () => {
+    const q = L.find((x) => x.id === b.dataset.share), code = await mapToCode(q.m), out = $('#me-out', root);
+    let copied = false; try { await navigator.clipboard.writeText(code); copied = true; } catch (e) { /* 직접 복사 */ }
+    out.innerHTML = `<div class="me-codebox"><b>📤 ‘${esc(q.name)}’ 지도 코드 (${(code.length / 1024).toFixed(1)}KB)</b><small>${copied ? '✅ 복사했어요! 다른 기기의 📥 칸에 붙여 넣으세요' : '아래 글자를 길게 눌러 모두 선택 → 복사하세요'}</small><textarea readonly rows="4">${code}</textarea><button class="me-cp">📋 다시 복사</button></div>`;
+    const ta = out.querySelector('textarea'); ta.onclick = () => ta.select();
+    out.querySelector('.me-cp').onclick = async () => { try { await navigator.clipboard.writeText(code); hint('📋 복사했어요'); } catch (e) { ta.select(); hint('길게 눌러 복사하세요'); } };
+    out.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  $('#me-import', root).onclick = async () => {
+    try {
+      const m = await codeToMap($('#me-code', root).value);
+      if (L.length >= 12) return modal('<h3>지도가 12개 꽉 찼어요</h3><p>하나를 지우고 받아 주세요.</p>');
+      L.unshift({ id: m.id, name: m.name, t: Date.now(), m }); save(); renderList(); hint(`📥 ‘${esc(m.name)}’ 지도를 받았어요!`);
+    } catch (e) { modal(`<h3>못 받았어요</h3><p>${esc(e.message || e)}</p>`); }
+  };
   root.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { const q = L.find((x) => x.id === b.dataset.del); if (await confirmBox(`<h3>🗑️ ‘${esc(q.name)}’ 지우기</h3><p>지우면 되돌릴 수 없어요.</p>`)) { S.myMaps = L.filter((x) => x !== q); save(); renderList(); } });
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -282,7 +323,8 @@ function panel() {
       <div class="me-chips">${ME_BLD.map(([k, n, hh]) => `<button data-bt="${k}" class="${(b ? b[0] : ED.bt) === k ? 'sel' : ''}"><b>${n}</b><small>${hh}m</small></button>`).join('')}</div>
       ${b ? `<label class="me-sl"><span>높이 <b>${b[1]}m</b> (${Math.max(1, Math.round(b[1] / 3))}층)</span><input type="range" id="me-bh" min="3" max="200" value="${b[1]}"></label><div class="me-row"><button id="me-brot">↻ 돌리기</button><button id="me-bdel" class="ghost">🗑️ 지우기</button></div>` : ''}
       <button id="me-fill">🏘️ 길 따라 건물 채우기</button>`;
-  } else if (t === 'water') h = `<h4>🌊 물 (호수 · 강)</h4><p class="muted">끌어서 네모난 물을 그려요. 물 위로는 길을 놓지 마세요.</p>`;
+  } else if (t === 'park') h = `<h4>🌳 공원</h4><p class="muted">끌어서 네모난 공원을 그려요. 잔디 · 나무 · 산책길 · 의자가 생겨요.</p>`;
+  else if (t === 'water') h = `<h4>🌊 물 (호수 · 강)</h4><p class="muted">끌어서 네모난 물을 그려요. 물 위로는 길을 놓지 마세요.</p>`;
   else if (t === 'stop') {
     const s = sel && sel.k === 'stop' ? ED.m.s[sel.i] : null;
     h = `<h4>🚏 정류장</h4><p class="muted">길 가까이를 누르면 정류장이 생겨요.</p>${s ? `<label>이름 <input id="me-sname" maxlength="16" value="${esc(s[0])}"></label><button id="me-sdel" class="ghost">🗑️ 지우기</button>` : ''}`;
@@ -380,6 +422,8 @@ function draw() {
   for (let x = Math.floor(ax / step) * step; x <= bx; x += step) { const [sx] = S2(x, 0); g.moveTo(sx, 0); g.lineTo(sx, h); }
   for (let z = Math.floor(az / step) * step; z <= bz; z += step) { const [, sy] = S2(0, z); g.moveTo(0, sy); g.lineTo(w, sy); }
   g.stroke();
+  // 공원
+  for (const r of (m.p || [])) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillStyle = '#4f9a3f'; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); if (sc > 0.4) { g.font = `${Math.max(12, Math.min(22, 7 * sc))}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌳', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); } }
   // 물
   g.fillStyle = '#5aa9e6'; for (const r of m.w) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); }
   // 길: 보도 → 차도 → 가운데 선
@@ -467,7 +511,7 @@ function bindCanvas() {
     const dx = p[0] - start.p[0], dy = p[1] - start.p[1];
     if (Math.hypot(dx, dy) > 8) moved = true;
     if (!moved) return;
-    if (ED.tool === 'bld' || ED.tool === 'water') { ED.rect = [start.p[0], start.p[1], p[0], p[1]]; redraw(); return; }
+    if (ED.tool === 'bld' || ED.tool === 'water' || ED.tool === 'park') { ED.rect = [start.p[0], start.p[1], p[0], p[1]]; redraw(); return; }
     ED.view.cx = start.v.cx + dx / ED.view.sc; ED.view.cz = start.v.cz + dy / ED.view.sc; ED.hover = p; redraw();
   };
   const up = (e) => {
@@ -487,6 +531,7 @@ function rectDone(a, b) {
   if (x1 - x0 < 4 || z1 - z0 < 4) return;
   snapshot();
   if (ED.tool === 'water') { ED.m.w.push([x0, z0, x1, z1].map((v) => Math.round(v))); hint('🌊 물을 그렸어요'); }
+  else if (ED.tool === 'park') { (ED.m.p = ED.m.p || []).push([x0, z0, x1, z1].map((v) => Math.round(v))); hint('🌳 공원을 만들었어요'); }
   else { ED.m.b.push([ED.bt, BT[ED.bt][2], ...rectPoly((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, Math.PI / 2)]); ED.sel = { k: 'bld', i: ED.m.b.length - 1 }; panel(); }
   redraw();
 }
@@ -534,6 +579,7 @@ function tap(x, z) {
     const ni = nearNode(x, z, r); if (ni >= 0) { delNode(ni); cleanup(); redraw(); return; }
     const pe = nearEdge(x, z, r); if (pe) { m.e[pe.k] = null; cleanup(); redraw(); return; }
     const wi = m.w.findIndex((w) => x > w[0] && x < w[2] && z > w[1] && z < w[3]); if (wi >= 0) { m.w.splice(wi, 1); redraw(); return; }
+    const pi = (m.p || []).findIndex((w) => x > w[0] && x < w[2] && z > w[1] && z < w[3]); if (pi >= 0) { m.p.splice(pi, 1); redraw(); return; }
     ED.undo.pop();
   }
 }

@@ -441,7 +441,7 @@ function busSetup(modeId) {
     b.innerHTML = '🛠️ 내 노선 만들기 <small>지도에서 교차로를 차례로 눌러 나만의 노선 · 번호 · 색 정하기</small>';
     b.onclick = () => app.openAdmin && app.openAdmin('editor');
   }
-  $('#bs-start').onclick = () => (app.startModeUI || app.startMode)(modeId, { route: busPick.route, dir: busPick.dir ? 1 : 0, bus: busPick.bus, fuel: S.settings.busFuel || 'auto', shift: busPick.shift && busPick.shift !== 'now' ? busPick.shift : null });
+  $('#bs-start').onclick = () => (app.startModeUI || app.startMode)(modeId, { route: busPick.route, region: busPick.city && busPick.city !== 'gwangju' ? busPick.city : null, dir: busPick.dir ? 1 : 0, bus: busPick.bus, fuel: S.settings.busFuel || 'auto', shift: busPick.shift && busPick.shift !== 'now' ? busPick.shift : null });
 }
 
 // ===== 판매점 =====

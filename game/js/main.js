@@ -24,6 +24,7 @@ import { initCareer, careerTick, careerDriveFare, careerBusFor, careerAddBuilt }
 import { initMapEdit, myMapToPlay, playMyMap } from './mapedit.js';
 import { initStory, storyOn, storyGate, renderCard as storyCard } from './story.js';
 import { initGod, openGod } from './godmode.js';
+import { initDaily } from './daily.js';
 import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
@@ -338,7 +339,7 @@ async function boot() {
     app.careerAdd = careerAddBuilt;
     initUI(app);
     initNavUI(app);
-    initAdmin(app); initCareer(app); initMapEdit(app); initStory(app); initGod(app);
+    initAdmin(app); initCareer(app); initMapEdit(app); initStory(app); initGod(app); initDaily(app);
     // 로딩 화면: 다 되면 '화면을 눌러 시작' → 누르면 타이틀로 (지도는 그동안 뒤에서 만들어요)
     {
       bar.style.width = '100%'; txt.textContent = '준비 완료!';
@@ -1287,7 +1288,8 @@ function startMode(modeId, opts = {}) {
   let own = ownedBy(S.current);
   G.routeForSign = null;
   if (mode.veh === 'bus') {
-    const route0 = W.routes.find((r) => r.id === opts.route) || (opts.route && W.gjRegister && W.gjRegister(opts.route));
+    const reg0 = opts.region || null;
+    const route0 = W.routes.find((r) => r.id === opts.route && (r.region || null) === reg0) || (!reg0 && opts.route && W.gjRegister && W.gjRegister(opts.route)) || W.routes.find((r) => r.id === opts.route);
     // 태블릿: 이 노선 기점이 지금 불러온 지도 밖이면 (다른 노선으로 바꿔 달리지 말고) 기점 쪽 지도로 다시 불러오기
     if (!route0 && opts.route && LITE && W.routeHome && W.routeHome(opts.route) && !opts.cutOk) {
       const home = W.routeHome(opts.route);
@@ -1373,7 +1375,7 @@ function startMode(modeId, opts = {}) {
   }
 }
 // 실제 노선은 한 방향씩 운행 (기점 → 종점 / 종점 → 기점) — 순환 X
-function withLinks(r, dir) { const R = W.routes.find((x) => x.id === r.id) || (W.gjRegister && W.gjRegister(r.id)); const R2 = R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; return R2 && (R2.type === 'express' || /^급행/.test(R2.id)) ? expressify(R2) : R2; }
+function withLinks(r, dir) { const reg = r.region || null; const R = W.routes.find((x) => x.id === r.id && (x.region || null) === reg) || (!reg && W.gjRegister && W.gjRegister(r.id)) || W.routes.find((x) => x.id === r.id); /* 같은 번호라도 도시가 같은 노선 (광주 1003 ≠ 부산 1003) */ const R2 = R && R.nOut ? routeDir(R, dir ? 1 : 0) : R; return R2 && (R2.type === 'express' || /^급행/.test(R2.id)) ? expressify(R2) : R2; }
 // ⏩ 급행: 큰 정류장(역 · 터미널 · 사거리 · 시장 · 병원 · 대학 · 관공서 · 갈아타는 곳)에만 서고 나머지는 지나가요
 const EXP_MAJOR = /역|터미널|사거리|오거리|삼거리|시장|병원|대학|대교|시청|구청|도청|광장|공원|백화점|환승|차고지|공영|지구$|센터/;
 function expressify(R) {

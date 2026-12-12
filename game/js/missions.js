@@ -5,6 +5,7 @@ import { clamp, angDiff, won } from './util.js';
 import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } from './data.js';
 import { hasOpt, S as SAVE } from './state.js';
 import { BusGap } from './busgap.js';
+import { bestTime } from './daily.js';
 
 // 관리자 이벤트: 축제(승객 2~3배) · 무료 승차(1.5배)
 function evMul() { const L = (SAVE.events || []), now = Date.now(), on = (id) => L.some((e) => e.id === id && e.until > now); return on('festival') ? 2 + Math.random() : on('free') ? 1.5 : 1; }
@@ -599,6 +600,13 @@ export class BusRouteMission {
     if (this.opts.shift) { shiftPay = Math.round(bonus * 0.5); ctx.addMoney(shiftPay, this.opts.shift === 'first' ? '🌅 첫차 새벽 수당' : '🌙 막차 야간 수당'); this.stats.earned += shiftPay; }
     // 실제 노선 완주 배지
     if (this.route.real && ctx.save) { const D = ctx.save.realDone || (ctx.save.realDone = {}); D[this.route.id] = (D[this.route.id] || 0) + 1; }
+    // 🏆 오늘의 도전 · 🏁 노선 최고 기록
+    const avgAll = this.stats.prec.length ? this.stats.prec.reduce((a, b) => a + b, 0) / this.stats.prec.length : 0;
+    const rKey = `${this.route.region || 'gj'}:${this.route.id}:${this.route.dir || 0}${this.opts.precision ? ':p' : ''}`;
+    const bt = bestTime(rKey, this.t);
+    const mmss = (t) => `${Math.floor(t / 60)}분 ${String(Math.floor(t % 60)).padStart(2, '0')}초`;
+    this.bestRow = ['🏁 걸린 시간', `${mmss(this.t)}${bt.better ? (bt.old ? ` · 🎉 새 기록! (전 ${mmss(bt.old)})` : ' · 첫 기록') : ` · 최고 ${mmss(bt.old)}`}`];
+    setTimeout(() => dispatchEvent(new CustomEvent('rk-run', { detail: { rid: rKey.replace(/:p$/, ''), board: this.stats.board, fines: this.stats.fines, avg: avgAll, express: !!this.route.express, precision: !!this.opts.precision } })), 80);
     if (this.opts.story) {
       const avg = this.stats.prec.length ? this.stats.prec.reduce((a, b) => a + b, 0) / this.stats.prec.length : 0;
       setTimeout(() => dispatchEvent(new CustomEvent('rk-story', { detail: this.opts.precision ? { k: 'busTest', avg } : { k: 'shiftEnd', board: this.stats.board, sat: this.stats.sat, fines: this.stats.fines } })), 50);
@@ -608,6 +616,7 @@ export class BusRouteMission {
       rows: [['노선', this.route.name], ['정차한 정류장', this.stats.stops + '곳'], ['승차 승객', this.stats.board + '명'], ['하차 승객', this.stats.alight + '명'],
         ...(this.opts.precision ? [['평균 정차 정확도', (this.stats.prec.reduce((a, b) => a + b, 0) / Math.max(1, this.stats.prec.length)).toFixed(0) + '점']] : []),
         ...(this.opts.schedule ? [['승객 만족도', Math.round(this.stats.sat) + '%']] : []),
+        this.bestRow,
         ...(this.route.express ? [['⏩ 급행 통과 정류장', (this.stats.pass || 0) + '곳']] : []),
         ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)],
         ...(shiftPay ? [[this.opts.shift === 'first' ? '🌅 첫차 수당' : '🌙 막차 수당', won(shiftPay)]] : []),

@@ -3338,6 +3338,15 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     return null;
   };
+  // 🌳 내가 만든 지도의 공원: 잔디 · 나무 · 의자
+  if (CM && CM.parks) for (const pk of CM.parks) {
+    const [x0, z0, x1, z1] = pk, w = x1 - x0, d = z1 - z0; if (w < 4 || d < 4) continue;
+    box(stat, mats.basic, x0, 0.02, z0, x1, 0.1, z1, 0x5f9a4a);
+    box(stat, mats.basic, x0 + 0.5, 0.1, (z0 + z1) / 2 - 1, x1 - 0.5, 0.12, (z0 + z1) / 2 + 1, 0xc9b48a); // 산책길
+    const n = Math.min(90, Math.max(2, Math.floor(w * d / 160)));
+    for (let i = 0; i < n; i++) { const tz = z0 + rr(2, d - 2); if (Math.abs(tz - (z0 + z1) / 2) < 2.5) continue; trees.push([x0 + rr(2, w - 2), 0.1, tz, rr(0.8, 1.35)]); }
+    for (let bx = x0 + 8; bx < x1 - 6; bx += 18) { box(stat, mats.basic, bx - 0.9, 0.42, (z0 + z1) / 2 + 1.6, bx + 0.9, 0.5, (z0 + z1) / 2 + 2.1, 0x8a5a32); box(stat, mats.basic, bx - 0.8, 0.12, (z0 + z1) / 2 + 1.7, bx + 0.8, 0.42, (z0 + z1) / 2 + 2.0, 0x444444); }
+  }
   for (const L0 of LANDMARKS) {
     let p = W2L(L0.at[0], L0.at[1]);
     if (FOOT[L0.kind] && L0.kind !== 'temple') { const f = findFree(p, FOOT[L0.kind]); if (f) p = f; else continue; }
