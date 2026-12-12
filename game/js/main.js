@@ -507,9 +507,22 @@ function placeAt(sp) {
 function cfgOwn(own, spec) {
   const base = String(spec.id).replace(/_(cng|diesel)$/, '');
   const c = S.cfgBy && S.cfgBy[base];
-  if (own.cfg) return c && c.vmax && !own.cfg.vmax ? { ...own, cfg: { ...own.cfg, vmax: c.vmax } } : own;
-  return c ? { ...own, cfg: c } : own;
+  let o = own;
+  if (own.cfg) o = c && c.vmax && !own.cfg.vmax ? { ...own, cfg: { ...own.cfg, vmax: c.vmax } } : own;
+  else if (c) o = { ...own, cfg: c };
+  // 🚀 모든 차 최고속도 (설정): 차마다 정한 값보다 먼저
+  const all = +(S.settings && S.settings.vmaxAll) || 0;
+  if (all > 0) o = { ...o, cfg: { ...(o.cfg || {}), vmax: all } };
+  return o;
 }
+// 🚀 모든 차 최고속도 바꾸기 → 지금 타는 차에 바로 적용
+function setVmaxAll(v) {
+  S.settings.vmaxAll = v > 0 ? Math.round(v) : 0; save();
+  if (G.P && G.P.sim && !G.P.onFoot) { try { reloadSim(); } catch (e) { console.warn(e); } }
+  toast(v > 0 ? `🚀 모든 차 최고속도 <b>${Math.round(v)}km/h</b> — 지금 차에 바로 적용했어요` : '🚀 모든 차 최고속도: 차마다 원래 속도로', 'info', 2200);
+  refreshVmaxUI();
+}
+function refreshVmaxUI() { for (const el of document.querySelectorAll('[data-vmall-v]')) el.textContent = S.settings.vmaxAll ? S.settings.vmaxAll + 'km/h' : '차마다 기본'; }
 // 배기구 불꽃 (니트로 · 팝콘배기)
 function makeFlames(obj, spec) {
   const out = [];
@@ -801,6 +814,20 @@ $('#t3-bus').onclick = () => { audio.init(); openBusSetup(); };
 $('#t3-free').onclick = () => startModeUI('free', {});
 $('#t3-map').onclick = () => { audio.init(); show('mapedit'); };
 $('#btn-god').onclick = () => openGod();
+// 🚀 최고속도 판: 모든 차(내 차 · 버스)에 같은 최고속도 · 바로 적용
+const VM_CH = [[0, '차마다 기본'], [40, '40'], [60, '60'], [80, '80'], [100, '100'], [120, '120'], [150, '150'], [200, '200'], [250, '250'], [300, '300']];
+function vmaxPanelHtml(cls = '') {
+  const v = +S.settings.vmaxAll || 0;
+  return `<div class="vm-all ${cls}"><div class="vm-head"><b>🚀 모든 차 최고속도</b><span data-vmall-v>${v ? v + 'km/h' : '차마다 기본'}</span></div>
+    <div class="vm-step"><button data-vmd="-10">−10</button><button data-vmd="-1">−1</button><b data-vmall-v>${v ? v + 'km/h' : '차마다 기본'}</b><button data-vmd="1">+1</button><button data-vmd="10">+10</button></div>
+    <div class="vm-chips">${VM_CH.map(([k, n]) => `<button data-vmset="${k}" class="${v === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
+    <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
+}
+function bindVmax(root) {
+  root.querySelectorAll('[data-vmset]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setVmaxAll(+b.dataset.vmset); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', x === b)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
+  root.querySelectorAll('[data-vmd]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const cur = +S.settings.vmaxAll || app.curVmax() || 100; setVmaxAll(clamp(cur + +b.dataset.vmd, 20, 400)); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', +x.dataset.vmset === S.settings.vmaxAll)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
+}
+$('#btn-vmax').onclick = (e) => { e.stopPropagation(); const p = $('#vmaxpanel'); if (!p.classList.contains('hidden')) { p.classList.add('hidden'); return; } p.innerHTML = vmaxPanelHtml() + '<button class="vm-close">닫기</button>'; bindVmax(p); p.querySelector('.vm-close').onclick = () => p.classList.add('hidden'); p.classList.remove('hidden'); };
 $('#t-god').onclick = () => openGod();
 setInterval(() => { const a = isAdmin(); $('#btn-god').classList.toggle('hidden', !a); $('#t-god').classList.toggle('hidden', !a); }, 1000);
 $('#t-mymap button').onclick = () => playMyMap(null);
@@ -1406,6 +1433,7 @@ function reloadSim() {
   const P = G.P, o = P.sim;
   const n = new VehicleSim(P.spec, cfgOwn(P.own, P.spec));
   for (const k of ['x', 'z', 'heading', 'vx', 'vz', 'vl', 'vs', 'steer', 'yawRate', 'gear', 'gearN', 'rpm', 'mg', 'level', 'py', 'odo', 'pitch', 'rollA', 'stalled']) if (o[k] !== undefined) n[k] = o[k];
+  n.basePower = n.power; if (isAdmin() && S.gm && S.gm.boost > 1) n.power *= S.gm.boost;
   P.sim = n;
   document.body.classList.toggle('nos', !!n.cfg.nitro);
 }
@@ -1545,6 +1573,10 @@ const app = {
   applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
   env: () => env,
+  setVmaxAll: (v) => setVmaxAll(v),
+  vmaxPanelHtml: (c) => vmaxPanelHtml(c),
+  bindVmax: (r) => bindVmax(r),
+  curVmax: () => (G.P && G.P.sim ? Math.round(G.P.sim.vmax * 3.6) : 0),
   clearTraffic() { if (!traffic) return; for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } },
   applyBoost() { const P = G.P; if (P && P.sim && P.sim.basePower) P.sim.power = P.sim.basePower * (isAdmin() && S.gm && S.gm.boost > 1 ? S.gm.boost : 1); },
   stampList: () => STAMPS,

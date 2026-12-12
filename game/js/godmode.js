@@ -33,7 +33,7 @@ function render() {
       <h4>🚗 도로 위 차</h4>${row(TR, on('noTraffic') ? 'off' : S.settings.traffic, 'tr')}
       <div class="gm-row"><button data-act="clear">🧹 내 주변 차 모두 치우기</button></div>`;
   } else if (tab === 'car') {
-    body = `<h4>💪 힘</h4>${row(BOOST, on('boost', 1), 'bo')}
+    body = `${app.vmaxPanelHtml ? app.vmaxPanelHtml('gm') : ''}<h4>💪 힘</h4>${row(BOOST, on('boost', 1), 'bo')}
       ${sw('nofine', '🛡️ 무적 · 벌금 · 사고 감점 없음')}${sw('fuel', '⛽ 연료 · 배터리 줄지 않음')}${sw('noLimit', '🏁 속도 제한 경고 없음')}
       <div class="gm-row"><button data-act="fix">🔧 차 새것처럼 · 기름 가득</button></div>
       <h4>🚌 아무 차나 공짜로 바로 타기</h4><input id="gm-q" class="gm-q" placeholder="찾기: 버스 · 전기 · 트럭 · 이름…">
@@ -98,6 +98,7 @@ function bind() {
   el.querySelectorAll('[data-tp]').forEach((b) => b.onclick = () => { close(); app.teleport(b.dataset.tp); });
   el.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => act(b.dataset.act));
   const q = el.querySelector('#gm-q'); if (q) q.oninput = () => vehList(q.value);
+  if (app.bindVmax) app.bindVmax(el);
 }
 export function openGod() { if (!el) { el = document.createElement('div'); el.id = 'godmode'; document.body.appendChild(el); } el.classList.remove('hidden'); render(); }
 function close() { if (el) el.classList.add('hidden'); }

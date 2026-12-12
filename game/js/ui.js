@@ -400,6 +400,7 @@ function busSetup(modeId) {
   // 🚀 최고속도 설정 (뉴 슈퍼 에어로시티 저상 · 고상) — 회사 버스 · 내 버스 모두 이 차종이면 적용
   function drawVmax() {
     let box = $('#bs-vmax'); if (!box) { box = document.createElement('div'); box.id = 'bs-vmax'; box.className = 'bs-fuel bs-vmax'; $('#bs-start').before(box); }
+    if (app.vmaxPanelHtml) { box.innerHTML = app.vmaxPanelHtml('bs'); app.bindVmax(box); return; }
     const rows = [['hb_super_low', '뉴 슈퍼 에어로시티 저상'], ['hb_super_high', '뉴 슈퍼 에어로시티 고상']].filter(([id]) => BY_ID[id]);
     box.innerHTML = `<b>🚀 최고속도</b>${rows.map(([id, n]) => { const D = cfgDefaults(BY_ID[id]); const v = (S.cfgBy && S.cfgBy[id] && S.cfgBy[id].vmax) || D.vmax; return `<span class="vm-row"><small>${n}</small><button data-vm="${id}" data-d="-10">−</button><b>${Math.round(v)} km/h</b><button data-vm="${id}" data-d="10">＋</button>${v !== D.vmax ? `<button data-vm="${id}" data-d="0" title="기본값 ${D.vmax}km/h">↺</button>` : ''}</span>`; }).join('')}<small>40 ~ 160 km/h · 실제 시내버스는 보통 80~90 km/h로 제한돼요</small>`;
     $$('#bs-vmax [data-vm]').forEach((b) => b.onclick = () => {

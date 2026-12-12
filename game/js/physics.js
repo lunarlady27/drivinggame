@@ -23,7 +23,9 @@ export class VehicleSim {
     this.power = (spec.mass * 385.8 / spec.acc) * 1.18 * (1 + 0.08 * tune.engine) * (isBus ? 1.35 : 1) * perf * ptm;
     this.vmax = ((isBus ? Math.min(Math.max(spec.vmax, 100) * 1.2, 130) : spec.vmax) / 3.6) * (1 + 0.03 * tune.engine) * Math.min(1.1, Math.pow(ptm, 0.2));
     this.roll = spec.mass * G * 0.012;
-    this.drag = Math.max(0.15, (this.power / this.vmax - this.roll) / (this.vmax * this.vmax));
+    // 공기 저항: 최고속도보다 15% 위에서 힘과 맞먹게 → 최고속도까지는 시원하게 올라가고, 최고속도에서 제한(거버너)이 잡아요
+    const vEq0 = this.vmax * 1.15;
+    this.drag = Math.max(0.15, (this.power / vEq0 - this.roll) / (vEq0 * vEq0));
     this.brakeDecel = (isBus ? 5.0 : 8.6) * (1 + 0.1 * tune.brake) * (perf > 1 ? 1.1 : 1);
     this.maxSteer = Math.asin(clamp(this.wb / (spec.turnR * (opt('rearwheel') ? 0.92 : 1)), 0.05, 0.95));
     this.steerRate = isBus ? 0.75 : 1.7;
@@ -43,9 +45,13 @@ export class VehicleSim {
     this.cfg = { shiftAt: 0.9, clutchAt: 0.5, nitro: !!spec.thrust, turbo: false, limiter: false, popcorn: false, ...(cf || {}) };
     if (cf) {
       if (cf.torque > 0) this.power *= clamp(cf.torque / this.def.torque, 0.3, 4);
-      if (cf.vmax > 0) { this.vmax = clamp(cf.vmax, 20, isBus ? 180 : 420) / 3.6; if (this.mTop) { const k = Math.max(1, (this.vmax * 3.6) / this.mTop[this.mTop.length - 1]); this.mTop = this.mTop.map((v) => v * k); } } // 수동 변속 버스: 단마다 속도도 같이 늘려 최고속도까지 갈 수 있게
+      if (cf.vmax > 0) {
+        // 최고속도 설정 = 속도 제한 장치: 낮추면 거기서 딱 막고, 높이면 거기까지 갈 힘을 더 줘요
+        const want = clamp(cf.vmax, 20, 400) / 3.6, need = (this.roll + this.drag * want * want * 1.32) * want;
+        if (want > this.vmax) this.power = Math.max(this.power, need * 1.3);
+        this.vmax = want; this.governed = true; if (this.mTop) { const k = Math.max(1, (this.vmax * 3.6) / this.mTop[this.mTop.length - 1]); this.mTop = this.mTop.map((v) => v * k); } } // 수동 변속 버스: 단마다 속도도 같이 늘려 최고속도까지 갈 수 있게
       if (cf.brake > 0) this.brakeDecel = clamp(cf.brake / this.mass, 2, 16);
-      this.drag = Math.max(0.05, (this.power / this.vmax - this.roll) / (this.vmax * this.vmax));
+      if (!this.governed) { const vE = this.vmax * 1.15; this.drag = Math.max(0.05, (this.power / vE - this.roll) / (vE * vE)); }
     }
     this.boost = 0; this.nitroTank = 1; this.nitroOn = false; this.cutT = 0; this.popT = 0; this.ag = 0; this.aShiftT = 0;
     this.fx = { cut: 0, pop: 0, bov: 0, shift: 0 };
@@ -164,7 +170,7 @@ export class VehicleSim {
     const vtop = this.vmax * (this.nitroOn ? (this.spec.thrust ? 1.15 : 1.12) : 1);
     if (drive > 0) {
       F = drive * Math.min(traction * (this.nitroOn ? (this.spec.thrust ? 1.6 : 1.15) : 1), this.power * pm / Math.max(Math.abs(vl), 2.2));
-      if (vl >= vtop) F = 0;
+      if (vl >= vtop) F = 0; else if (vl > vtop - 1.2) F *= (vtop - vl) / 1.2; // 최고속도 가까이에서 부드럽게
       // 컷리미터: 레드존에 닿으면 연료를 끊었다 붙였다 (타타타탁)
       if (this.cfg.limiter && !this.ev && this.rpm >= this.redline * 0.975 && thr > 0.5) {
         this.cutT -= dt;

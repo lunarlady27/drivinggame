@@ -42,6 +42,7 @@
     <button id="btn-scc" class="adbtn" title="스마트 크루즈 컨트롤 (O)">⟳ SCC</button>
     <button class="ico" id="btn-cam360" title="후방 카메라 · 서라운드뷰 (5)">📹</button>
     <button class="ico hidden" id="btn-gap" title="배차 간격 (앞차 · 뒷차) 보기">🚌<small>배차</small></button>
+    <button class="ico" id="btn-vmax" title="모든 차 최고속도">🚀<small>최고속도</small></button>
     <button class="ico" id="btn-clu" title="계기판 종류 바꾸기">📟<small>계기판</small></button>
     <button class="ico" id="btn-bc" title="방송 · 라디오">📢</button>
     <button class="ico" id="btn-sky" title="시간 · 날씨 바로 바꾸기 (4)">🌦️</button>
@@ -54,7 +55,8 @@
   </div>
   <div id="musicp" class="hidden"><div class="sw-head">🎵 음악 <small>직접 만든 자작곡이에요</small><button class="mp-x">✕</button></div><div class="mp-now"></div><div class="mp-bar"><i></i></div><div class="mp-row"><span class="mp-time">0:00</span><button data-mp="prev">⏮</button><button data-mp="toggle" class="big">▶</button><button data-mp="next">⏭</button><input class="mp-vol" type="range" min="0" max="1" step="0.05" value="0.7" title="음량"></div><div class="mp-list"></div></div>
   <div id="np-pill" class="hidden"><span>🎵</span><span class="np-t"></span><button data-mp="toggle">⏸</button><button data-mp="next">⏭</button></div>
-  <div id="clupanel" class="hidden"><div class="sw-head">📟 계기판 종류 <small>누르면 바로 바뀌어요</small><button class="clu-x">✕</button></div><div class="clu-list"></div><div class="sw-head" style="margin-top:8px">바늘 · 막대 색</div><div class="clu-acc"></div><div class="sw-head" style="margin-top:8px">세부 설정</div><div class="clu-more"></div></div>
+  <div id="vmaxpanel" class="vmaxpanel hidden"></div>
+<div id="clupanel" class="hidden"><div class="sw-head">📟 계기판 종류 <small>누르면 바로 바뀌어요</small><button class="clu-x">✕</button></div><div class="clu-list"></div><div class="sw-head" style="margin-top:8px">바늘 · 막대 색</div><div class="clu-acc"></div><div class="sw-head" style="margin-top:8px">세부 설정</div><div class="clu-more"></div></div>
   <div id="swpanel" class="hidden"><div class="sw-head">🎛 운전석 스위치판<button class="sw-x">✕</button></div><div class="sw-grid"></div></div>
   <div id="navui" class="hidden">
     <div id="nav-card">
