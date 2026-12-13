@@ -4244,11 +4244,12 @@ function liteClip(R0) {
 W.routeHome = (id) => {
   const R0 = (W.gjPending || []).find((r) => r.id === id) || (W.gjAll || []).find((r) => r.id === id) || W.routes.find((r) => r.id === id);
   if (!R0) return null;
-  if (R0.realCenter) return { from: R0.realFrom, center: R0.realCenter };
-  const st = R0.realStops; if (!st || !st.length) return null;
+  const st = R0.realStops;
+  if (R0.realCenter) return { from: R0.realFrom, center: R0.realCenter, start: st && st[0] ? { x: st[0][1], z: st[0][2] } : null };
+  if (!st || !st.length) return null;
   const n = R0.fwdN || st.length; let acc = 0, mid = st[0];
   for (let i = 1; i < n; i++) { acc += Math.hypot(st[i][1] - st[i - 1][1], st[i][2] - st[i - 1][2]); mid = st[i]; if (acc > 2400) break; }
-  return { from: st[0][0], center: { x: (st[0][1] + mid[1]) / 2, z: (st[0][2] + mid[2]) / 2 } };
+  return { from: st[0][0], start: { x: st[0][1], z: st[0][2] }, center: { x: (st[0][1] + mid[1]) / 2, z: (st[0][2] + mid[2]) / 2 } };
 };
 W.gjRegister = (id) => {
   const L = W.gjPending || [], i = L.findIndex((r) => r.id === id);

@@ -360,7 +360,7 @@ function busSetup(modeId) {
   current = 'bussetup';
   $$('.screen').forEach((s) => s.classList.toggle('show', s.id === 's-bussetup'));
   const mode = MODES.find((m) => m.id === modeId);
-  $('#bs-title').textContent = mode.name;
+  $('#bs-title').textContent = modeId === 'bus' ? '버스 운행' : mode.name;
   const buses = S.owned.filter((o) => BY_ID[o.id] && BY_ID[o.id].type === 'bus');
   // 지도가 아직 준비 중이면(노선이 비어 있으면) 기본 노선 목록으로 — 빈 목록이면 오류가 났었음
   const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.gjPending || []), ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
@@ -371,6 +371,24 @@ function busSetup(modeId) {
   const cities = () => { const cnt = {}; for (const x of routesAll()) cnt[cityOf(x)] = (cnt[cityOf(x)] || 0) + 1; const defs = (app.W && app.W.regionDefs) || []; return [['gwangju', '광주'], ...defs.map((d) => [d.id, d.name])].filter(([k]) => cnt[k]).map(([k, n]) => [k, n, cnt[k]]); };
   const coName = (r) => app.companyName ? app.companyName(r) : (COMPANY_INFO.find((c) => c.id === r.company) || COMPANY_INFO[0]).name;
   const noRoute = modeId === 'passenger' || modeId === 'express';
+  // 🔎 찾기 · 📍 지금 지도에서 바로 출발할 수 있는 노선 (태블릿은 동네 둘레 지도만 있어요)
+  const matchQ = (r) => { const q = (busPick.q || '').trim(); if (!q) return true; return String(r.id).includes(q) || (r.name || '').includes(q) || (r.from || '').includes(q) || (r.to || '').includes(q); };
+  const nearNow = (r) => {
+    const W = app.W; if (!W || !app.isLite || !app.isLite()) return true;
+    if (r.region) return false;
+    const R = W.routes.find((x) => x.id === r.id && !x.region);
+    if (R) return !R.liteCut || R.cutFrom === R.realFrom;
+    const h = W.routeHome && W.routeHome(r.id); if (!h || !W.liteC) return false;
+    return Math.hypot(h.start ? h.start.x - W.liteC.x : h.center.x - W.liteC.x, h.start ? h.start.z - W.liteC.z : h.center.z - W.liteC.z) < 2400;
+  };
+  const sortNear = (l) => (app.isLite && app.isLite() ? [...l].sort((a, b) => (nearNow(b) ? 1 : 0) - (nearNow(a) ? 1 : 0)) : l);
+  function drawSum(sel) {
+    const box = $('#bs-sum'); if (!box || !sel) return;
+    const near = nearNow(sel), T = BUS_TYPES[sel.type] || BUS_TYPES.trunk;
+    const nSt = sel.stops ? (sel.stops.length || sel.stops) : (sel.nStops || '');
+    box.innerHTML = `<div class="bs-sum-top"><span class="rno big" style="background:${sel.color || T.color}">${sel.id}</span><div><b>${sel.from && sel.to ? `${sel.from} ↔ ${sel.to}` : sel.name}</b><small>${T.ko}버스 · ${coName(sel)}${sel.km ? ' · ' + sel.km + 'km' : ''}</small></div></div>
+      <div class="bs-sum-st ${near ? 'ok' : 'go'}">${near ? '📍 지금 있는 동네에서 바로 출발해요' : `🚚 ${sel.region ? '그 도시' : (sel.from || '기점')} 쪽 지도로 옮긴 뒤 출발해요 (잠깐 준비 화면)`}</div>`;
+  }
   const draw = () => {
     if (noRoute) {
       $('#bs-routes').innerHTML = modeId === 'express'
@@ -382,24 +400,26 @@ function busSetup(modeId) {
     }
     const all = routes();
     if (!all.length) { const p = Math.round(((app.G && app.G.worldP) || 0) * 100); $('#bs-routes').innerHTML = `<div class="tip">🗺️ 광주 실제 지도와 실제 버스 노선을 준비하고 있어요… <b>${p}%</b><div class="gl-bar" style="margin-top:8px"><i style="width:${p}%"></i></div></div>`; $('#bs-buses').innerHTML = ''; setTimeout(() => { if (current === 'bussetup') { draw(); drawDir(); } }, 600); return; }
-    if (!all.find((r) => r.id === busPick.route)) busPick.route = all[0].id;
+    if (!all.find((r) => r.id === busPick.route) || (!busPick.touched && app.isLite && app.isLite() && !nearNow(all.find((r) => r.id === busPick.route)))) { const nr = sortNear(all)[0]; busPick.route = (nr || all[0]).id; }
     const sel = all.find((r) => r.id === busPick.route);
     const T = BUS_TYPES[sel.type] || BUS_TYPES.trunk;
     const model = (app.routeModel && app.routeModel(sel)) || T.models[0];
     const tabs = [['all', '전체', '#36d1c4'], ...Object.entries(BUS_TYPES).map(([k, v]) => [k, v.ko, v.color])];
     const cs = cities();
-    $('#bs-routes').innerHTML = (cs.length > 1 ? `<div class="tabs ctabs">${cs.map(([k, n, c]) => `<button class="${(busPick.city || 'gwangju') === k ? 'sel' : ''}" data-city="${k}">🏙️ ${n} <small>${c}</small></button>`).join('')}</div>${(busPick.city || 'gwangju') !== 'gwangju' ? `<div class="tip">🗺️ <b>${(cs.find((c) => c[0] === busPick.city) || [])[1] || ''}</b> 지도는 출발할 때 받아요 (처음엔 조금 걸려요)</div>` : ''}` : '') + `<div class="tabs rtabs">${tabs.map(([k, n, c]) => `<button class="${busPick.type === k ? 'sel' : ''}" data-t="${k}"><i style="background:${c}"></i>${n} <small>${k === 'all' ? all.length : all.filter((r) => r.type === k).length}</small></button>`).join('')}</div>
-      <div class="rlist">${all.filter((r) => busPick.type === 'all' || r.type === busPick.type).map((r) => `<button class="route-row ${busPick.route === r.id ? 'sel' : ''}" data-r="${r.id}"><span class="rno" style="background:${r.color}">${r.id}</span><span><b>${r.name}${r.custom ? ' <em class="tag">내 노선</em>' : ''}${r.real ? ` <em class="tag real">실제 노선${(S.realDone || {})[r.id] ? ' · 🏅 완주 ' + S.realDone[r.id] + '번' : ''}</em>` : ''}</b><small>${r.dest}</small><small class="rmeta">${r.regionName && !r.stops ? `🗺️ ${r.regionName} — 고르면 ${r.regionName} 지도를 받아요 · ` : r.regionName ? `${r.regionName} · ` : ''}${BUS_TYPES[r.type]?.ko || ''} · 정류장 ${r.stops ? r.stops.length : '-'}곳 · ${r.len ? (r.len / 1000).toFixed(1) + 'km' : ''} · ${coName(r)}</small></span></button>`).join('')}</div>`;
+    $('#bs-routes').innerHTML = (cs.length > 1 ? `<div class="bs-city"><span>도시</span><select id="bs-citysel">${cs.map(([k, n, c]) => `<option value="${k}" ${(busPick.city || 'gwangju') === k ? 'selected' : ''}>${n} (${c}개 노선)</option>`).join('')}</select></div>${(busPick.city || 'gwangju') !== 'gwangju' ? `<div class="tip">🗺️ <b>${(cs.find((c) => c[0] === busPick.city) || [])[1] || ''}</b> 지도는 출발할 때 받아요 (처음엔 조금 걸려요)</div>` : ''}` : '') + `<div class="tabs rtabs">${tabs.map(([k, n, c]) => `<button class="${busPick.type === k ? 'sel' : ''}" data-t="${k}"><i style="background:${c}"></i>${n} <small>${k === 'all' ? all.length : all.filter((r) => r.type === k).length}</small></button>`).join('')}</div>
+      <div class="rlist">${sortNear(all.filter((r) => (busPick.type === 'all' || r.type === busPick.type) && matchQ(r))).map((r) => `<button class="route-row ${busPick.route === r.id ? 'sel' : ''}" data-r="${r.id}"><span class="rno" style="background:${r.color}">${r.id}</span><span><b>${app.isLite && app.isLite() && nearNow(r) ? '<em class="tag near">바로 출발</em> ' : ''}${r.name}${r.custom ? ' <em class="tag">내 노선</em>' : ''}${r.real && (S.realDone || {})[r.id] ? ` <em class="tag real">🏅 완주 ${S.realDone[r.id]}번</em>` : ''}</b><small>${r.dest}</small><small class="rmeta">${r.regionName && !r.stops ? `🗺️ ${r.regionName} — 고르면 ${r.regionName} 지도를 받아요 · ` : r.regionName ? `${r.regionName} · ` : ''}${BUS_TYPES[r.type]?.ko || ''} · 정류장 ${r.stops ? r.stops.length : '-'}곳 · ${r.len ? (r.len / 1000).toFixed(1) + 'km' : ''} · ${coName(r)}</small></span></button>`).join('')}</div>`;
     $('#bs-buses').innerHTML = `<div class="tip">🚌 <b>${T.ko}버스</b> — ${T.desc}${T.stopEvery > 1 ? '<br>⚡ 급행·좌석은 주요 정류장에만 서요.' : ''}</div>` + [`<button class="route-row ${busPick.bus === 'company' ? 'sel' : ''}" data-b="company"><span class="rno" style="background:${T.color}">회사</span><span><b>${coName(sel)} 배차 버스 · ${vehTitle(BY_ID[model])}</b><small>노선 유형에 맞는 회사 버스로 무료 운행</small></span></button>`,
       ...buses.map((o) => `<button class="route-row ${busPick.bus === o.uid ? 'sel' : ''}" data-b="${o.uid}"><span class="rno" style="background:${o.busCfg && o.busCfg.liv ? o.busCfg.liv.top : LIVERY_BY_ID[o.livery]?.top || '#555'}">내꺼</span><span><b>${o.nick ? '🛠️ ' + esc(o.nick) : vehTitle(BY_ID[o.id])}</b><small>${o.plate} · ${o.company}</small></span></button>`)].join('');
     $$('#bs-routes [data-t]').forEach((b) => b.onclick = () => { busPick.type = b.dataset.t; draw(); });
     $$('#bs-routes [data-city]').forEach((b) => b.onclick = () => { busPick.city = b.dataset.city; busPick.type = 'all'; busPick.route = null; draw(); drawDir(); });
-    $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; draw(); drawDir(); });
+    { const cs2 = $('#bs-citysel'); if (cs2) cs2.onchange = () => { busPick.city = cs2.value; busPick.type = 'all'; busPick.route = null; draw(); drawDir(); }; }
+    drawSum(sel);
+    $$('#bs-routes [data-r]').forEach((b) => b.onclick = () => { busPick.route = b.dataset.r; busPick.touched = true; draw(); drawDir(); });
     $$('#bs-buses [data-b]').forEach((b) => b.onclick = () => { busPick.bus = b.dataset.b === 'company' ? 'company' : Number(b.dataset.b); draw(); });
   };
   // 🚀 최고속도 설정 (뉴 슈퍼 에어로시티 저상 · 고상) — 회사 버스 · 내 버스 모두 이 차종이면 적용
   function drawVmax() {
-    let box = $('#bs-vmax'); if (!box) { box = document.createElement('div'); box.id = 'bs-vmax'; box.className = 'bs-fuel bs-vmax'; $('#bs-start').before(box); }
+    let box = $('#bs-vmax'); if (!box) { box = document.createElement('div'); box.id = 'bs-vmax'; box.className = 'bs-fuel bs-vmax'; ($('#bs-advbox') || $('#bs-start')).appendChild(box); }
     if (app.vmaxPanelHtml) { box.innerHTML = app.vmaxPanelHtml('bs'); app.bindVmax(box); return; }
     const rows = [['hb_super_low', '뉴 슈퍼 에어로시티 저상'], ['hb_super_high', '뉴 슈퍼 에어로시티 고상']].filter(([id]) => BY_ID[id]);
     box.innerHTML = `<b>🚀 최고속도</b>${rows.map(([id, n]) => { const D = cfgDefaults(BY_ID[id]); const v = (S.cfgBy && S.cfgBy[id] && S.cfgBy[id].vmax) || D.vmax; return `<span class="vm-row"><small>${n}</small><button data-vm="${id}" data-d="-10">−</button><b>${Math.round(v)} km/h</b><button data-vm="${id}" data-d="10">＋</button>${v !== D.vmax ? `<button data-vm="${id}" data-d="0" title="기본값 ${D.vmax}km/h">↺</button>` : ''}</span>`; }).join('')}<small>40 ~ 160 km/h · 실제 시내버스는 보통 80~90 km/h로 제한돼요</small>`;
@@ -425,12 +445,12 @@ function busSetup(modeId) {
   draw();
   // 연료 고르기 (디젤 · CNG) — 전기버스는 전기 그대로
   { const fz = S.settings.busFuel || 'auto';
-    let box = $('#bs-fuel'); if (!box) { box = document.createElement('div'); box.id = 'bs-fuel'; box.className = 'bs-fuel'; $('#bs-start').before(box); }
+    let box = $('#bs-fuel'); if (!box) { box = document.createElement('div'); box.id = 'bs-fuel'; box.className = 'bs-fuel'; ($('#bs-advbox') || $('#bs-start')).appendChild(box); }
     box.innerHTML = `<b>⛽ 연료</b>${[['auto', '차 그대로'], ['diesel', '🛢️ 디젤'], ['cng', '🔵 CNG 천연가스']].map(([k, n]) => `<button data-fz="${k}" class="${fz === k ? 'sel' : ''}">${n}</button>`).join('')}<small>전기·수소 버스는 연료를 바꿀 수 없어요</small>`;
     $$('#bs-fuel [data-fz]').forEach((b) => b.onclick = () => { S.settings.busFuel = b.dataset.fz; save(); $$('#bs-fuel [data-fz]').forEach((x) => x.classList.toggle('sel', x === b)); });
   }
   // 운행 시간: 지금 · 🌅 첫차 · 🌙 막차
-  { let box = $('#bs-shift'); if (!box) { box = document.createElement('div'); box.id = 'bs-shift'; box.className = 'bs-fuel'; $('#bs-start').before(box); }
+  { let box = $('#bs-shift'); if (!box) { box = document.createElement('div'); box.id = 'bs-shift'; box.className = 'bs-fuel'; ($('#bs-advbox') || $('#bs-start')).appendChild(box); }
     const sh = busPick.shift || 'now';
     box.innerHTML = `<b>🕐 운행 시간</b>${[['now', '지금'], ['first', '🌅 첫차 05:20'], ['last', '🌙 막차 23:10']].map(([k, n]) => `<button data-sh="${k}" class="${sh === k ? 'sel' : ''}">${n}</button>`).join('')}<small>첫차 · 막차는 손님이 적고 길이 한산해요 · 완주하면 수당 +50%</small>`;
     $$('#bs-shift [data-sh]').forEach((b) => b.onclick = () => { busPick.shift = b.dataset.sh; $$('#bs-shift [data-sh]').forEach((x) => x.classList.toggle('sel', x === b)); });
@@ -438,10 +458,11 @@ function busSetup(modeId) {
   // 운행 방향 (실제 노선: 기점 → 종점 / 종점 → 기점 — 한 방향씩 운행해요)
   drawDir();
   // 내 노선 만들기 (지도에서 교차로를 찍어서) → 관리자 노선 편집기
-  { let b = $('#bs-make'); if (!b) { b = document.createElement('button'); b.id = 'bs-make'; b.className = 'bs-make'; $('#bs-start').before(b); }
+  { let b = $('#bs-make'); if (!b) { b = document.createElement('button'); b.id = 'bs-make'; b.className = 'bs-make'; ($('#bs-advbox') || $('#bs-start')).appendChild(b); }
     b.innerHTML = '🛠️ 내 노선 만들기 <small>지도에서 교차로를 차례로 눌러 나만의 노선 · 번호 · 색 정하기</small>';
     b.onclick = () => app.openAdmin && app.openAdmin('editor');
   }
+  { const q = $('#bs-q'); if (q) { q.value = busPick.q || ''; q.oninput = () => { busPick.q = q.value; draw(); }; q.parentElement.style.display = noRoute ? 'none' : ''; } }
   $('#bs-start').onclick = () => (app.startModeUI || app.startMode)(modeId, { route: busPick.route, region: busPick.city && busPick.city !== 'gwangju' ? busPick.city : null, dir: busPick.dir ? 1 : 0, bus: busPick.bus, fuel: S.settings.busFuel || 'auto', shift: busPick.shift && busPick.shift !== 'now' ? busPick.shift : null });
 }
 

@@ -3,7 +3,7 @@ document.documentElement.setAttribute('data-romanize', '');
 HP_I18N.romanize = true;
 HP_I18N.add({
   exact: {
-    '빛고을 드라이브 — 실제 지도 3D 오픈월드 드라이빙': 'Bitgoeul Drive — 3D Open-World Driving on Real Maps',
+    '버스로 — 진짜 우리 동네 버스 운전': 'BUSRO — Drive real bus routes in your town', '버스로': 'BUSRO', '진짜 우리 동네 노선을 달려요': 'Real bus routes in your own town', '어서 오세요 · 버스로': 'Welcome · BUSRO', '진짜 우리 동네 노선을 달리는 버스 게임': 'A bus game on real routes in your town', '버스 운행': 'Bus service', '실제 노선 · 차고지에서 차고지까지': 'Real routes · depot to depot', '내 버스회사': 'My bus company', '버스를 사고 노선을 늘려요': 'Buy buses, add routes', '지도 만들기': 'Map maker', '길 · 신호등 · 정류장': 'Roads · signals · stops', '도장 깨기 · 둘이서 · 친구랑 · 상점': 'Stamps · two players · online · shop', '내 차로 동네 한 바퀴': 'Drive your car around town', '차체 · 계기판 · 실내': 'Body · cluster · interior',
     '빛고을 드라이브': 'Bitgoeul Drive', '빛 고 을 드 라 이 브': 'B I T G O E U L  D R I V E', 'v3 · 실제 지도': 'v3 · Real maps',
     '내비게이션 (N)': 'Navigation (N)', '🧭 내비': '🧭 Nav', '스마트 크루즈 컨트롤 (O)': 'Smart cruise control (O)', '자율주행 (U)': 'Autopilot (U)',
     '🤖 자율주행': '🤖 Autopilot', '카메라 바꾸기 (C)': 'Change camera (C)', '도움말': 'Help', '일시정지': 'Pause', '남은 거리': 'Distance left',

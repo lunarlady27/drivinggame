@@ -6,11 +6,11 @@
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>빛고을 드라이브 — 실제 지도 3D 오픈월드 드라이빙</title>
+<title>버스로 — 진짜 우리 동네 버스 운전</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=724059509b">
+<link rel="stylesheet" href="css/style.css?v=f156b67d74">
 <script src="./i18n/i18n.js"></script>
 <script src="./i18n/en_common.js"></script>
 <script src="./i18n/en_road.js"></script>
@@ -177,6 +177,33 @@
   <button id="t3-acct" class="t3-acct" data-go="acct">🔐 <b>로그인 · 회원가입</b></button>
   <button id="t3-more" class="t3-more">☰ 더보기</button>
   <div id="t-mymap" class="t-mymap hidden">🗺️ 내 지도 <b></b> <button>🏙️ 광주로 돌아가기</button></div>
+
+  <!-- ===== 새 첫 화면 (버스로) ===== -->
+  <div id="t4" class="t4">
+    <header class="t4-top">
+      <div class="t4-logo"><span class="t4-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 3v8M16 3v8"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/><path d="M7 18v2M17 18v2"/></svg></span><div><b>버스로</b><small>진짜 우리 동네 노선을 달려요</small></div></div>
+      <div class="t4-tools">
+        <button id="t4-daily" class="t4-pill">오늘의 도전 <b id="t4-daily-n">0/3</b></button>
+        <div class="t4-pill t4-money"><span>₩</span><b id="t4-money">0</b></div>
+        <button id="t4-god" class="t4-ic hidden" title="관리자">👑</button>
+        <button id="t4-snd" class="t4-ic" title="소리"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+        <button id="t4-acct" class="t4-ic" title="내 정보 · 로그인"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button>
+        <button id="t4-set" class="t4-ic" title="설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      </div>
+    </header>
+    <nav class="t4-menu">
+      <button id="t4-bus" class="t4-item main"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 3v8M16 3v8"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/><path d="M7 18v2M17 18v2"/></svg></i><span><b>버스 운행</b><small>실제 노선 · 차고지에서 차고지까지</small></span><em>›</em></button>
+      <button id="t4-free" class="t4-item"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V12l2-5h10l2 5v4"/><path d="M3 16h18v2H3z"/><path d="M5 12h14"/><circle cx="8" cy="15" r=".6" fill="currentColor"/><circle cx="16" cy="15" r=".6" fill="currentColor"/><path d="M6 18v2M18 18v2"/></svg></i><span><b>자유 운전</b><small>내 차로 동네 한 바퀴</small></span><em>›</em></button>
+      <hr>
+      <button id="t4-co" class="t4-item"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><rect x="5" y="4" width="9" height="17"/><path d="M14 9h5v12"/><path d="M8 8h3M8 12h3M8 16h3"/></svg></i><span><b>내 버스회사</b><small>버스를 사고 노선을 늘려요</small></span><em>›</em></button>
+      <button id="t4-build" class="t4-item"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></i><span><b>버스 만들기</b><small>차체 · 계기판 · 실내</small></span><em>›</em></button>
+      <button id="t4-map" class="t4-item"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></i><span><b>지도 만들기</b><small>길 · 신호등 · 정류장</small></span><em>›</em></button>
+      <button id="t4-more" class="t4-item"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></i><span><b>더보기</b><small>도장 깨기 · 둘이서 · 친구랑 · 상점</small></span><em>›</em></button>
+      <div id="t4-mode" class="t4-mode"></div>
+    </nav>
+    <div class="t4-veh"><b id="t4-veh-name"></b><small id="t4-veh-sub"></small></div>
+    <footer class="t4-credit">지도 © OpenStreetMap 기여자 · OpenMapTiles · Overture Maps · 건물 Shi et al. 2023 (CC BY 4.0)</footer>
+  </div>
   <small class="t-credit">지도 데이터 © OpenStreetMap contributors (ODbL) · 타일 © OpenMapTiles / OpenFreeMap · 건물 윤곽 Overture Maps Foundation · Shi et al. 2023 동아시아 건물 데이터 (CC BY 4.0)</small>
 </section>
 
@@ -189,12 +216,18 @@
 
 <section id="s-bussetup" class="screen">
   <div class="sheet">
-    <header><button data-go="modes" class="back">←</button><h1 id="bs-title">버스 운전</h1></header>
-    <div class="cols2">
-      <div><h3>노선 고르기</h3><div id="bs-routes" class="rows"></div></div>
-      <div><h3>버스 고르기</h3><div id="bs-buses" class="rows"></div>
-        <div class="tip">🚏 정류장에 멈추면 <b>1</b>로 앞문(승차), <b>2</b>로 뒷문(하차)을 열고, 승객이 다 타고 내리면 문을 닫고 출발해요. 하차벨이 울리면 꼭 세워 주세요!</div>
-        <button id="bs-start" class="primary big">운행 시작 ▶</button></div>
+    <header><button data-go="title" class="back">←</button><h1 id="bs-title">버스 운행</h1></header>
+    <div class="cols2 bs2">
+      <div class="bs-left"><div class="bs-find"><input id="bs-q" type="search" placeholder="노선 번호나 정류장 이름 찾기 (예: 28, 매월동)" autocomplete="off"></div><div id="bs-routes" class="rows"></div></div>
+      <div class="bs-right">
+        <div id="bs-sum" class="bs-sum"></div>
+        <button id="bs-start" class="primary big">운행 시작</button>
+        <details id="bs-adv" class="bs-adv"><summary>자세히 설정 <small>버스 · 연료 · 시간 · 최고속도</small></summary>
+          <h3>버스 고르기</h3><div id="bs-buses" class="rows"></div>
+          <div id="bs-advbox"></div>
+          <div class="tip">🚏 정류장에 멈추면 <b>1</b>로 앞문(승차), <b>2</b>로 뒷문(하차)을 열어요. 다 타고 내리면 문을 닫고 출발해요. 하차벨이 울리면 꼭 세워 주세요!</div>
+        </details>
+      </div>
     </div>
   </div>
 </section>
@@ -413,9 +446,7 @@
 
 <div id="loading">
   <canvas id="loadCv"></canvas>
-  <div class="ld-top"><span class="ld-brand">BITGOEUL DRIVE</span><span class="ld-ver">v3 · 실제 지도</span></div>
-  <div class="ld-logo"><div class="ld-road">BITGOEUL</div><div class="ld-korea">DRIVE</div><div class="ld-kr">빛 고 을 드 라 이 브</div></div>
-  <div class="ld-cities"><span>광주</span><span>서울</span><span>대전</span><span>부산</span><span>대구</span><span>인천</span></div>
+  <div class="ld4"><span class="ld4-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 3v8M16 3v8"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/><path d="M7 18v2M17 18v2"/></svg></span><b id="ld4-name">버스로</b><small id="ld4-sub">진짜 우리 동네 노선을 달려요</small></div>
   <div class="ld-bottom">
     <div class="ld-row"><div id="loadText">엔진 시동 거는 중...</div><b id="loadPct">0%</b></div>
     <div class="load-bar"><i id="loadFill"></i></div>
@@ -424,6 +455,9 @@
   <div id="ldStart" class="hidden">화면을 눌러 시작</div>
 </div>
 <script>
+(function(){
+  try{var as=JSON.parse(localStorage.getItem('rk_autostart')||'null');if(as&&Date.now()-as.t<120000){var L0=document.getElementById('loading');L0.classList.add('moving');document.getElementById('ld4-name').textContent=as.route+'번';document.getElementById('ld4-sub').textContent=(as.from?as.from+' 기점으로 가는 중':'출발 준비 중');}}catch(e){}
+})();
 (function(){
   var cv=document.getElementById('loadCv'),g=cv.getContext('2d'),t0=performance.now(),W,H,dpr=Math.min(2,devicePixelRatio||1);
   var TIPS=['버스 기사 모드에서는 정류장마다 문을 열고 승객을 태워야 해요.','고속도로로 광주에서 서울 · 대전 · 부산 · 대구 · 인천까지 이어져요.','기차역에서 내려 걸어 들어가면 SRT · KTX를 타고 다른 도시로 갈 수 있어요.','공항에서는 비행기를 타고 김포 ↔ 광주 ↔ 김해로 이동해요.','C 키로 시점을 바꾸고, 버스는 실내 시점에서 승객을 볼 수 있어요.','설정 → 그래픽 품질에서 낮음을 고르면 휴대폰에서 더 부드러워요.','관리자 화면에서 버스 회사 · 배차 간격 · 지하철 노선을 관리할 수 있어요.'];
@@ -459,6 +493,6 @@
   window.addEventListener('error',function(e){__showErr((e.message||'')+' @ '+((e.filename||'').split('/').pop())+':'+e.lineno);});
   window.addEventListener('unhandledrejection',function(e){__showErr(String(e.reason&&e.reason.stack||e.reason).slice(0,300));});
 </script>
-<script>window.__RK_CLASSIC = 1; window.__RKV = "933c204d9d"; window.__RKDV = {"gjbld2":"75544fba60","gjhwy":"87471e15ac","gjmap":"1192231fd0","gjpoi":"6e34479533","gjseoul":"7c07ff008a","hw_busan":"08323b1798","hw_daegu":"c538065f7a","hw_daejeon":"a6e3c1c8f2","hw_incheon":"26885e870f","rg_andong":"fd90c0398a","rg_busan":"89013f545f","rg_changwon":"b19ac4af20","rg_cheonan":"bf4ad81512","rg_cheongju":"620463a263","rg_chuncheon":"de6defdd77","rg_daegu":"347eb77e50","rg_daejeon":"57faf94899","rg_gangneung":"854ac43611","rg_gimhae":"b81dfaf74b","rg_gimpo":"ebe914f286","rg_gumi":"ff68888357","rg_gunsan":"3b4732082e","rg_gyeongju":"3d9b181321","rg_incheon":"76bb33d9f3","rg_jeju":"6c8dc4149d","rg_jeonju":"a67d9b7bc6","rg_jinju":"a3ea3413d1","rg_mokpo":"1289939125","rg_pohang":"3abf1456e8","rg_pyeongtaek":"cd3edc9899","rg_sejong":"d28aa4e048","rg_seogwipo":"385b737d43","rg_seoul":"8773294d7d","rg_sokcho":"8642b90314","rg_suncheon":"6a23c45d40","rg_suwon":"c707104b6f","rg_ulsan":"986d48eecc","rg_wonju":"90a16e471e","rg_yeosu":"3fb87befb6","rp_busan":"efe9c2c7d3","rp_daegu":"05395283db","rp_daejeon":"e9b42de476","rp_gangneung":"a70c3662b6","rp_gwangju":"0a342facae","rp_incheon":"d4dd5e0526","rp_seoul":"ec182b2b84","rp_suncheon":"4c35b0dee2","rp_ulsan":"d8672f1b0c"}; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () { var s = document.createElement("script"); s.src = "js/app.js?v=933c204d9d"; s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); }; document.body.appendChild(s); });</script>
+<script>window.__RK_CLASSIC = 1; window.__RKV = "42a71efbee"; window.__RKDV = {"gjbld2":"75544fba60","gjhwy":"87471e15ac","gjmap":"1192231fd0","gjpoi":"6e34479533","gjseoul":"7c07ff008a","hw_busan":"08323b1798","hw_daegu":"c538065f7a","hw_daejeon":"a6e3c1c8f2","hw_incheon":"26885e870f","rg_andong":"fd90c0398a","rg_busan":"89013f545f","rg_changwon":"b19ac4af20","rg_cheonan":"bf4ad81512","rg_cheongju":"620463a263","rg_chuncheon":"de6defdd77","rg_daegu":"347eb77e50","rg_daejeon":"57faf94899","rg_gangneung":"854ac43611","rg_gimhae":"b81dfaf74b","rg_gimpo":"ebe914f286","rg_gumi":"ff68888357","rg_gunsan":"3b4732082e","rg_gyeongju":"3d9b181321","rg_incheon":"76bb33d9f3","rg_jeju":"6c8dc4149d","rg_jeonju":"a67d9b7bc6","rg_jinju":"a3ea3413d1","rg_mokpo":"1289939125","rg_pohang":"3abf1456e8","rg_pyeongtaek":"cd3edc9899","rg_sejong":"d28aa4e048","rg_seogwipo":"385b737d43","rg_seoul":"8773294d7d","rg_sokcho":"8642b90314","rg_suncheon":"6a23c45d40","rg_suwon":"c707104b6f","rg_ulsan":"986d48eecc","rg_wonju":"90a16e471e","rg_yeosu":"3fb87befb6","rp_busan":"efe9c2c7d3","rp_daegu":"05395283db","rp_daejeon":"e9b42de476","rp_gangneung":"a70c3662b6","rp_gwangju":"0a342facae","rp_incheon":"d4dd5e0526","rp_seoul":"ec182b2b84","rp_suncheon":"4c35b0dee2","rp_ulsan":"d8672f1b0c"}; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () { var s = document.createElement("script"); s.src = "js/app.js?v=42a71efbee"; s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); }; document.body.appendChild(s); });</script>
 </body>
 </html>

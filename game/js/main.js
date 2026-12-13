@@ -341,6 +341,15 @@ async function boot() {
     initUI(app);
     initNavUI(app);
     initAdmin(app); initCareer(app); initMapEdit(app); initStory(app); initGod(app); initDaily(app);
+    // 🚌 노선 기점으로 지도를 옮겨 다시 불러온 경우: 로딩 · '눌러 시작' · 첫 화면을 건너뛰고 바로 출발 준비 화면
+    let AS0 = null; try { AS0 = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); if (AS0 && Date.now() - AS0.t > 120000) AS0 = null; } catch (e) { AS0 = null; }
+    if (AS0) {
+      $('#loading').classList.add('hidden');
+      GL.title = `${AS0.route}번 · ${AS0.from ? AS0.from + ' 기점으로' : '출발 준비'}`; GL.busy = true; GL.hold = true;
+      goLoad(true, 0, '노선 둘레 지도를 불러오는 중');
+      const un = () => { removeEventListener('pointerdown', un); try { audio.unlock && audio.unlock(); } catch (e) { /* 무시 */ } };
+      addEventListener('pointerdown', un);
+    } else
     // 로딩 화면: 다 되면 '화면을 눌러 시작' → 누르면 타이틀로 (지도는 그동안 뒤에서 만들어요)
     {
       bar.style.width = '100%'; txt.textContent = '준비 완료!';
@@ -369,7 +378,7 @@ async function boot() {
       G.loadProf.push([Math.round(performance.now() - T0), t, performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : 0]); G.worldP = p;
       // 타이틀에서도 지도 준비 상황을 작게 보여 주고, 출발을 눌러 기다리는 중이면 큰 준비 화면에
       if (pill) { pill.classList.remove('hidden'); pill.querySelector('i').style.width = Math.round(p * 100) + '%'; pill.querySelector('span').textContent = '🗺️ 광주 지도 준비 중 ' + Math.round(p * 100) + '%'; }
-      if (app.waiters.length) goLoad(true, p, t);
+      if (app.waiters.length || GL.hold) goLoad(true, p, t);
     };
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
@@ -429,7 +438,11 @@ async function boot() {
     try { for (const h of HUBS) if (!h.reg) { hubSign(scene, h); hubCurb(h); if (h.kind === 'air') decorateAirport(scene, h); } } catch (e) { console.warn('airport', e); }
     if (pill) pill.classList.add('hidden');
     for (const f of app.waiters.splice(0)) f();
-    try { const as = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); localStorage.removeItem('rk_autostart'); if (as && Date.now() - as.t < 120000) setTimeout(() => { hideAll(); startMode(as.mode, { route: as.route, bus: as.bus || 'company', dir: as.dir, cutOk: true }); }, 600); } catch (e) { /* 무시 */ }
+    try {
+      const as = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); localStorage.removeItem('rk_autostart');
+      if (as && Date.now() - as.t < 120000) { goLoad(true, 1, '출발!'); setTimeout(() => { hideAll(); startMode(as.mode, { route: as.route, bus: as.bus || 'company', dir: as.dir, region: as.region || null, cutOk: true }); GL.hold = false; GL.busy = false; setTimeout(() => goLoad(false), 300); }, 200); }
+      else if (GL.hold) { GL.hold = false; GL.busy = false; goLoad(false); }
+    } catch (e) { GL.hold = false; GL.busy = false; goLoad(false); }
     // 나머지 광주 노선: 쉬는 틈에 하나씩 길 잇기 (운전 중엔 천천히)
     { let n = 0, on = false; const bg = () => { if (!W.gjPending || !W.gjPending.length) { on = false; W.gjSave && W.gjSave(); return; } const playing = G.state === 'play'; W.gjRegister(W.gjPending[0].id); if (++n % 5 === 0) W.gjSave(); setTimeout(bg, playing ? 1500 : 120); }; W.gjKick = () => { if (!on) { on = true; setTimeout(bg, 800); } }; W.gjKick(); }
     setTimeout(() => { if (!GL.busy) goLoad(false); }, 200);
@@ -831,6 +844,37 @@ $('#btn-vmax').onclick = (e) => { e.stopPropagation(); const p = $('#vmaxpanel')
 $('#t-god').onclick = () => openGod();
 setInterval(() => { const a = isAdmin(); $('#btn-god').classList.toggle('hidden', !a); $('#t-god').classList.toggle('hidden', !a); }, 1000);
 $('#t-mymap button').onclick = () => playMyMap(null);
+// ===== 버스로 · 새 첫 화면 (t4): 예전 단추의 기능을 그대로 불러요 =====
+{
+  const clickSel = (sel) => { const b = document.querySelector(sel); if (b) b.click(); };
+  const T4 = [
+    ['#t4-bus', '#t3-bus'], ['#t4-free', '#t3-free'], ['#t4-co', '#t3-co'], ['#t4-build', '#s-title [data-go="busbuild"]'], ['#t4-map', '#t3-map'],
+    ['#t4-daily', '#t-daily'], ['#t4-god', '#t-god'], ['#t4-snd', '#t-mute'], ['#t4-acct', '#t3-acct'], ['#t4-set', '#s-title [data-go="settings"]'],
+  ];
+  for (const [a, b] of T4) { const el = $(a); if (el) el.onclick = () => { audio.init(); clickSel(b); }; }
+  // 더보기: 나머지 기능을 한 판에 (카드로)
+  const MORE = [
+    ['📮', '명소 도장 깨기', '실제 명소 찾아가기', '#t3-stamp'], ['👨‍👦', '둘이서 달리기', '화면 나눠 같이', '#t3-duo'], ['🏁', '친구랑 시합', '온라인 · 같은 채널', '#t3-mp'],
+    ['🎮', '모든 게임 모드', '택시 · 구급차 · 소방 · 경찰 …', '#s-title [data-go="modes"]'], ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]'], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick'],
+    ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage'], ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]'], ['🏁', '퀘스트', '할 일 목록', '#s-title [data-go="quest"]'],
+    ['🏅', '업적', '모은 배지', '#t-ach'], ['🧒', '쉬운 운전', '어린이용', '#t-easy'], ['🎤', '무대 시연', '자동 데모', '#t-stage'],
+    ['🗂️', '버스 관리자', '노선 · 배차 설정', '#s-title [data-go="admin"]'], ['🗺️', '도시 고르기', '서울 · 대전 · 부산 …', '#s-title [data-go="map"]'], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]'],
+  ];
+  $('#t4-more').onclick = () => {
+    audio.init();
+    modal(`<h3 style="margin-bottom:4px">더보기</h3><div class="t4-moregrid">${MORE.map(([i, n, d, sel], k) => `<button data-more="${k}"><i>${i}</i><b>${n}</b><small>${d}</small></button>`).join('')}</div>`, [{ label: '닫기' }]);
+    setTimeout(() => document.querySelectorAll('.t4-moregrid [data-more]').forEach((b) => b.onclick = () => { const sel = MORE[+b.dataset.more][3]; document.querySelector('.modal-btns button')?.click(); setTimeout(() => clickSel(sel), 60); }), 30);
+  };
+  // 모드 전환 · 이야기 카드는 메뉴 아래로
+  const md = $('#t4-mode'); if (md) { const st = $('#t-story'), sw = $('#t-modesw'); if (st) md.appendChild(st); if (sw) md.appendChild(sw); }
+  // 돈 · 도전 · 관리자 · 차 이름 따라 보이기
+  setInterval(() => {
+    const m = $('#t-money'), tm = $('#t4-money'); if (m && tm && tm.textContent !== m.textContent) tm.textContent = m.textContent.replace(/^₩\s*/, '');
+    const d = $('#t-daily b'), dn = $('#t4-daily-n'); if (d && dn) dn.textContent = d.textContent;
+    const g = $('#t4-god'); if (g) g.classList.toggle('hidden', !isAdmin());
+    const snd = $('#t4-snd'), mu = $('#t-mute'); if (snd && mu) snd.classList.toggle('off', mu.classList.contains('off'));
+  }, 500);
+}
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
 $('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
 $('#t-easy').onclick = () => { S.settings.easy = !S.settings.easy; applyEasy(); save(); toast(S.settings.easy ? '🧒 쉬운 운전 모드 켜짐 — 최고 60km/h · 자동 긴급 제동 · 벌금·경찰 없음' : '쉬운 운전 모드 꺼짐', S.settings.easy ? 'good' : 'info', 3500); };
@@ -1217,8 +1261,10 @@ function toast(msg, kind = 'info', ms = 3200) {
   const box = $('#toasts');
   const d = document.createElement('div');
   d.className = 'toast ' + kind; d.innerHTML = msg;
+  // 같은 말은 한 번만 · 한꺼번에 2개까지만 (앞이 가리지 않게)
+  for (const o of [...box.children]) if (o.innerHTML === d.innerHTML) o.remove();
   box.appendChild(d);
-  while (box.children.length > 4) box.firstChild.remove();
+  while (box.children.length > 2) box.firstChild.remove();
   setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, ms);
 }
 function hint(t) { const h = $('#hint'); if (h.textContent !== t) h.textContent = t; h.classList.remove('hidden'); G.hintT = 0.4; }
@@ -1322,12 +1368,14 @@ function startMode(modeId, opts = {}) {
     // 태블릿: 이 노선 기점이 지금 불러온 지도 밖이면 (다른 노선으로 바꿔 달리지 말고) 기점 쪽 지도로 다시 불러오기
     if (!route0 && opts.route && LITE && W.routeHome && W.routeHome(opts.route) && !opts.cutOk) {
       const home = W.routeHome(opts.route);
-      toast(`📍 ${opts.route}번 기점 <b>${home.from}</b>으로 지도를 옮겨요…`, 'info', 4000);
       G.movingMap = true; S.world.lastPos = { x: home.center.x, z: home.center.z };
-      try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: opts.route, bus: opts.bus, dir: opts.dir, t: Date.now() })); } catch (e) { /* 무시 */ }
-      save(); setTimeout(() => location.reload(), 900);
+      try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: opts.route, bus: opts.bus, dir: opts.dir, region: opts.region || null, from: home.from, t: Date.now() })); } catch (e) { /* 무시 */ }
+      GL.title = `${opts.route}번 · ${home.from} 기점으로`; goLoad(true, 0, '기점 둘레 지도로 옮기는 중');
+      save(); setTimeout(() => location.reload(), 300);
       return;
     }
+    // 노선을 못 만들었으면 다른 노선으로 몰래 바꾸지 말고 알려 줘요
+    if (!route0 && opts.route) { toast(`😢 ${opts.route}번 노선 길을 아직 못 이었어요 — 잠시 뒤 다시 눌러 주세요`, 'warn', 4200); GL.hold = false; GL.busy = false; goLoad(false); G.state = 'menu'; openBusSetup(); return; }
     const route = route0 || W.routes[0];
     G.routeForSign = route;
     const WR = withLinks(route) || route;
@@ -1355,10 +1403,10 @@ function startMode(modeId, opts = {}) {
   // 📍 태블릿 지도는 내 동네 둘레만 있어서 긴 노선은 잘린 구간만 달려요 → 실제 기점부터 달리고 싶으면 지도를 기점 쪽으로 다시 불러와요
   // 📍 태블릿 지도는 동네 둘레만 있어서 긴 노선은 잘려요 → 실제 기점이 지도 밖이면 묻지 않고 기점 쪽 지도로 옮겨서 기점부터 출발
   if (route && route.liteCut && route.realFrom && route.cutFrom !== route.realFrom && modeId === 'bus' && !opts.cutOk) {
-    toast(`📍 ${route.id}번 실제 기점 <b>${route.realFrom}</b>으로 지도를 옮겨요…`, 'info', 4000);
     G.movingMap = true; S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
-    try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: route.id, bus: opts.bus, dir: opts.dir, t: Date.now() })); } catch (e) { /* 무시 */ }
-    save(); setTimeout(() => location.reload(), 900);
+    try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: route.id, bus: opts.bus, dir: opts.dir, region: opts.region || null, from: route.realFrom, t: Date.now() })); } catch (e) { /* 무시 */ }
+    GL.title = `${route.id}번 · ${route.realFrom} 기점으로`; goLoad(true, 0, '기점 둘레 지도로 옮기는 중');
+    save(); setTimeout(() => location.reload(), 300);
     return;
   }
   let m;
@@ -1392,8 +1440,9 @@ function startMode(modeId, opts = {}) {
   try { homeMarker(); } catch (e) { /* 무시 */ }
   hideAll();
   $('#hud').classList.remove('hidden');
-  toast(`<b>${mode.name}</b> 시작! W/S 가속·브레이크, A/D 핸들, C 카메라, F1 도움말`, 'info', 5000);
-  if (G.P.spec.type === 'bus') { G.camMode = 1; toast('🚌 운전석 시점이에요 (C로 카메라 바꾸기) · 1: 앞문 · 2: 뒷문', 'info', 5000); }
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (!touch && !(G.mission && G.mission.route)) toast(`<b>${mode.name}</b> 시작! W/S 가속·브레이크, A/D 핸들, C 카메라, F1 도움말`, 'info', 4000);
+  if (G.P.spec.type === 'bus') { G.camMode = 1; if (!touch && !S.seenBusKeys) { S.seenBusKeys = true; toast('🚌 1: 앞문 · 2: 뒷문 · C: 카메라', 'info', 4000); } }
   // 🚇 지하철 타기: 가까운 역 입구 앞에 걸어서 서요
   if (modeId === 'metro' && transit && transit.stations && transit.stations.length) {
     const sim = G.P.sim, sts = transit.stations.slice().sort((a, b) => Math.hypot(a.x - sim.x, a.z - sim.z) - Math.hypot(b.x - sim.x, b.z - sim.z));
@@ -1543,6 +1592,7 @@ function goLoad(on, p, t) {
     el.querySelector('.gl-x').onclick = () => { app.waiters.length = 0; GL.busy = false; goLoad(false); };
   }
   if (on && !el.classList.contains('show')) el.querySelector('.gl-tip').textContent = GL_TIPS[Math.floor(Math.random() * GL_TIPS.length)];
+  el.querySelector('.gl-t').textContent = GL.title || '출발 준비 중…';
   el.classList.toggle('show', !!on);
   el.querySelector('.gl-x').style.display = app.ready ? 'none' : '';
   if (p !== undefined && p !== null) { el.querySelector('.gl-bar i').style.width = Math.round(Math.min(1, p) * 100) + '%'; el.querySelector('.gl-p').textContent = Math.round(Math.min(1, p) * 100) + '%'; }
@@ -1573,6 +1623,7 @@ const app = {
   applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
   env: () => env,
+  isLite: () => !!LITE,
   setVmaxAll: (v) => setVmaxAll(v),
   vmaxPanelHtml: (c) => vmaxPanelHtml(c),
   bindVmax: (r) => bindVmax(r),
@@ -1628,7 +1679,7 @@ function frame(now) {
 function updateMenu(dt) {
   G.menuT += dt;
   camera.near = 0.1; camera.fov = 45;
-  showroom.update(dt, camera);
+  showroom.update(dt);
   camera.clearViewOffset();
   camera.updateProjectionMatrix();
 }
@@ -2517,7 +2568,7 @@ function render() {
   paneQuads.around.visible = paneFrames.around.visible = aroundMe.visible = !!showAround;
   paneQuads.door.visible = paneFrames.door.visible = !!showDoor;
   if (G.frame % 10 === 0) { const tg = (id, v) => { const e = document.getElementById(id); if (e) e.classList.toggle('hidden', !v); }; tg('pl-door', showDoor); tg('pl-around', showAround); tg('pl-mir', showMirrors && isBus && !G.photo); }
-  if (G.state === 'menu') { renderer.render(showroom.scene, camera); return; }
+  if (G.state === 'menu') { renderer.render(showroom.scene, showroom.cam || camera); return; }
   if (camera.view && camera.view.enabled) { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
   if (window.__camPose) { const q = window.__camPose; camera.position.set(q[0], q[1], q[2]); camera.lookAt(q[3], q[4], q[5]); camera.updateMatrixWorld(); } // 개발용 촬영 시점
   if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
