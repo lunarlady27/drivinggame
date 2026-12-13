@@ -1643,3 +1643,9 @@ body.story .t3-home { top: 56%; }
 .bs-adv { border-radius: 14px; border: 1px solid rgba(255,255,255,.12); padding: 0 12px; } .bs-adv summary { cursor: pointer; padding: 12px 2px; font-weight: 800; list-style: none; } .bs-adv summary::-webkit-details-marker { display: none; } .bs-adv summary::before { content: '▸ '; } .bs-adv[open] summary::before { content: '▾ '; } .bs-adv summary small { opacity: .6; font-weight: 600; margin-left: 6px; }
 .bs-adv[open] { padding-bottom: 12px; }
 .tag.near { background: #20c070 !important; color: #04210f !important; font-style: normal; }
+body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 12px; } body.story .t4-item i { width: 40px; height: 40px; } body.story .t4-item.main { padding: 12px 14px; }
+.t4-mode .t-story { background: #eef3fa; color: #0f1a24; border: 1px solid rgba(31,111,235,.22); box-shadow: none; padding: 10px 12px; border-radius: 16px; }
+.t4-mode .t-story .st-head { font-size: 13px; } .t4-mode .t-story .st-head span { color: #a06a00; }
+.t4-mode .t-story .st-steps i { background: #fff; opacity: .6; font-size: 15px; } .t4-mode .t-story .st-steps i.ok { background: #d9f5e6; opacity: 1; } .t4-mode .t-story .st-steps i.cur { background: #fff4cc; outline-color: #f2a21a; opacity: 1; }
+.t4-mode .t-story .st-now b { font-size: 16px; } .t4-mode .t-story .st-now small { color: #5b6b7a; font-size: 12px; }
+.t4-mode .t-story .st-btns button { padding: 8px 14px; font-size: 14px; } .t4-mode .t-story .st-shift { background: #fff; color: #0f1a24; border: 1px solid rgba(15,26,36,.12); }
