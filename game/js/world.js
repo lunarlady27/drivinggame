@@ -2351,7 +2351,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   if (W.osm) { const b = GJ.bounds; W.bounds = { x0: b[0] - 300, x1: b[1] + 300, z0: b[2] - 300, z1: b[3] + 300 }; }
   // 태블릿 가벼운 모드: 지도 범위도 내 동네(큰길 6km)만 — 땅 · 산 · 물 · 건물 격자가 1/4로 줄어 메모리가 훨씬 적어요
   if (W.osm && opts.lite && W.liteC && !CM) { const b = W.bounds, C = W.liteC, R = 6400; W.bounds = { x0: Math.max(b.x0, C.x - R), x1: Math.min(b.x1, C.x + R), z0: Math.max(b.z0, C.z - R), z1: Math.min(b.z1, C.z + R) }; }
-  else { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
+  else if (!CM) { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
   W.labels = W.labels || [];
@@ -2588,14 +2588,15 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       uv.setXY(i, x / 10, z / 10);
-      const k = zoneOf(x, z), n = fbm(x * 0.01, z * 0.01);
-      if (k === 'rural') c.setRGB(0.78 + n * 0.25, 0.86 + n * 0.2, 0.42 + n * 0.1);
+      const k = CM ? 'cm' : zoneOf(x, z), n = fbm(x * 0.01, z * 0.01);
+      if (k === 'cm') c.setRGB(0.7 + n * 0.18, 0.86 + n * 0.12, 0.5 + n * 0.08); // 내가 만든 지도: 바탕은 풀밭
+      else if (k === 'rural') c.setRGB(0.78 + n * 0.25, 0.86 + n * 0.2, 0.42 + n * 0.1);
       else if (k === 'park' || k === 'campus') c.setRGB(0.85, 1.0, 0.8);
       else if (k === 'ind') c.setRGB(0.82, 0.8, 0.72);
       else c.setRGB(0.74 + n * 0.1, 0.78 + n * 0.1, 0.66);
       col.set([c.r, c.g, c.b], i * 3);
       // 도시 땅은 포장 · 흙 (잔디만 끝없이 보이지 않게)
-      urb[i] = k === 'cbd' ? 1 : k === 'ind' ? 0.95 : k === 'apt' ? 0.7 : k === 'rural' || k === 'park' || k === 'campus' ? 0 : 0.85;
+      urb[i] = k === 'cm' ? 0.1 : k === 'cbd' ? 1 : k === 'ind' ? 0.95 : k === 'apt' ? 0.7 : k === 'rural' || k === 'park' || k === 'campus' ? 0 : 0.85;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('urb', new THREE.BufferAttribute(urb, 1));
@@ -3349,8 +3350,22 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     for (let i = 0; i < n; i++) { const tz = z0 + rr(2, d - 2); if (Math.abs(tz - (z0 + z1) / 2) < 2.5) continue; trees.push([x0 + rr(2, w - 2), 0.1, tz, rr(0.8, 1.35)]); }
     for (let bx = x0 + 8; bx < x1 - 6; bx += 18) { box(stat, mats.basic, bx - 0.9, 0.42, (z0 + z1) / 2 + 1.6, bx + 0.9, 0.5, (z0 + z1) / 2 + 2.1, 0x8a5a32); box(stat, mats.basic, bx - 0.8, 0.12, (z0 + z1) / 2 + 1.7, bx + 0.8, 0.42, (z0 + z1) / 2 + 2.0, 0x444444); }
   }
-  for (const L0 of LANDMARKS) {
-    let p = W2L(L0.at[0], L0.at[1]);
+  // 비행기 (여객기): 동체 · 날개 · 꼬리 · 엔진 — 흰 바탕에 파란 띠 (특정 항공사 아님)
+  function airplane(x, z, h, k = 1) {
+    const y0 = terrainH(x, z), L = 36 * k, Rr = 2.1 * k, c = Math.cos(h), sn = Math.sin(h);
+    const at = (u, v) => ({ x: x + sn * u + c * v, z: z + c * u - sn * v });
+    stat.add(GEO.cyl8, mats.basic, mx(x, y0 + 4 * k, z, 0, h - Math.PI / 2, Math.PI / 2, Rr * 2, L, Rr * 2), 0xf4f6f8);
+    const nose = at(L / 2 + 1.5 * k, 0); stat.add(new THREE.SphereGeometry(1, 10, 8), mats.basic, mx(nose.x, y0 + 4 * k, nose.z, 0, h, 0, Rr * 1.0, Rr, Rr * 1.9), 0xf4f6f8);
+    const stripe = at(0, 0); stat.add(GEO.box, mats.basic, mx(stripe.x, y0 + 4 * k, stripe.z, 0, h, 0, Rr * 2.05, 0.5 * k, L * 0.92), 0x1f5fbf);
+    const wing = at(-1 * k, 0); stat.add(GEO.box, mats.basic, mx(wing.x, y0 + 3.2 * k, wing.z, 0, h, 0, 34 * k, 0.5 * k, 6 * k), 0xdfe3e8);
+    for (const sgn of [-1, 1]) { const en = at(0.5 * k, sgn * 7.5 * k); stat.add(GEO.cyl8, mats.basic, mx(en.x, y0 + 2.2 * k, en.z, 0, h - Math.PI / 2, Math.PI / 2, 2 * k, 4.5 * k, 2 * k), 0xc9ced4); }
+    const tl = at(-L / 2 + 2 * k, 0); stat.add(GEO.box, mats.basic, mx(tl.x, y0 + 8 * k, tl.z, 0, h, 0, 0.5 * k, 7 * k, 5 * k), 0x1f5fbf);
+    stat.add(GEO.box, mats.basic, mx(tl.x, y0 + 4.6 * k, tl.z, 0, h, 0, 12 * k, 0.4 * k, 3.5 * k), 0xdfe3e8);
+    for (const u of [L / 2 - 4 * k, -1.5 * k]) { const g0 = at(u, 0); stat.add(GEO.box, mats.basic, mx(g0.x, y0 + 0.9 * k, g0.z, 0, h, 0, 0.5, 1.8 * k, 0.5), 0x333333); }
+    addOBox(x, z, 4 * k, L / 2, h, 'plane');
+  }
+  for (const L0 of (CM ? CM.facil || [] : LANDMARKS)) {
+    let p = L0.xz ? { x: L0.xz[0], z: L0.xz[1] } : W2L(L0.at[0], L0.at[1]); // 내가 만든 지도의 시설은 그 자리 그대로
     if (FOOT[L0.kind] && L0.kind !== 'temple') { const f = findFree(p, FOOT[L0.kind]); if (f) p = f; else continue; }
     const near = rInfo(p.x, p.z, 'surface');
     // 가까운 도로 방향에 맞춤
@@ -3386,14 +3401,14 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       { const q = { x: p.x - Math.sin(ang) * 18, z: p.z - Math.cos(ang) * 18 }; obox(stat, mats.glass, q.x, q.z, ang, 18, 6, 0, 12, 0xd6ecf7); obox(stat, mats.basic, q.x, q.z, ang, 20, 7, 12, 12.8, 0x1c3f73); }
       const wx = p.x + Math.cos(ang) * 30, wz = p.z - Math.sin(ang) * 30;
       building(mats.office, wx, wz, ang, 34, 22, 20, 0xe6ebf0, 12, 12);
-      label([{ t: '광주광역시청', s: 0.7 }], { bg: '#1c3f73', w: 512, h: 128 }, p.x - Math.sin(ang) * 15.1, 54, p.z - Math.cos(ang) * 15.1, ang + Math.PI, 14, 3.5);
+      label([{ t: L0.custom ? L0.name : '광주광역시청', s: 0.7 }], { bg: '#1c3f73', w: 512, h: 128 }, p.x - Math.sin(ang) * 15.1, 54, p.z - Math.cos(ang) * 15.1, ang + Math.PI, 14, 3.5);
       for (const fx of [-8, 0, 8]) { const q = { x: p.x - Math.sin(ang) * 26 + Math.cos(ang) * fx, z: p.z - Math.cos(ang) * 26 - Math.sin(ang) * fx }; stat.add(GEO.cyl8, mats.metal, mx(q.x, 6, q.z, 0, 0, 0, 0.08, 12, 0.08)); addCircle(q.x, q.z, 0.2); }
     } else if (k === 'station' || k === 'station2') {
       const big = k === 'station2';
       const w = big ? 70 : 54, d = big ? 26 : 20;
       building(big ? mats.glass : mats.shop, p.x, p.z, ang, w, d, big ? 18 : 13, big ? 0xffffff : 0xf3efe6, 10, 6);
       obox(stat, mats.roof, p.x, p.z, ang, w + 4, d + 4, big ? 18 : 13, big ? 19 : 14, 0x2b5f8f);
-      label([{ t: L0.name, s: 0.72 }, { t: big ? 'GWANGJU SONGJEONG · KTX' : 'GWANGJU STATION', s: 0.36, w: 600 }], { bg: '#174ea6', w: 512, h: 160 }, p.x - Math.sin(ang) * (d / 2 + 0.06), big ? 14 : 10, p.z - Math.cos(ang) * (d / 2 + 0.06), ang + Math.PI, 16, 5);
+      label([{ t: L0.name, s: 0.72 }, { t: L0.custom ? (big ? 'KTX · STATION' : 'STATION') : big ? 'GWANGJU SONGJEONG · KTX' : 'GWANGJU STATION', s: 0.36, w: 600 }], { bg: '#174ea6', w: 512, h: 160 }, p.x - Math.sin(ang) * (d / 2 + 0.06), big ? 14 : 10, p.z - Math.cos(ang) * (d / 2 + 0.06), ang + Math.PI, 16, 5);
       // 역 앞 광장 · 택시 승강장
       const fx = p.x - Math.sin(ang) * (d / 2 + 12), fz = p.z - Math.cos(ang) * (d / 2 + 12);
       obox(stat, mats.concrete, fx, fz, ang, w, 20, 0, 0.12);
@@ -3509,8 +3524,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       for (let i = 0; i < 70; i++) { const a = R() * TAU, rd = rr(14, 55); trees.push([p.x + Math.sin(a) * rd, 0.05, p.z + Math.cos(a) * rd, rr(0.9, 1.4)]); }
     } else if (k === 'airport') {
       // 활주로 2개 (04/22 방향, 실제 2,835m)
-      const rh = (40 * Math.PI) / 180;
-      const len = 2835 * SCALE;
+      const rh = L0.custom ? -ang : (40 * Math.PI) / 180;
+      const len = L0.custom ? 1400 : 2835 * SCALE;
       for (const o of [-35, 35]) {
         const cx = p.x + Math.cos(rh) * o, cz = p.z - Math.sin(rh) * o;
         obox(stat, mats.basic, cx, cz, -rh, 20, len, 0, 0.05, 0x4a4d52);
@@ -3519,7 +3534,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       }
       const tx = p.x + Math.cos(rh) * 110, tz = p.z - Math.sin(rh) * 110;
       building(mats.glass, tx, tz, -rh, 90, 30, 14, 0xffffff, 10, 6);
-      label([{ t: '광주공항 GWANGJU AIRPORT', s: 0.6 }], { bg: '#174ea6', w: 768, h: 128 }, tx + Math.cos(rh) * 15.1, 11, tz - Math.sin(rh) * 15.1, -rh + Math.PI / 2, 26, 4.3);
+      // ✈️ 계류장에 서 있는 비행기
+      for (let i = 0; i < 3; i++) { const ax = tx + Math.cos(rh) * 34 - Math.sin(rh) * (i - 1) * 46, az = tz - Math.sin(rh) * 34 - Math.cos(rh) * (i - 1) * 46; airplane(ax, az, -rh + Math.PI / 2, i === 1 ? 1.15 : 1); }
+      label([{ t: L0.custom ? `${L0.name} AIRPORT` : '광주공항 GWANGJU AIRPORT', s: 0.6 }], { bg: '#174ea6', w: 768, h: 128 }, tx + Math.cos(rh) * 15.1, 11, tz - Math.sin(rh) * 15.1, -rh + Math.PI / 2, 26, 4.3);
       stat.add(GEO.cyl8, mats.basic, mx(tx + 60, 14, tz, 0, 0, 0, 2, 28, 2), 0xf2f2f2);
       // 울타리
       for (const sg of [1, -1]) { const fx = p.x + Math.cos(rh) * sg * 70, fz = p.z - Math.sin(rh) * sg * 70; obox(stat, mats.metal, fx, fz, -rh, 0.1, len + 40, 0, 2.4); addOBox(fx, fz, 0.3, len / 2 + 20, -rh, 'fence'); }
@@ -3798,7 +3815,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     return entry;
   };
   W.tollPlaza = tollPlaza;
-  if (W.osm) {
+  if (W.osm && !CM) {
     // 실제 요금소 위치 (오픈스트리트맵 toll_booth). 제2순환도로는 구간마다 내는 개방식, 고속도로 나들목은 폐쇄식(통행권)
     const TOLLS = [
       ['소태요금소', 35.12628, 126.93938, 'open', 1100], ['송암요금소', 35.11522, 126.87497, 'open', 1100],
@@ -4116,7 +4133,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   }
   // ---------- 광주 → 서울 고속도로 (+ 천안분기점 → 대전) ----------
   // 태블릿 가벼운 모드: 다른 도시 가는 고속도로는 안 만듦 (메모리 100MB 가까이 아낌)
-  if (W.osm && GH && GH.pts && !opts.lite) {
+  if (W.osm && GH && GH.pts && !opts.lite && !CM) {
     progress(0.97, '서울 · 대전 · 부산 · 대구 · 인천 가는 고속도로를 잇는 중...');
     await tick();
     const addHwy = (H, opts, meta) => {
@@ -4217,6 +4234,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     if (bL) { const q = lanePos(bL, bL.n - 1, bs); W.spawns.city = { x: q.x, z: q.z, heading: bL.heading, label: (CM.name || '내 지도') + ' 출발점', link: bL }; }
     else W.spawns.city = { x: st[0], z: st[1], heading: 0, label: '내 지도' };
     for (const R of W.routes) { R.custom = true; }
+    // 🚉 내가 놓은 기차역에 기차가 서요 (철길 가까운 역 두 곳)
+    const sts = (CM.facil || []).filter((f) => f.kind === 'station' || f.kind === 'station2').map((f) => railDist(f.xz[0], f.xz[1])).filter((r) => r.d < 160).sort((a, b) => a.s - b.s);
+    if (sts.length) { W.station = { s: sts[0].s }; if (sts.length > 1) W.station2 = { s: sts[sts.length - 1].s }; }
   }
   // 태블릿: 잘라 낸 지도 밖(광주 외곽) 출발 위치는 빼기 (다른 도시 출발은 그대로)
   if (LITE_W && !CM) for (const k of Object.keys(W.spawns)) { const sp = W.spawns[k]; if (!/^(hw_|[a-z]+\d?_)/.test(k) && sp && Math.hypot(sp.x - (W.liteC ? W.liteC.x : 0), sp.z - (W.liteC ? W.liteC.z : 0)) > 3400) delete W.spawns[k]; }

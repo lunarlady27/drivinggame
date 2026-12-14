@@ -258,7 +258,7 @@ export function buildNetworkOSM(map) {
   }
   W.osm = true;
   buildEdgeGrid();
-  buildRail();
+  buildRail(map && map.railLine);
   return W;
 }
 
@@ -919,8 +919,9 @@ export function obNearest(k, px, pz) {
 }
 
 // ---------- 철도 ----------
-function buildRail() {
-  const pts = RAIL.map((p) => toXZ(p[0], p[1]));
+function buildRail(line) {
+  // 내가 만든 지도: 내가 그린 철길 (없으면 광주선)
+  const pts = line && line.length >= 2 ? line.map((q) => ({ x: q[0], z: q[1] })) : RAIL.map((p) => toXZ(p[0], p[1]));
   let s = 0;
   const seg = [];
   for (let i = 0; i < pts.length - 1; i++) {

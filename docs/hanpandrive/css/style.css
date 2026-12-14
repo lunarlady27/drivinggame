@@ -1649,3 +1649,14 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .t4-mode .t-story .st-steps i { background: #fff; opacity: .6; font-size: 15px; } .t4-mode .t-story .st-steps i.ok { background: #d9f5e6; opacity: 1; } .t4-mode .t-story .st-steps i.cur { background: #fff4cc; outline-color: #f2a21a; opacity: 1; }
 .t4-mode .t-story .st-now b { font-size: 16px; } .t4-mode .t-story .st-now small { color: #5b6b7a; font-size: 12px; }
 .t4-mode .t-story .st-btns button { padding: 8px 14px; font-size: 14px; } .t4-mode .t-story .st-shift { background: #fff; color: #0f1a24; border: 1px solid rgba(15,26,36,.12); }
+.me-fac { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.me-fac button { display: flex; align-items: center; gap: 8px; padding: 9px 10px; text-align: left; }
+.me-fac button i { font-style: normal; font-size: 22px; } .me-fac button b { font-size: 14px; }
+.me-fac button.sel { outline: 3px solid #36d1c4; background: #1f3b3d; }
+.me-guide { position: absolute; top: 66px; left: 84px; right: 312px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+.me-guide button { pointer-events: auto; padding: 8px 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,.2); background: rgba(15,20,27,.82); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }
+.me-guide button.ok { background: rgba(32,150,90,.9); } .me-guide button.cur { outline: 2px solid #36d1c4; }
+.me-guide button.auto { background: linear-gradient(160deg, #ffd23a, #f2a21a); color: #2a1a00; border: none; }
+@media (max-width: 900px) { .me-guide { right: 240px; left: 70px; } .me-guide button { font-size: 12px; padding: 6px 9px; } }
+#me-hint { top: 118px; }
+@media (max-height: 900px) { .me-tools { gap: 3px; padding: 4px; } .me-tools button { padding: 3px 2px; } .me-tools button i { font-size: 20px; } .me-tools button small { font-size: 10px; } }

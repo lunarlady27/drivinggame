@@ -2572,6 +2572,7 @@ function render() {
   if (camera.view && camera.view.enabled) { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
   if (window.__camPose) { const q = window.__camPose; camera.position.set(q[0], q[1], q[2]); camera.lookAt(q[3], q[4], q[5]); camera.updateMatrixWorld(); } // 개발용 촬영 시점
   if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
+  if (window.__camOV) { const o = window.__camOV; camera.position.set(o[0], o[1], o[2]); camera.lookAt(o[3], o[4], o[5]); camera.updateMatrixWorld(); } // 시험용 카메라
   if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF); } else renderer.render(scene, camera);
   dashOverlay();
   if (G.state === 'play') camv.render(scene, LITE);

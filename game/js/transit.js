@@ -65,7 +65,8 @@ export class Transit {
     this.group = new THREE.Group(); scene.add(this.group);
     for (let k = W.landmarks.length - 1; k >= 0; k--) if (W.landmarks[k].metro) W.landmarks.splice(k, 1);
     this.stations = [];
-    this.lines.forEach((line, li) => line.stations.forEach((stn, i) => this.entrance(line, li, stn, i, false)));
+    // 내가 만든 지도에는 광주 지하철이 없어요
+    if (!W.custom) this.lines.forEach((line, li) => line.stations.forEach((stn, i) => this.entrance(line, li, stn, i, false)));
     // 서울 · 대전 등 나중에 받은 도시 노선
     const extra = this.extraLines || []; this.extraLines = [];
     if (extra.length) this.addLines(extra);
