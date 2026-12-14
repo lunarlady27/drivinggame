@@ -1296,6 +1296,7 @@ function ogCells(cx, cz, hx, hz, ang, fn) {
   return true;
 }
 const ogFree = (cx, cz, hx, hz, ang) => ogCells(cx, cz, hx, hz, ang, (k) => OG.a[k] === 0);
+const ogFreeR = (cx, cz, hx, hz, ang) => ogCells(cx, cz, hx, hz, ang, (k) => OG.a[k] === 0 || OG.a[k] === 7); // 7 = 내 지도 길가 시설 자리 (미리 잡아 둠)
 const ogMark = (cx, cz, hx, hz, ang, v = 1) => ogCells(cx, cz, hx, hz, ang, (k) => { OG.a[k] = v; });
 function ogSeg(ax, az, bx, bz, hw, v = 1) {
   const len = Math.hypot(bx - ax, bz - az); if (len < 0.1) return;
@@ -2354,6 +2355,28 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   else if (!CM) { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
+  // ⛽☕🎫 내 지도: 길가 시설이 붙을 길 · 자리를 먼저 정해서 비워 둠 (나중에 동네 건물이 차지하지 않게)
+  const cmSpots = [];
+  if (CM && CM.facil) for (const F of CM.facil) {
+    if (F.kind !== 'toll' && F.kind !== 'gas' && F.kind !== 'rest') continue;
+    const px = F.xz[0], pz = F.xz[1];
+    let e = null, bd = 1e9;
+    for (const ee of W.edges) {
+      if (ee.kind === 'ic' || (ee.elevated && Math.min(ee.ya || 0, ee.yb || 0) > 0.3) || ee.len < 40) continue; // 다리 한가운데는 빼고
+      const d = segDist(px, pz, ee.a.x, ee.a.z, ee.b.x, ee.b.z) + (F.kind === 'toll' && ee.kind !== 'highway' ? 60 : 0) + (ee.elevated ? 40 : 0) + (F.kind === 'rest' && ee.kind !== 'highway' ? 30 : 0);
+      if (d < bd) { bd = d; e = ee; }
+    }
+    if (!e || bd > 260) continue;
+    let s0 = clamp((px - e.a.x) * e.dir.x + (pz - e.a.z) * e.dir.z, 0, e.len);
+    { const yAt = (u) => (e.ya || 0) + ((e.yb || 0) - (e.ya || 0)) * u / e.len; if (yAt(s0) > 0.3) { const dn = (e.ya || 0) < (e.yb || 0) ? -1 : 1; for (let k = 0; k < 60 && yAt(s0) > 0.3; k++) s0 = clamp(s0 + dn * e.len / 60, 0, e.len); } } // 비탈(다리 오르막) 말고 땅 높이로
+    const lat = (px - e.a.x) * -e.dir.z + (pz - e.a.z) * e.dir.x;
+    const sp = { F, e, s: s0, sg: lat >= 0 ? 1 : -1 }; cmSpots.push(sp);
+    if (F.kind !== 'toll') {
+      const rest = F.kind === 'rest', HX = rest ? 40 : 22, HZ = rest ? 26 : 15, sc = clamp(s0, e.ca + 30, e.len - e.cb - 30), off = (e.hw + SIDEWALK + HZ + 3) * sp.sg;
+      const c = { x: e.a.x + e.dir.x * sc - e.dir.z * off, z: e.a.z + e.dir.z * sc + e.dir.x * off };
+      ogMark(c.x, c.z, HZ + 3, HX + 3, e.heading, 7); sp.s = sc;
+    }
+  }
   W.labels = W.labels || [];
   progress(0.06, '광주 지도를 펼치는 중...');
   await tick();
@@ -3333,7 +3356,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const lm = (name, x, z, r, extra = {}) => W.landmarks.push({ name, x, z, r, ...extra });
 
   // ---------- 랜드마크 ----------
-  const FOOT = { acc: 40, plaza: 14, cityhall: 34, station: 34, station2: 42, ballpark: 72, stadium: 88, campus: 30, chosun: 56, terminal: 60, dept: 32, convention: 50, memorial: 16, museum: 32, market: 26, village: 18, tower: 8, campus2: 26, temple: 14, lakepark: 10, biennale: 32 };
+  const FOOT = { school: 34, hospital: 24, police: 18, fire: 20, apt: 56, amuse: 46, acc: 40, plaza: 14, cityhall: 34, station: 34, station2: 42, ballpark: 72, stadium: 88, campus: 30, chosun: 56, terminal: 60, dept: 32, convention: 50, memorial: 16, museum: 32, market: 26, village: 18, tower: 8, campus2: 26, temple: 14, lakepark: 10, biennale: 32 };
   const findFree = (p0, r) => {
     for (let rad = 0; rad <= 320; rad += 8) for (let k = 0; k < (rad ? 16 : 1); k++) {
       const a = (k / 16) * TAU, x = p0.x + Math.sin(a) * rad, z = p0.z + Math.cos(a) * rad;
@@ -3365,6 +3388,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     addOBox(x, z, 4 * k, L / 2, h, 'plane');
   }
   for (const L0 of (CM ? CM.facil || [] : LANDMARKS)) {
+    if (L0.kind === 'toll' || L0.kind === 'gas' || L0.kind === 'rest') continue; // 길에 붙는 시설은 아래(톨게이트 뒤)에서
     let p = L0.xz ? { x: L0.xz[0], z: L0.xz[1] } : W2L(L0.at[0], L0.at[1]); // 내가 만든 지도의 시설은 그 자리 그대로
     if (FOOT[L0.kind] && L0.kind !== 'temple') { const f = findFree(p, FOOT[L0.kind]); if (f) p = f; else continue; }
     const near = rInfo(p.x, p.z, 'surface');
@@ -3578,6 +3602,76 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const y0 = 0;
       building(mats.shop, p.x, p.z, ang, k === 'biennale' ? 60 : 16, k === 'biennale' ? 30 : 10, k === 'biennale' ? 14 : 5, 0xf0ece4, 8, 8, y0);
       for (let i = 0; i < 50; i++) { const a = R() * TAU, rd = rr(12, 70); trees.push([p.x + Math.sin(a) * rd, 0.05, p.z + Math.cos(a) * rd, rr(0.9, 1.4)]); }
+    } else if (k === 'school' || k === 'hospital' || k === 'police' || k === 'fire' || k === 'apt' || k === 'amuse') {
+      // 🏘️ 내가 만든 지도의 동네 시설 — 가장 가까운 길 쪽을 앞으로 (u: 옆, v: 앞)
+      let fa = ang + Math.PI / 2;
+      { let bd2 = 1e12, vv = null; for (const e of edgesNear(p.x, p.z)) { if (e.elevated) continue; const t = clamp((p.x - e.a.x) * e.dir.x + (p.z - e.a.z) * e.dir.z, 0, e.len); const qx = e.a.x + e.dir.x * t - p.x, qz = e.a.z + e.dir.z * t - p.z, d = qx * qx + qz * qz; if (d < bd2) { bd2 = d; vv = [qx, qz]; } } if (vv && bd2 > 4) fa = Math.atan2(vv[0], vv[1]); }
+      const fs = Math.sin(fa), fc = Math.cos(fa), at = (u, v) => ({ x: p.x + fc * u + fs * v, z: p.z - fs * u + fc * v });
+      const sign = (lines, opt, u, v, y, w, h) => { const q = at(u, v); label(lines, opt, q.x, y, q.z, fa, w, h); };
+      const ob = (u, v, w, l, y0, y1, col, rz = 0, M = mats.basic) => { const q = at(u, v); stat.add(GEO.box, M, mx(q.x, (y0 + y1) / 2, q.z, 0, fa, rz, w, y1 - y0, l), col); };
+      if (k === 'school') {
+        const b = at(0, -18); building(mats.shop, b.x, b.z, fa, 64, 14, 15, 0xf1e6cc, 10, 6);
+        ob(0, -18, 64.6, 14.6, 15, 15.7, 0x2f6f4f);
+        sign([{ t: L0.name, s: 0.62 }], { bg: '#2f6f4f', w: 512, h: 112 }, 0, -18 + 7.12, 12.4, 20, 3.6);
+        const f = at(0, 12); obox(stat, mats.basic, f.x, f.z, fa, 58, 34, 0.03, 0.1, 0xc9a26b); ogMark(f.x, f.z, 30, 18, fa, 5);
+        for (const u of [-27, 27]) { ob(u, 12, 0.25, 6.4, 2.05, 2.3, 0xffffff); for (const v of [9, 15]) { ob(u, v, 0.25, 0.25, 0, 2.3, 0xffffff); const q = at(u, v); addCircle(q.x, q.z, 0.2, 'pole'); } }
+        const fp = at(-30, -8); stat.add(GEO.cyl8, mats.metal, mx(fp.x, 6, fp.z, 0, 0, 0, 0.09, 12, 0.09)); ob(-29.1, -8, 1.6, 0.05, 10.4, 11.6, 0xffffff);
+        for (let i = 0; i < 12; i++) { const q = at(-32 + i * 5.8, -28); trees.push([q.x, 0.05, q.z, rr(0.8, 1.1)]); }
+      } else if (k === 'hospital') {
+        const b = at(0, -6); building(mats.office, b.x, b.z, fa, 42, 22, 36, 0xf4f6f8, 12, 12);
+        sign([{ t: L0.name, s: 0.6 }], { bg: '#1565c0', w: 512, h: 112 }, -4, -6 + 11.12, 31.5, 22, 4.2);
+        sign([{ t: '✚', s: 0.95 }], { bg: '#ffffff', fg: '#d32f2f', w: 128, h: 128 }, 15, -6 + 11.12, 31.5, 4.4, 4.4);
+        ob(-11, 8, 16, 5, 3.8, 4.3, 0xd32f2f); for (const u of [-18.5, -3.5]) { ob(u, 10, 0.3, 0.3, 0, 3.8, 0xdddddd); const q = at(u, 10); addCircle(q.x, q.z, 0.25, 'pole'); }
+        sign([{ t: '응급실 EMERGENCY', s: 0.5 }], { bg: '#d32f2f', w: 512, h: 96 }, -11, 10.56, 4.9, 10, 1.8);
+        const hp = at(10, 22); obox(stat, mats.basic, hp.x, hp.z, fa, 16, 16, 0.03, 0.1, 0x9aa3ad);
+      } else if (k === 'police') {
+        const b = at(0, -4); building(mats.office, b.x, b.z, fa, 30, 16, 14, 0xe9edf2, 10, 8);
+        ob(0, -4, 30.4, 16.4, 4.2, 5.0, 0x1b4fa0);
+        sign([{ t: L0.name, s: 0.6 }, { t: 'POLICE', s: 0.36 }], { bg: '#0d3b8c', w: 512, h: 150 }, 0, -4 + 8.12, 10.8, 16, 4.6);
+        for (const u of [-9, -3]) { ob(u, 10, 1.9, 4.6, 0.3, 1.45, 0xf5f7fa); ob(u, 10, 1.7, 2.2, 1.45, 2.05, 0x22303d); ob(u, 10, 1.2, 0.3, 2.05, 2.25, 0x1e5bd8); ob(u, 10, 0.4, 0.3, 2.05, 2.26, 0xd32f2f); const q = at(u, 10); addOBox(q.x, q.z, 0.95, 2.3, fa, 'car'); }
+        const fp = at(13, 8); stat.add(GEO.cyl8, mats.metal, mx(fp.x, 5, fp.z, 0, 0, 0, 0.08, 10, 0.08)); addCircle(fp.x, fp.z, 0.2, 'pole');
+      } else if (k === 'fire') {
+        const b = at(0, -5); building(mats.shop, b.x, b.z, fa, 36, 18, 12, 0xf3f1ee, 10, 6);
+        for (const u of [-11, 0, 11]) ob(u, -5 + 9.06, 7, 0.12, 0, 5.4, 0xc62828);
+        sign([{ t: L0.name, s: 0.6 }, { t: '119', s: 0.4 }], { bg: '#c62828', w: 512, h: 150 }, 0, -5 + 9.14, 9.2, 16, 4.4);
+        const tw = at(14, -10); building(mats.shop, tw.x, tw.z, fa, 5, 5, 19, 0xe0dcd6, 4, 4);
+        { ob(-11, 10, 2.5, 8, 0.4, 3.2, 0xd32f2f); ob(-11, 13.2, 2.4, 1.6, 3.2, 3.5, 0xeeeeee); ob(-11, 7, 2.2, 0.5, 3.2, 3.5, 0x2196f3); const q = at(-11, 10); addOBox(q.x, q.z, 1.3, 4.1, fa, 'car'); }
+      } else if (k === 'apt') {
+        let no = 101;
+        for (const v of [-30, 6]) for (const u of [-38, 0, 38]) {
+          const q = at(u, v), h = 39 + ((no * 7) % 5) * 9;
+          if (!building(mats.apt, q.x, q.z, fa, 30, 12, h, 0xf3efe7, 8, 8)) { no++; continue; }
+          sign([{ t: `${no}동`, s: 0.7 }], { bg: '#ffffff', fg: '#3d4b5c', w: 256, h: 96 }, u, v + 6.12, h - 3.4, 6, 2.2);
+          no++;
+        }
+        ob(-9, 24, 1.2, 1.2, 0, 4, 0xb9a88f); ob(9, 24, 1.2, 1.2, 0, 4, 0xb9a88f);
+        for (const u of [-9, 9]) { const q = at(u, 24); addCircle(q.x, q.z, 0.8, 'pole'); }
+        sign([{ t: L0.name, s: 0.62 }], { bg: '#5b4a8f', w: 512, h: 112 }, 0, 24.7, 4.6, 19.4, 2.6);
+        for (let i = 0; i < 30; i++) { const q = at(rr(-52, 52), rr(-12, -16) + (i % 2 ? 34 : 0)); trees.push([q.x, 0.05, q.z, rr(0.8, 1.2)]); }
+      } else {
+        // 🎡 놀이공원: 대관람차 · 회전목마 · 가게 · 입구
+        const cu = -16, cv = -14, Rw = 18, hy = Rw + 4, N = 28, cols = [0xe53935, 0xfdd835, 0x43a047, 0x1e88e5, 0x8e24aa, 0xfb8c00];
+        for (let i = 0; i < N; i++) {
+          const th = i / N * TAU, c = Math.cos(th), sn = Math.sin(th);
+          ob(cu + c * Rw, cv, Rw * TAU / N * 1.08, 0.5, hy + sn * Rw - 0.25, hy + sn * Rw + 0.25, 0xffffff, th + Math.PI / 2);
+          if (i % 2 === 0) ob(cu + c * Rw / 2, cv, 0.25, 0.25, hy + sn * Rw / 2 - Rw / 2, hy + sn * Rw / 2 + Rw / 2, 0xd9dde2, th - Math.PI / 2);
+          if (i % 2 === 1) { ob(cu + c * Rw, cv, 2.2, 2.2, hy + sn * Rw - 3.2, hy + sn * Rw - 1.0, cols[(i >> 1) % cols.length]); ob(cu + c * Rw, cv, 0.12, 0.12, hy + sn * Rw - 1.0, hy + sn * Rw, 0x888888); }
+        }
+        ob(cu, cv, 1.4, 6, hy - 0.7, hy + 0.7, 0x9aa3ad);
+        const lg = Math.hypot(9, hy), tilt = Math.atan2(9, hy);
+        for (const dv of [-2.6, 2.6]) for (const sgn of [-1, 1]) { ob(cu + sgn * 4.5, cv + dv, 0.9, 0.9, hy / 2 - lg / 2, hy / 2 + lg / 2, 0xe8e8e8, sgn * tilt); const q = at(cu + sgn * 9, cv + dv); addCircle(q.x, q.z, 0.6, 'pole'); }
+        const cq = at(22, -10);
+        stat.add(GEO.cyl, mats.basic, mx(cq.x, 0.4, cq.z, 0, 0, 0, 9, 0.8, 9), 0xf2c14e);
+        stat.add(GEO.cyl, mats.basic, mx(cq.x, 6.4, cq.z, 0, 0, 0, 10, 0.8, 10), 0xe53935);
+        stat.add(GEO.cyl, mats.basic, mx(cq.x, 7.3, cq.z, 0, 0, 0, 6, 1.2, 6), 0xffffff);
+        stat.add(GEO.cyl8, mats.metal, mx(cq.x, 3.4, cq.z, 0, 0, 0, 0.8, 6, 0.8)); addCircle(cq.x, cq.z, 9, 'bld');
+        for (let i = 0; i < 10; i++) { const a = i / 10 * TAU, hx = cq.x + Math.sin(a) * 6.5, hz = cq.z + Math.cos(a) * 6.5; stat.add(GEO.box, mats.basic, mx(hx, 1.9, hz, 0, a, 0, 0.6, 1.1, 1.6), cols[i % cols.length]); stat.add(GEO.cyl8, mats.metal, mx(hx, 3.6, hz, 0, 0, 0, 0.06, 5.6, 0.06)); }
+        for (let i = 0; i < 5; i++) { const q = at(-24 + i * 12, 14); building(mats.shop, q.x, q.z, fa, 8, 6, 4.2, cols[i % cols.length]); }
+        for (const u of [-10, 10]) { ob(u, 26, 1.6, 1.6, 0, 8, 0xf2c14e); const q = at(u, 26); addCircle(q.x, q.z, 1, 'pole'); }
+        sign([{ t: L0.name, s: 0.7 }], { bg: '#8e24aa', w: 512, h: 112 }, 0, 26.85, 7.2, 21.6, 3.4);
+        ob(0, 26, 21.6, 1.6, 8, 8.6, 0xf2c14e);
+        for (let i = 0; i < 26; i++) { const a = R() * TAU, rd = rr(34, 46); trees.push([p.x + Math.sin(a) * rd, 0.05, p.z + Math.cos(a) * rd, rr(0.8, 1.2)]); }
+      }
     }
   }
   // 아파트 동 번호
@@ -3738,31 +3832,44 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   }
   // ---------- 주유소 (도로변) ----------
   const gas = [['빛고을주유소 (상무)', 35.1478, 126.8560], ['무등주유소 (서방)', 35.1712, 126.9250], ['봉선 전기차 충전소', 35.1290, 126.9120], ['송정주유소', 35.1428, 126.7975], ['첨단주유소', 35.2160, 126.8520], ['진월주유소', 35.1205, 126.8975]];
+  // 길가 주유소 (rest = 고속도로 휴게소: 더 넓은 주차장 · 큰 식당 건물), sg = 길 오른쪽(1) / 왼쪽(-1)
+  const roadside = (name, e, s, rest = false, sg = 1) => {
+    s = clamp(s, e.ca + 30, e.len - e.cb - 30);
+    const HX = rest ? 40 : 22, HZ = rest ? 26 : 15;
+    const gap = 3, off = (e.hw + SIDEWALK + HZ + gap) * sg;
+    const q = EP(e, s, off);
+    const ang = e.heading;
+    // ogCells: 첫 번째 크기가 길 옆 방향, 두 번째가 길 따라 방향
+    if (!ogFreeR(q.x, q.z, HZ, HX, ang)) return false;
+    ogMark(q.x, q.z, HZ + 2, HX + 2, ang, 5);
+    tris.poly(mats.asphalt, [[-HX, -HZ], [HX, -HZ], [HX, HZ], [-HX, HZ]].map(([u, v]) => { const pp = EP(e, s + u, off + v); return [pp.x, ROADY, pp.z]; }));
+    const gx = rest ? -20 : 0, gq = EP(e, s + gx, off - (rest ? 10 : 0) * sg);
+    obox(stat, mats.basic, gq.x, gq.z, ang, 18, 26, 5.5, 6.3, 0xf2f2f2);
+    obox(stat, mats.basic, gq.x, gq.z, ang, 18.2, 26.2, 6.3, 6.7, 0xd0322f);
+    for (const [u, v] of [[-10, -6], [10, -6], [-10, 6], [10, 6]]) { const pp = EP(e, s + gx + u, off + (v - (rest ? 10 : 0)) * sg); box(stat, mats.metal, pp.x - 0.3, 0, pp.z - 0.3, pp.x + 0.3, 5.5, pp.z + 0.3); addCircle(pp.x, pp.z, 0.5, 'pole'); }
+    for (const u of [-4, 4]) { const pp = EP(e, s + gx + u, off - (rest ? 10 : 0) * sg); obox(stat, mats.basic, pp.x, pp.z, ang, 2, 1.2, 0, 1.9, 0xd0322f); addOBox(pp.x, pp.z, 1, 0.6, ang, 'pump'); }
+    if (rest) {
+      // 휴게소 식당 · 편의점 건물 + 주차 칸
+      const sh = EP(e, s + 14, off + 16 * sg); building(mats.shop, sh.x, sh.z, ang, 34, 9, 7, 0xf3e7d0);
+      obox(stat, mats.basic, sh.x, sh.z, ang, 35, 10, 7, 7.6, 0x2e7d32);
+      for (let u = -6; u <= 32; u += 3.2) { const pp = EP(e, s + u, off - 4 * sg); obox(stat, mats.basic, pp.x, pp.z, ang + Math.PI / 2, 5, 0.14, ROADY + 0.01, ROADY + 0.03, 0xffffff); }
+    } else { const shop = EP(e, s, off + 12 * sg); building(mats.shop, shop.x, shop.z, ang, 16, 6, 5, 0xf3e7d0); }
+    const lb = EP(e, s + gx, off - (rest ? 16.6 : 6.6) * sg);
+    label([{ t: name, s: 0.5 }], { bg: rest ? '#2e7d32' : /충전/.test(name) ? '#2c62c8' : '#c0392b', w: 512, h: 96 }, lb.x, 7.4, lb.z, ang + Math.PI / 2 * sg, 14, 2.6, true);
+    const xs = [EP(e, s - HX, off - HZ), EP(e, s + HX, off + HZ)];
+    const zone = { type: /충전/.test(name) ? 'ev' : 'fuel', name, x0: Math.min(xs[0].x, xs[1].x), x1: Math.max(xs[0].x, xs[1].x), z0: Math.min(xs[0].z, xs[1].z), z1: Math.max(xs[0].z, xs[1].z) };
+    W.zones.push(zone);
+    if (zone.type === 'fuel') W.zones.push({ ...zone, type: 'ev', name: name.split(' ')[0] + ' 전기차 충전기' });
+    lm(name, q.x, q.z, rest ? 50 : 30);
+    return true;
+  };
   for (const [name, lat, lon] of gas) {
     const p = toXZ(lat, lon);
     const r = rInfo(p.x, p.z, 'surface') || null;
     let e = r && r.edge;
     if (!e) { let bd = 1e9; for (const ee of edgesNear(p.x, p.z)) { if (ee.elevated || ee.ramp) continue; const d = segDist(p.x, p.z, ee.a.x, ee.a.z, ee.b.x, ee.b.z); if (d < bd) { bd = d; e = ee; } } }
     if (!e) continue;
-    const s = clamp((p.x - e.a.x) * e.dir.x + (p.z - e.a.z) * e.dir.z, e.ca + 30, e.len - e.cb - 30);
-    const off = e.hw + SIDEWALK + 18;
-    const q = EP(e, s, off);
-    const ang = e.heading;
-    if (!ogFree(q.x, q.z, 22, 15, ang)) continue;
-    ogMark(q.x, q.z, 24, 17, ang, 5);
-    tris.poly(mats.asphalt, [[-22, -15], [22, -15], [22, 15], [-22, 15]].map(([u, v]) => { const pp = EP(e, s + u, off + v); return [pp.x, ROADY, pp.z]; }));
-    obox(stat, mats.basic, q.x, q.z, ang, 18, 26, 5.5, 6.3, 0xf2f2f2);
-    obox(stat, mats.basic, q.x, q.z, ang, 18.2, 26.2, 6.3, 6.7, 0xd0322f);
-    for (const [u, v] of [[-10, -6], [10, -6], [-10, 6], [10, 6]]) { const pp = EP(e, s + u, off + v); box(stat, mats.metal, pp.x - 0.3, 0, pp.z - 0.3, pp.x + 0.3, 5.5, pp.z + 0.3); addCircle(pp.x, pp.z, 0.5, 'pole'); }
-    for (const u of [-4, 4]) { const pp = EP(e, s + u, off); obox(stat, mats.basic, pp.x, pp.z, ang, 2, 1.2, 0, 1.9, 0xd0322f); addOBox(pp.x, pp.z, 1, 0.6, ang, 'pump'); }
-    const shop = EP(e, s, off + 12); building(mats.shop, shop.x, shop.z, ang, 16, 6, 5, 0xf3e7d0);
-    const lb = EP(e, s, off - 6.6);
-    label([{ t: name, s: 0.5 }], { bg: /충전/.test(name) ? '#2c62c8' : '#c0392b', w: 512, h: 96 }, lb.x, 7.4, lb.z, ang + Math.PI / 2, 14, 2.6, true);
-    const xs = [EP(e, s - 22, off - 15), EP(e, s + 22, off + 15)];
-    const zone = { type: /충전/.test(name) ? 'ev' : 'fuel', name, x0: Math.min(xs[0].x, xs[1].x), x1: Math.max(xs[0].x, xs[1].x), z0: Math.min(xs[0].z, xs[1].z), z1: Math.max(xs[0].z, xs[1].z) };
-    W.zones.push(zone);
-    if (zone.type === 'fuel') W.zones.push({ ...zone, type: 'ev', name: name.split(' ')[0] + ' 전기차 충전기' });
-    lm(name, q.x, q.z, 30);
+    roadside(name, e, (p.x - e.a.x) * e.dir.x + (p.z - e.a.z) * e.dir.z);
   }
   // ---------- 주유소 · 버스 차고지 더 (큰길 옆 빈 땅) ----------
   try {
@@ -3815,6 +3922,18 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     return entry;
   };
   W.tollPlaza = tollPlaza;
+  // 🎫⛽☕ 내가 만든 지도: 요금소 · 주유소 · 휴게소 — 미리 잡아 둔 길 · 자리에 (요금소는 고속도로 먼저)
+  for (const { F, e, s: s0, sg } of cmSpots) {
+    try {
+      if (F.kind === 'toll') {
+        if (e.toll) continue;
+        const t = tollPlaza(e, s0, F.name, 'open', e.kind === 'highway' ? 1800 : 900); lm(F.name, t.x, t.z, 40); continue; }
+      let ok = false; // 막혀 있으면 조금씩 옮겨 보고, 반대쪽 길가도 봐요
+      for (const ds of [0, 30, -30, 60, -60, 100, -100]) { for (const g2 of [sg, -sg]) if (!ok && roadside(F.name, e, s0 + ds, F.kind === 'rest', g2)) ok = true; if (ok) break; }
+      if (!ok) console.warn('내 지도 시설 자리가 없어요', F.name);
+    } catch (err) { console.warn('내 지도 시설', F.kind, err); }
+  }
+
   if (W.osm && !CM) {
     // 실제 요금소 위치 (오픈스트리트맵 toll_booth). 제2순환도로는 구간마다 내는 개방식, 고속도로 나들목은 폐쇄식(통행권)
     const TOLLS = [

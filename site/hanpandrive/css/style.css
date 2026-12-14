@@ -1649,9 +1649,13 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .t4-mode .t-story .st-steps i { background: #fff; opacity: .6; font-size: 15px; } .t4-mode .t-story .st-steps i.ok { background: #d9f5e6; opacity: 1; } .t4-mode .t-story .st-steps i.cur { background: #fff4cc; outline-color: #f2a21a; opacity: 1; }
 .t4-mode .t-story .st-now b { font-size: 16px; } .t4-mode .t-story .st-now small { color: #5b6b7a; font-size: 12px; }
 .t4-mode .t-story .st-btns button { padding: 8px 14px; font-size: 14px; } .t4-mode .t-story .st-shift { background: #fff; color: #0f1a24; border: 1px solid rgba(15,26,36,.12); }
-.me-fac { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
-.me-fac button { display: flex; align-items: center; gap: 8px; padding: 9px 10px; text-align: left; }
-.me-fac button i { font-style: normal; font-size: 22px; } .me-fac button b { font-size: 14px; }
+.me-fac { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 4px 0 8px; }
+.me-fac button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; text-align: center; }
+.me-fac button i { font-style: normal; font-size: 24px; line-height: 1.1; } .me-fac button b { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.me-fgh { font-size: 12px; font-weight: 800; color: #9fb0c4; margin: 8px 0 0; letter-spacing: .02em; }
+.me-sub { display: flex; gap: 4px; margin: -2px 0 10px; padding: 4px; background: rgba(255,255,255,.06); border-radius: 12px; }
+.me-sub button { flex: 1; padding: 8px 4px; border-radius: 9px; font-size: 13px; font-weight: 700; background: transparent; border: 0; color: inherit; white-space: nowrap; }
+.me-sub button.sel { background: #2bb3a3; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .me-fac button.sel { outline: 3px solid #36d1c4; background: #1f3b3d; }
 .me-guide { position: absolute; top: 66px; left: 84px; right: 312px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
 .me-guide button { pointer-events: auto; padding: 8px 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,.2); background: rgba(15,20,27,.82); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }

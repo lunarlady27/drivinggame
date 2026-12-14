@@ -7,6 +7,7 @@ import { registerScreen, show, modal, confirmBox } from './ui.js';
 const OX = 60000, OZ = 30000; // 만든 지도는 광주에서 멀리 떨어진 빈 땅에 세움 (광주 시설과 겹치지 않게)
 // 길 종류: 실제 지도 등급 그대로 (차로 수 · 제한속도 · 폭)
 export const ME_ROADS = [
+  [0, '🛣️ 고속도로', '왕복 4차로 · 100 · 신호 없음', 12],
   [1, '자동차 전용', '왕복 6차로 · 80', 11.9],
   [2, '큰 대로', '왕복 6차로 · 60', 11.3],
   [3, '4차로 길', '왕복 4차로 · 50', 7.5],
@@ -17,7 +18,7 @@ const HW = { 0: 12, 1: 11.9, 2: 11.3, 3: 7.5, 4: 4.3, 5: 3.7, 6: 3.4 };
 export const ME_BLD = [['house', '🏠 집', 7, '#d9b38c'], ['villa', '🏘️ 빌라', 13, '#c98f6c'], ['shop', '🏪 상가', 16, '#e7c45a'], ['apt', '🏢 아파트', 48, '#9fb6d6'], ['office', '🏙️ 빌딩', 62, '#8fd0e0'], ['factory', '🏭 공장', 11, '#b4b8bc']];
 const BT = Object.fromEntries(ME_BLD.map((b) => [b[0], b]));
 const NAMES = ['해님', '달빛', '별빛', '무지개', '햇살', '구름', '바람', '은하', '꿈나무', '새싹', '푸른', '하늘', '빛고을', '솔빛', '사랑'];
-const SUF = { 1: '대로', 2: '대로', 3: '로', 4: '길', 5: '골목', 6: '골목' };
+const SUF = { 0: '고속도로', 1: '대로', 2: '대로', 3: '로', 4: '길', 5: '골목', 6: '골목' };
 const RT = [['trunk', '간선'], ['branch', '지선'], ['village', '마을'], ['express', '급행']];
 const SIG0 = [1, 30, 3, 10, 25, 8, 0];
 
@@ -42,32 +43,60 @@ function segInt(a, b, c, d) {
   const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
   return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98 ? { t, u, x: a[0] + r[0] * t, z: a[1] + r[1] * t } : null;
 }
-function splitEdge(k, ni) { const e = ED.m.e[k]; ED.m.e[k] = [e[0], ni, e[2], e[3], e[4]]; ED.m.e.push([ni, e[1], e[2], e[3], e[4]]); }
+function splitEdge(k, ni) { const e = ED.m.e[k]; ED.m.e[k] = [e[0], ni, e[2], e[3], e[4], e[5] || 0]; ED.m.e.push([ni, e[1], e[2], e[3], e[4], e[5] || 0]); }
+// 고속도로와 다른 길이 엇갈리면 교차로 대신 다리(고가)로 넘어가요 — e[5] = 1 이면 다리
+const SEP = (c1, c2) => (c1 === 0) !== (c2 === 0);
+const BR = 45; // 다리 반 길이 (m)
+function bridgeAt(x, z) {
+  let k = -1, bp = null;
+  ED.m.e.forEach((e, i) => { if (!e || e[2] !== 0) return; const p = projEdge(e, x, z); if (p.d < 1.5 && (!bp || p.d < bp.d)) { bp = p; k = i; } });
+  if (k < 0) return;
+  const e = ED.m.e[k]; if (e[5]) return;
+  const A = ED.m.n[e[0]], B = ED.m.n[e[1]], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+  const t0 = bp.t - BR / L, t1 = bp.t + BR / L, at = (t) => addNode(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t);
+  const n0 = t0 > 8 / L ? at(t0) : e[0], n1 = t1 < 1 - 8 / L ? at(t1) : e[1];
+  ED.m.e[k] = null;
+  if (n0 !== e[0]) ED.m.e.push([e[0], n0, e[2], e[3], e[4], 0]);
+  ED.m.e.push([n0, n1, e[2], e[3], e[4], 1]);
+  if (n1 !== e[1]) ED.m.e.push([n1, e[1], e[2], e[3], e[4], 0]);
+}
 // a → b 길 놓기: 지나가는 길과 만나는 곳마다 교차로를 만들어요
 function addRoad(a, b, cls, one, name) {
   if (a === b) return;
   const A = ED.m.n[a], B = ED.m.n[b];
   if (Math.hypot(A[0] - B[0], A[1] - B[1]) < 4) return;
   if (ED.m.e.some((e) => e && ((e[0] === a && e[1] === b) || (e[0] === b && e[1] === a)))) return;
-  const hits = [];
+  const hits = [], spans = [], unders = [], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
   ED.m.e.forEach((e, k) => {
     if (!e || e[0] === a || e[1] === a || e[0] === b || e[1] === b) return;
-    const p = segInt(A, B, ED.m.n[e[0]], ED.m.n[e[1]]); if (p) hits.push({ ...p, k });
+    const p = segInt(A, B, ED.m.n[e[0]], ED.m.n[e[1]]); if (!p) return;
+    if (SEP(cls, e[2])) { if (cls === 0) spans.push([p.t - BR / L, p.t + BR / L]); else unders.push(p); } // 입체 교차
+    else if (!e[5]) hits.push({ ...p, k });
   });
-  hits.sort((p, q) => p.t - q.t);
-  let prev = a;
-  for (const h of hits) { const ni = addNode(h.x, h.z); splitEdge(h.k, ni); ED.m.e.push([prev, ni, cls, one ? 1 : 0, name]); prev = ni; }
-  ED.m.e.push([prev, b, cls, one ? 1 : 0, name]);
+  // 자를 점: 교차로 + 다리 시작 · 끝
+  const pts = [{ t: 0, n: a }, { t: 1, n: b }];
+  for (const h of hits) { const ni = addNode(h.x, h.z); splitEdge(h.k, ni); pts.push({ t: h.t, n: ni }); }
+  for (const [t0, t1] of spans) for (const t of [t0, t1]) if (t > 8 / L && t < 1 - 8 / L) pts.push({ t, x: true });
+  pts.sort((p, q) => p.t - q.t);
+  // 다리 끝 점이 교차로 · 다른 다리 끝과 너무 가까우면 빼기 (진짜 점은 다 남김)
+  const P2 = [];
+  for (const q of pts) { if (q.x && (pts.some((o) => !o.x && Math.abs(o.t - q.t) * L < 6) || P2.some((o) => Math.abs(o.t - q.t) * L < 3))) continue; P2.push(q); }
+  for (const q of P2) if (q.x) { q.n = addNode(A[0] + (B[0] - A[0]) * q.t, A[1] + (B[1] - A[1]) * q.t); delete q.x; }
+  for (let i = 0; i < P2.length - 1; i++) {
+    const tm = (P2[i].t + P2[i + 1].t) / 2, br = spans.some(([t0, t1]) => tm > t0 && tm < t1) ? 1 : 0;
+    ED.m.e.push([P2[i].n, P2[i + 1].n, cls, one ? 1 : 0, name, br]);
+  }
+  for (const p of unders) bridgeAt(p.x, p.z);
 }
 function nearNode(x, z, r) { let b = -1, bd = r * r; ED.m.n.forEach((p, i) => { if (!p) return; const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; b = i; } }); return b; }
 function projEdge(e, x, z) { const A = ED.m.n[e[0]], B = ED.m.n[e[1]], dx = B[0] - A[0], dz = B[1] - A[1], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (z - A[1]) * dz) / L2)); return { t, x: A[0] + dx * t, z: A[1] + dz * t, d: Math.hypot(A[0] + dx * t - x, A[1] + dz * t - z), dir: Math.atan2(dx, dz) }; }
-function nearEdge(x, z, r) { let b = -1, bp = null; ED.m.e.forEach((e, k) => { if (!e) return; const p = projEdge(e, x, z); if (p.d < r && (!bp || p.d < bp.d)) { bp = p; b = k; } }); return b < 0 ? null : { k: b, ...bp }; }
+function nearEdge(x, z, r, ok) { let b = -1, bp = null; ED.m.e.forEach((e, k) => { if (!e || (ok && !ok(e))) return; const p = projEdge(e, x, z); if (p.d < r && (!bp || p.d < bp.d)) { bp = p; b = k; } }); return b < 0 ? null : { k: b, ...bp }; }
 // 탭한 곳 → 교차점(있는 점) / 길 위(쪼개기) / 새 점
 function pickPoint(x, z) {
   const r = 16 / ED.view.sc;
   const ni = nearNode(x, z, r); if (ni >= 0) return ni;
   const pe = nearEdge(x, z, r * 0.8);
-  if (pe && pe.t > 0.04 && pe.t < 0.96) { const n = addNode(pe.x, pe.z); splitEdge(pe.k, n); return n; }
+  if (pe && pe.t > 0.04 && pe.t < 0.96 && !ED.m.e[pe.k][5]) { const n = addNode(pe.x, pe.z); splitEdge(pe.k, n); return n; }
   const sn = ED.snap ? 5 : 1;
   return addNode(Math.round(x / sn) * sn, Math.round(z / sn) * sn);
 }
@@ -93,8 +122,10 @@ function roadClear(x, z, r) { for (const e of ED.m.e) if (e && projEdge(e, x, z)
 function fillBuildings() {
   snapshot();
   const cent = ED.m.b.map(bCenter); let made = 0;
+  // 시설 자리는 비워 둠 (요금소 · 주유소 · 휴게소는 길가 넓게)
+  const facR = (ED.m.f || []).map(([k, , x, z]) => [x, z, k === 'airport' ? 320 : k === 'rest' ? 70 : k === 'gas' || k === 'toll' ? 50 : ((FACB[k] || [])[3] || 30) + 16]);
   for (const e of ED.m.e) {
-    if (!e) continue;
+    if (!e || e[2] === 0 || e[5]) continue; // 고속도로 옆에는 건물을 안 세워요
     const A = ED.m.n[e[0]], B = ED.m.n[e[1]], dx = B[0] - A[0], dz = B[1] - A[1], L = Math.hypot(dx, dz); if (L < 30) continue;
     const ux = dx / L, uz = dz / L, ang = Math.atan2(dx, dz);
     const big = e[2] <= 2, mid = e[2] === 3;
@@ -105,6 +136,7 @@ function fillBuildings() {
       const cx = A[0] + ux * s + uz * off * side, cz = A[1] + uz * s - ux * off * side;
       if (!roadClear(cx, cz, Math.max(w, dd) / 2 - 1.5)) continue;
       if (cent.some((c) => Math.hypot(c[0] - cx, c[1] - cz) < Math.max(w, dd) * 0.85)) continue;
+      if (facR.some(([fx, fz, r]) => Math.hypot(fx - cx, fz - cz) < r)) continue;
       if ((ED.m.p || []).some((r) => cx > r[0] - 6 && cx < r[2] + 6 && cz > r[1] - 6 && cz < r[3] + 6)) continue;
       const h = Math.round(BT[t][2] * (0.8 + Math.random() * 0.45));
       ED.m.b.push([t, h, ...rectPoly(cx, cz, w, dd, ang)]); cent.push([cx, cz]); made++;
@@ -115,13 +147,14 @@ function fillBuildings() {
 }
 
 // ---------- 🏗️ 시설 · 🚆 철길 · ✨ 자동 완성 ----------
-const FSUF = { station: ['역', ''], station2: ['역', 'KTX '], airport: ['공항', ''], terminal: [' 버스터미널', ''], ballpark: [' 야구장', ''], stadium: [' 축구장', ''], dept: [' 백화점', ''], market: ['시장', ''], cityhall: ['시청', ''], campus: ['대학교', ''], museum: [' 박물관', ''], temple: ['사', ''], tower: ['타워', ''] };
+const FSUF = { toll: ['요금소', ''], rest: ['휴게소', ''], gas: ['주유소', ''], school: ['초등학교', ''], hospital: ['병원', ''], police: ['경찰서', ''], fire: ['소방서', ''], apt: [' 아파트', ''], amuse: ['랜드', ''], station: ['역', ''], station2: ['역', 'KTX '], airport: ['공항', ''], terminal: [' 버스터미널', ''], ballpark: [' 야구장', ''], stadium: [' 축구장', ''], dept: [' 백화점', ''], market: ['시장', ''], cityhall: ['시청', ''], campus: ['대학교', ''], museum: [' 박물관', ''], temple: ['사', ''], tower: ['타워', ''] };
 function facName(k) { const sf = FSUF[k] || [' ' + FACB[k][2], ''], used = new Set((ED.m.f || []).map((f) => f[1])); for (let i = 0; i < 60; i++) { const b = NAMES[(i + (ED.m.f || []).length * 3) % NAMES.length] + (i >= NAMES.length ? Math.floor(i / NAMES.length) + 1 : ''); const nm = sf[0] === '역' && sf[1] ? b + '역(KTX)' : b + sf[0]; if (!used.has(nm)) return nm; } return FACB[k][2]; }
 function placeFac(k, x, z) {
   snapshot(); ED.m.f = ED.m.f || [];
   const name = facName(k); ED.m.f.push([k, name, Math.round(x), Math.round(z)]);
   // 시설 앞 길에 정류장 (노선에 넣을 수 있게)
-  const pe = nearEdge(x, z, 160);
+  const pe = nearEdge(x, z, 160, (e) => e[2] >= 1 && !e[5]);
+  if (k === 'toll' || k === 'gas' || k === 'rest') { const he = nearEdge(x, z, 200); hint(he ? `${FACB[k][1]} ${name} — ${k === 'toll' ? '가까운 길에 요금소가 서요 (고속도로를 먼저 찾아요)' : '가까운 길 옆에 세워져요'}` : `${FACB[k][1]} 길 가까이에 놓아 주세요 (200m 안)`); ED.sel = { k: 'fac', i: ED.m.f.length - 1 }; panel(); redraw(); return; }
   if (pe) { const q = stopSpot(pe); if (q && !ED.m.s.some((st) => Math.hypot(st[1] - q[0], st[2] - q[1]) < 60)) ED.m.s.push([name, q[0], q[1]]); }
   // 기차역인데 철길이 없으면: 역 뒤쪽으로 곧은 철길 1.6km (기차가 달려요)
   if ((k === 'station' || k === 'station2') && !(ED.m.rail || []).length) {
@@ -168,7 +201,7 @@ function autoComplete() {
   const m = ED.m;
   if (m.s.length < 4) {
     for (const e of m.e) {
-      if (!e || e[2] > 4 || m.s.length >= 10) continue;
+      if (!e || e[2] > 4 || e[2] < 1 || e[5] || m.s.length >= 10) continue;
       const A = m.n[e[0]], B = m.n[e[1]], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 120) continue;
       const q = stopSpot({ k: m.e.indexOf(e), t: 0.5 }); if (!q || m.s.some((st) => Math.hypot(st[1] - q[0], st[2] - q[1]) < 200)) continue;
       m.s.push([`정류장 ${m.s.length + 1}`, q[0], q[1]]);
@@ -234,7 +267,7 @@ export function meToWorld(m) {
   const idx = new Map(), nodes = [], ways = [], names = [], nIdx = new Map();
   const nm = (s) => { if (!s) return -1; if (!nIdx.has(s)) { nIdx.set(s, names.length); names.push(s); } return nIdx.get(s); };
   const node = (i) => { if (!idx.has(i)) { const p = m.n[i]; nodes.push([p[0] + OX, p[1] + OZ]); idx.set(i, nodes.length - 1); } return idx.get(i); };
-  for (const e of m.e) if (e && m.n[e[0]] && m.n[e[1]]) ways.push([e[2], e[3] ? 8 : 0, node(e[0]), node(e[1]), [], nm(e[4])]);
+  for (const e of m.e) if (e && m.n[e[0]] && m.n[e[1]]) ways.push([e[2], (e[3] ? 8 : 0) | (e[5] ? 1 | (3 << 4) : 0), node(e[0]), node(e[1]), [], nm(e[4])]);
   const blds = [], bt = [];
   for (const b of m.b) { const t = b[0] || null, out = [Math.max(3, +b[1] || 7)]; for (let k = 2; k < b.length; k += 2) out.push(b[k] + OX, b[k + 1] + OZ); if (out.length >= 7) { blds.push(out); bt.push(t); } }
   const parks = (m.p || []).map((r) => [r[0] + OX, r[1] + OZ, r[2] + OX, r[3] + OZ]);
@@ -292,12 +325,18 @@ export async function codeToMap(code) {
 
 // ---------- 화면 ----------
 const $ = (s, r = document) => r.querySelector(s);
-const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['fac', '🏗️', '시설'], ['bld', '🏢', '건물'], ['stop', '🚏', '정류장'], ['route', '🚌', '노선'], ['sig', '🚦', '신호등'], ['rail', '🚆', '철길'], ['park', '🌳', '공원'], ['water', '🌊', '물'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
+// 도구는 7개만: 비슷한 것끼리 묶고, 패널 위 작은 탭으로 고름
+const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['fac', '🏗️', '짓기'], ['stop', '🚌', '버스'], ['sig', '🚦', '신호등'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
+const SUBT = { road: [['road', '🛣️ 도로'], ['rail', '🚆 철길']], fac: [['fac', '🏗️ 시설'], ['bld', '🏢 건물'], ['park', '🌳 공원'], ['water', '🌊 물']], stop: [['stop', '🚏 정류장'], ['route', '🚌 노선']] };
+const groupOf = (t) => Object.keys(SUBT).find((k) => SUBT[k].some((x) => x[0] === t)) || t;
 // 🏗️ 한 번에 놓는 큰 시설 (게임 속 실제 랜드마크와 같은 모양으로 세워져요) — [종류, 아이콘, 이름, 크기(m)]
 export const FAC = [
-  ['station', '🚉', '기차역', 34], ['station2', '🚄', 'KTX역', 42], ['airport', '✈️', '공항', 300], ['terminal', '🚌', '버스터미널', 60],
-  ['ballpark', '⚾', '야구장', 72], ['stadium', '⚽', '축구 경기장', 88], ['dept', '🏬', '백화점', 32], ['market', '🏪', '전통시장', 26],
-  ['cityhall', '🏛️', '시청', 34], ['campus', '🎓', '대학교', 30], ['museum', '🖼️', '박물관', 32], ['temple', '🛕', '절', 14], ['tower', '🗼', '전망 타워', 8],
+  ['station', '🚉', '기차역', 34, '교통'], ['station2', '🚄', 'KTX역', 42, '교통'], ['airport', '✈️', '공항', 300, '교통'], ['terminal', '🚌', '버스터미널', 60, '교통'],
+  ['toll', '🎫', '요금소', 18, '교통'], ['rest', '☕', '휴게소', 40, '교통'], ['gas', '⛽', '주유소', 22, '교통'],
+  ['school', '🏫', '학교', 40, '동네'], ['hospital', '🏥', '병원', 28, '동네'], ['police', '🚓', '경찰서', 20, '동네'], ['fire', '🚒', '소방서', 22, '동네'],
+  ['apt', '🏢', '아파트 단지', 60, '동네'], ['market', '🏪', '전통시장', 26, '동네'], ['dept', '🏬', '백화점', 32, '동네'], ['cityhall', '🏛️', '시청', 34, '동네'],
+  ['amuse', '🎡', '놀이공원', 60, '놀거리'], ['ballpark', '⚾', '야구장', 72, '놀거리'], ['stadium', '⚽', '축구 경기장', 88, '놀거리'], ['museum', '🖼️', '박물관', 32, '놀거리'],
+  ['campus', '🎓', '대학교', 30, '놀거리'], ['temple', '🛕', '절', 14, '놀거리'], ['tower', '🗼', '전망 타워', 8, '놀거리'],
 ];
 const FACB = Object.fromEntries(FAC.map((f) => [f[0], f]));
 function hint(t) { const h = $('#me-hint'); if (h) { h.innerHTML = t; h.classList.add('show'); clearTimeout(hint.t); hint.t = setTimeout(() => h.classList.remove('show'), 3200); } }
@@ -315,11 +354,11 @@ function render() {
   const root = $('#s-mapedit .me'); if (!root) return;
   if (!ED.m) return renderList();
   root.innerHTML = `<div class="me-top"><button class="me-back">←</button><input id="me-name" maxlength="20" value="${esc(ED.m.name)}"><button id="me-undo">↩️ 되돌리기</button><button id="me-save">💾 저장</button><button id="me-play" class="go">▶ 이 지도로 운전</button><button id="me-list">📂 내 지도</button></div>
-    <div class="me-tools">${TOOLS.map(([k, i, n]) => `<button data-tool="${k}" class="${ED.tool === k ? 'sel' : ''}"><i>${i}</i><small>${n}</small></button>`).join('')}</div>
+    <div class="me-tools">${TOOLS.map(([k, i, n]) => `<button data-tool="${k}" class="${groupOf(ED.tool) === k ? 'sel' : ''}"><i>${i}</i><small>${n}</small></button>`).join('')}</div>
     <canvas id="me-cv"></canvas><div class="me-panel"></div><div id="me-hint"></div><div class="me-guide" id="me-guide"></div>
     <div class="me-zoom"><button data-z="1.4">＋</button><button data-z="0.7">－</button><button data-z="fit">⛶</button></div>`;
   cv = $('#me-cv'); g = cv.getContext('2d');
-  root.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => { finishRoad(); ED.tool = b.dataset.tool; ED.sel = null; ED.route = ED.tool === 'route' ? ED.route : null; render(); });
+  root.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => { finishRoad(); ED.last = ED.last || {}; ED.tool = ED.last[b.dataset.tool] || b.dataset.tool; ED.sel = null; ED.route = ED.tool === 'route' ? ED.route : null; render(); });
   $('.me-back', root).onclick = async () => { finishRoad(); if (ED.dirty && await confirmBox('<h3>저장할까요?</h3><p>바꾼 내용을 저장하고 나갈까요?</p>')) persist(); ED.m = null; show('title'); };
   $('#me-name').onchange = (e) => { ED.m.name = e.target.value.trim() || '내 지도'; ED.dirty = true; };
   $('#me-undo').onclick = undo;
@@ -398,7 +437,7 @@ function panel() {
   const P = $('#s-mapedit .me-panel'); if (!P) return;
   const t = ED.tool, sel = ED.sel; let h = '';
   if (t === 'road') {
-    h = `<h4>🛣️ 길 그리기</h4><p class="muted"><b>손가락으로 쭉 그으면</b> 길이 돼요 (톡톡 눌러 점을 이어도 돼요). 다른 길과 만나면 교차로가 저절로 생겨요. 지도를 옮길 땐 두 손가락이나 ✋.</p>
+    h = `<h4>🛣️ 길 그리기</h4><p class="muted"><b>손가락으로 쭉 그으면</b> 길이 돼요 (톡톡 눌러 점을 이어도 돼요). 다른 길과 만나면 교차로가 저절로 생겨요. <b>🛣️ 고속도로</b>는 신호 없이 다른 길 위를 다리로 넘어가요.</p>
       <div class="me-chips">${ME_ROADS.map(([c, n, d]) => `<button data-cls="${c}" class="${ED.cls === c ? 'sel' : ''}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>
       <label class="me-chk"><input type="checkbox" id="me-one" ${ED.one ? 'checked' : ''}> ➡️ 일방통행</label>
       <label class="me-chk"><input type="checkbox" id="me-snap" ${ED.snap ? 'checked' : ''}> 📐 5m 칸에 맞추기</label>
@@ -422,7 +461,7 @@ function panel() {
   } else if (t === 'fac') {
     const f = sel && sel.k === 'fac' ? (ED.m.f || [])[sel.i] : null;
     h = `<h4>🏗️ 큰 시설 놓기</h4><p class="muted">고르고 지도를 누르면 그 자리에 세워져요. 앞길에 정류장도 저절로 생겨요.</p>
-      <div class="me-fac">${FAC.map(([k, i, n]) => `<button data-fk="${k}" class="${ED.fk === k ? 'sel' : ''}"><i>${i}</i><b>${n}</b></button>`).join('')}</div>
+      ${['교통', '동네', '놀거리'].map((gname) => `<div class="me-fgh">${{ 교통: '🚦 교통', 동네: '🏘️ 우리 동네', 놀거리: '🎈 놀거리 · 배움' }[gname]}</div><div class="me-fac">${FAC.filter((f) => f[4] === gname).map(([k, i, n]) => `<button data-fk="${k}" class="${ED.fk === k ? 'sel' : ''}"><i>${i}</i><b>${n}</b></button>`).join('')}</div>`).join('')}
       ${f ? `<label>이름 <input id="me-fname" maxlength="20" value="${esc(f[1])}"></label><button id="me-fdel" class="ghost">🗑️ 이 시설 지우기</button>` : ''}`;
   } else if (t === 'rail') {
     h = `<h4>🚆 철길</h4><p class="muted">손가락으로 쭉 그으면 철길이 깔려요. 끝에서 이어 그으면 길어지고, 다른 데서 그으면 새로 깔아요. 기차가 이 철길을 왔다 갔다 해요 (길과 만나면 건널목).</p>
@@ -446,7 +485,10 @@ function panel() {
   else h = `<h4>✋ 움직이기</h4><p class="muted">한 손가락으로 끌면 지도가 움직이고, 두 손가락으로 벌리면 커져요.</p>
     <button id="me-auto" class="go">✨ 자동 완성 (건물 · 정류장 · 노선)</button>
     <p>길 ${ED.m.e.filter(Boolean).length} · 교차로 신호 ${ED.m.n.filter((p, i) => p && sigOn(i)).length} · 건물 ${ED.m.b.length} · 정류장 ${ED.m.s.length} · 노선 ${ED.m.r.length}</p>`;
+  const grp = groupOf(t);
+  if (SUBT[grp]) h = `<div class="me-sub">${SUBT[grp].map(([k, n]) => `<button data-sub="${k}" class="${t === k ? 'sel' : ''}">${n}</button>`).join('')}</div>` + h;
   P.innerHTML = h;
+  P.querySelectorAll('[data-sub]').forEach((b) => b.onclick = () => { finishRoad(); ED.last = ED.last || {}; ED.last[grp] = b.dataset.sub; ED.tool = b.dataset.sub; ED.sel = null; ED.route = ED.tool === 'route' ? ED.route : null; render(); });
   // 손잡이
   P.querySelectorAll('[data-fk]').forEach((b) => b.onclick = () => { ED.fk = b.dataset.fk; ED.sel = null; panel(); hint(`${FACB[ED.fk][1]} ${FACB[ED.fk][2]} — 지도에서 놓을 곳을 눌러요`); });
   if ($('#me-fname')) $('#me-fname').onchange = (e) => { const f = ED.m.f[ED.sel.i]; const old = f[1]; f[1] = e.target.value.trim() || old; for (const st of ED.m.s) if (st[0] === old) st[0] = f[1]; ED.dirty = true; redraw(); };
@@ -539,12 +581,13 @@ function draw() {
   g.fillStyle = '#5aa9e6'; for (const r of m.w) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); }
   // 길: 보도 → 차도 → 가운데 선
   g.lineCap = 'round'; g.lineJoin = 'round';
-  for (const pass of [0, 1, 2]) for (const e of m.e) {
-    if (!e) continue; const A = m.n[e[0]], B = m.n[e[1]]; if (!A || !B) continue;
+  // 다리(고가)는 아래 길 위에 그림자와 함께 덧그려요
+  for (const lay of [0, 1]) for (const pass of [0, 1, 2]) for (const e of m.e) {
+    if (!e || (e[5] ? 1 : 0) !== lay) continue; const A = m.n[e[0]], B = m.n[e[1]]; if (!A || !B) continue;
     const [x1, y1] = S2(A[0], A[1]), [x2, y2] = S2(B[0], B[1]);
     g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2);
-    if (pass === 0) { g.strokeStyle = '#d7d3cb'; g.lineWidth = Math.max(3, (HW[e[2]] + 4) * 2 * sc); g.stroke(); }
-    else if (pass === 1) { g.strokeStyle = e[2] <= 2 ? '#4a4f57' : '#5d626a'; g.lineWidth = Math.max(2, HW[e[2]] * 2 * sc); g.stroke(); }
+    if (pass === 0) { g.strokeStyle = lay ? 'rgba(40,44,52,.55)' : e[2] === 0 ? '#e9a640' : '#d7d3cb'; g.lineWidth = Math.max(3, (HW[e[2]] + (lay ? 7 : 4)) * 2 * sc); g.stroke(); if (lay) { g.strokeStyle = '#e9a640'; g.lineWidth = Math.max(3, (HW[e[2]] + 3) * 2 * sc); g.stroke(); } }
+    else if (pass === 1) { g.strokeStyle = e[2] === 0 ? '#3f4650' : e[2] <= 2 ? '#4a4f57' : '#5d626a'; g.lineWidth = Math.max(2, HW[e[2]] * 2 * sc); g.stroke(); }
     else if (sc > 0.35) {
       if (!e[3]) { g.strokeStyle = '#f2c418'; g.lineWidth = Math.max(1, 0.3 * sc); g.stroke(); }
       else { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, an = Math.atan2(y2 - y1, x2 - x1); g.fillStyle = '#fff'; g.save(); g.translate(mx, my); g.rotate(an); g.beginPath(); g.moveTo(8, 0); g.lineTo(-6, -5); g.lineTo(-6, 5); g.fill(); g.restore(); }
