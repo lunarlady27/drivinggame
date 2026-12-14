@@ -507,7 +507,7 @@ body.riding #wheelpad, body.riding #pedals, body.riding #gearsel, body.riding #c
 .ad-gap { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
 .ad-gap i { width: 22px; height: 3px; border-radius: 2px; background: #2b4a3a; } .ad-gap i.on { background: #7dffb8; }
 .ad-gap i.car { width: 12px; height: 7px; border-radius: 3px; background: #fff; } .ad-gap i.car.lead { background: #ffd23a; }
-body.pads #adas { right: 2.5vw; bottom: 30vh; }
+body.pads #adas { right: 14px; bottom: auto; top: 248px; } /* 미니맵 바로 밑: PRND 기어 글자와 겹치지 않게 */
 @media (max-width: 900px) { #adas { bottom: 190px; } }
 @media (max-width: 900px) { .adbtn { padding: 6px 8px; font-size: 12px; } }
 /* ===== 관리자: 기사 · 지하철 ===== */

@@ -162,6 +162,7 @@ function ingestOSM(map, reg) {
       e.oneway = r.oneway; e.bridge = r.bridge; e.tunnel = r.tunnel; e.osm = cls; e.gap = r.gap || 0; e.layer = ((fl >> 4) & 7) - 2; e.wr = r; e.named = ni >= 0;
     }
   }
+  healGaps(W.edges.slice(e0));
   const NE = W.edges.slice(e0);
   for (const e of NE) { e.reg = reg; if (!e.a.inW) { e.a.inW = 1; W.nodes.push(e.a); } if (!e.b.inW) { e.b.inW = 1; W.nodes.push(e.b); } }
   const NN = W.nodes.slice(n0);
@@ -694,6 +695,47 @@ function genAlleys() {
   return out;
 }
 function toLLlocal(x, z) { return toLL(x, z); }
+
+// 🧩 끊긴 길 잇기: 지도 자료에서 빠진 짧은 조각 때문에 큰길 · 고속도로가 뚝 끊기는 곳을
+// 앞쪽(같은 방향)에 있는 같은 길 / 이어질 길과 이어 줘요. 다리 쪽과 이으면 다리로 같이 올라가요.
+function healGaps(NE) {
+  const nodes = new Set(); for (const e of NE) { nodes.add(e.a); nodes.add(e.b); }
+  const big = (e) => e.kind !== 'alley' && e.kind !== 'service';
+  const all = [...nodes].filter((m) => m.edges.some(big));
+  const G = new Map(), C = 120, key = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
+  for (const m of all) { const k = key(m.x, m.z); if (!G.has(k)) G.set(k, []); G.get(k).push(m); }
+  const near = (x, z, R) => { const out = [], r = Math.ceil(R / C), cx = Math.floor(x / C), cz = Math.floor(z / C); for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const L = G.get((cx + i) + ',' + (cz + j)); if (L) out.push(...L); } return out; };
+  let healed = 0;
+  for (const n of all) {
+    if (n.edges.length !== 1) continue;
+    const e = n.edges[0], hw = e.kind === 'highway' || e.kind === 'ic';
+    if (!hw && !(e.kind === 'city' && e.osm <= 3)) continue;
+    const o = e.a === n ? e.b : e.a; let dx = n.x - o.x, dz = n.z - o.z; const L0 = Math.hypot(dx, dz) || 1; dx /= L0; dz /= L0;
+    const R = hw ? 260 : 70;
+    let best = null;
+    for (const pass of hw ? [0.85, 0.3] : [0.85]) {
+      for (const m of near(n.x, n.z, R)) {
+        if (m === n || m === o || m.edges.some((f) => f.a === n || f.b === n)) continue;
+        const vx = m.x - n.x, vz = m.z - n.z, d = Math.hypot(vx, vz); if (d < 1 || d > (pass < 0.5 ? 120 : R)) continue;
+        const c = (vx * dx + vz * dz) / d; if (c < pass) continue;
+        const same = m.edges.some((f) => f.name === e.name), hwM = m.edges.some((f) => f.kind === 'highway' || f.kind === 'ic');
+        if (e.kind === 'ic' ? !m.edges.some((f) => f.kind !== 'alley' || f.osm <= 4) : hw ? !(same || hwM) : !(same || m.edges.length === 1)) continue; // 나들목은 시내 길로 내려가도 됨
+        if (!hw && m.edges.some((f) => f.kind === 'highway')) continue; // 시내 길을 고속도로에 바로 붙이지 않음
+        const sc = d * (2 - c) + (m.edges.length === 1 ? 0 : 25) + (same ? 0 : 50);
+        if (!best || sc < best.sc) best = { m, sc };
+      }
+      if (best) break;
+    }
+    if (!best) continue;
+    const m = best.m, r = e.wr || {}, toM = !e.oneway || e.b === n; // 일방통행은 흐르는 방향대로
+    const br = m.edges.some((f) => f.bridge) && !e.tunnel;
+    const ne = toM ? makeEdge(n, m, { ...r, name: e.name, kind: e.kind, n: e.n, median: e.median, limit: e.limit, shoulder: e.shoulder, type: e.type, bus: e.bus })
+      : makeEdge(m, n, { ...r, name: e.name, kind: e.kind, n: e.n, median: e.median, limit: e.limit, shoulder: e.shoulder, type: e.type, bus: e.bus });
+    ne.oneway = e.oneway; ne.bridge = br || e.bridge; ne.tunnel = e.tunnel; ne.osm = e.osm; ne.gap = e.gap || 0; ne.layer = e.layer; ne.wr = e.wr; ne.named = e.named; ne.healed = true;
+    healed++;
+  }
+  if (healed) console.info('끊긴 길 이음', healed);
+}
 
 function makeEdge(a, b, r) {
   const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);

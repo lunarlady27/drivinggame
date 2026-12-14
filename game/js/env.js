@@ -189,6 +189,7 @@ export class Env {
       W.mats.sidewalk.color.copy(this.base.sidewalk); if (snow) W.mats.sidewalk.color.lerp(tmpB.set(0xffffff), 0.6);
       if (W.mats.leaf) W.mats.leaf.color.set(snow ? 0xe8eef0 : 0xffffff);
       W.mats.mountain.color.set(snow ? 0xf0f4f6 : 0xffffff);
+      if (W.mats.mountainG) W.mats.mountainG.color.copy(W.mats.grass.color); // 언덕도 땅과 같이 (눈 오면 하얗게)
       if (snow) W.mats.mountain.color.multiplyScalar(2.2);
     }
     this.grip = this.w.grip;

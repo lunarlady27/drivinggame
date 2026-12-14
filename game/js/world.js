@@ -336,6 +336,7 @@ import { initRegion, regionAt, regionWater } from './region.js';
 import { addPlaces, markSchoolZones } from './places.js';
 import { placeFacilities, freeTesterForRegion, addTurnarounds } from './facilities.js';
 import { addSubwayLines } from './subway.js';
+import { buildFarRing } from './farring.js';
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
@@ -1679,7 +1680,10 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
         for (let dj = -R; dj <= R; dj += st) { const j = cj + dj; if (j < 0 || j >= OG.nz) continue; for (let di = -R; di <= R; di += st) { const ii = ci + di; if (ii < 0 || ii >= OG.nx) continue; const v = OG.a[j * OG.nx + ii]; tot++; if (v === 1 || v === 4) hit++; } }
         const zk = zoneOf(pos.getX(i), pos.getZ(i));
         if (zk === 'park' || zk === 'campus') { ua.array[i] = Math.min(ua.array[i], 0.2); continue; }
-        ua.array[i] = Math.min(1, Math.max(0, (hit / Math.max(1, tot) - 0.12) * 3.2));
+        let v = Math.min(1, Math.max(0, (hit / Math.max(1, tot) - 0.12) * 3.2));
+        // 고속도로 · 나들목 옆 들판은 포장 바닥이 아니라 풀밭 (넓은 고속도로 칸이 '빽빽한 동네'로 세어졌어요)
+        if (v > 0.15) { const px = pos.getX(i), pz = pos.getZ(i); for (const e of edgesNear(px, pz)) { if ((e.kind === 'highway' || e.kind === 'ic') && segDist(px, pz, e.a.x, e.a.z, e.b.x, e.b.z) < e.hw + 45) { v = Math.min(v, 0.12); break; } } }
+        ua.array[i] = v;
       }
       ua.needsUpdate = true;
     }
@@ -2334,14 +2338,24 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const lc0 = CM ? { x: (CM.bounds[0] + CM.bounds[1]) / 2, z: (CM.bounds[2] + CM.bounds[3]) / 2 } : opts.liteCenter, LC = CM ? lc0 : lc0 && Math.hypot(lc0.x, lc0.z) > 1200 && Math.hypot(lc0.x, lc0.z) < 15000 ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
   W.liteC = LC;
   const LR = 3500, inR = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < LR * LR, inR2 = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < 6000 * 6000;
+  const inBox = (x, z) => Math.abs(x - LC.x) < 6300 && Math.abs(z - LC.z) < 6300;
+  // 바깥 고리(3.5~6km): 건물 · 작은 길은 가벼운 모양으로 따로 (빈 들판 대신 도시가 이어져 보이게)
+  const FAR = { blds: [], roads: [] };
   const liteMap = (m) => ({ ...m,
-    ways: m.ways.filter((w) => { const a = m.nodes[w[2]], b = m.nodes[w[3]]; if (!a || !b) return false; return w[0] <= 3 ? inR2(a[0], a[1]) && inR2(b[0], b[1]) : inR(a[0], a[1]) && inR(b[0], b[1]); }),
-    blds: m.blds.filter((b) => inR(b[1], b[2])),
+    // 큰길 · 나들목(램프)은 6km까지, 끝 하나만 안에 있어도 살려서 길이 뚝 끊기지 않게
+    ways: m.ways.filter((w) => {
+      const a = m.nodes[w[2]], b = m.nodes[w[3]]; if (!a || !b) return false;
+      if (w[0] <= 3 || (w[1] & 4)) return (inR2(a[0], a[1]) || inR2(b[0], b[1])) && inBox(a[0], a[1]) && inBox(b[0], b[1]);
+      if (inR(a[0], a[1]) || inR(b[0], b[1])) return true;
+      if (inR2(a[0], a[1]) || inR2(b[0], b[1])) FAR.roads.push([w[0], [a, ...w[4], b]]);
+      return false;
+    }),
+    blds: m.blds.filter((b) => { if (inR(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }),
     water: m.water.filter((w) => { for (let i = 1; i < w.length; i += 2) if (inR(w[i], w[i + 1])) return true; return false; }),
     rail: m.rail.filter((r) => { for (let i = 0; i < r.length; i += 2) if (inR(r[i], r[i + 1])) return true; return false; }) });
   if (GJ && GB2 && !GJ.ovMerged) {
     // 위성사진 건물 합치기 — 태블릿은 내 동네 것만 남기고, 받은 원본은 바로 버려 메모리 아끼기
-    const keep = opts.lite && W.liteC ? GB2.filter((b) => inR(b[1], b[2])) : GB2;
+    const keep = opts.lite && W.liteC ? GB2.filter((b) => { if (inR(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }) : GB2;
     for (const b of keep) OVSET.add(b);
     GJ = { ...GJ, blds: GJ.blds.concat(keep), ovMerged: true }; GB2 = null;
     try { const D = globalThis.__RKD; if (D) { delete D.gjbld2; if (opts.lite) delete D.gjmap; } } catch (e) { /* 무시 */ }
@@ -2514,6 +2528,18 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
           } }`);
     };
   }
+  // 산 · 언덕: 잔디 재질 + 높이별 꼭짓점 색 (도시 포장 효과는 빼고 얼룩만)
+  mats.mountainG = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, vertexColors: true });
+  mats.mountainG.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vGW;
+      float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { float a = gn(vGW * 0.012) * 0.6 + gn(vGW * 0.05) * 0.3 + gn(vGW * 0.25) * 0.1;
+        diffuseColor.rgb *= mix(vec3(0.66, 0.82, 0.6), vec3(0.98, 0.92, 0.66), smoothstep(0.35, 0.8, a)) * (0.88 + 0.2 * gn(vGW * 0.9)); }`);
+  };
   mats.concrete = new THREE.MeshStandardMaterial({ map: T.concrete, roughness: 0.9, side: THREE.DoubleSide });
   mats.curb = new THREE.MeshStandardMaterial({ color: 0xb8b8b2, roughness: 0.9 });
   mats.dirt = new THREE.MeshStandardMaterial({ map: T.dirt, roughness: 1 });
@@ -2614,7 +2640,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const k = CM ? 'cm' : zoneOf(x, z), n = fbm(x * 0.01, z * 0.01);
       if (k === 'cm') c.setRGB(0.7 + n * 0.18, 0.86 + n * 0.12, 0.5 + n * 0.08); // 내가 만든 지도: 바탕은 풀밭
       else if (k === 'rural') c.setRGB(0.78 + n * 0.25, 0.86 + n * 0.2, 0.42 + n * 0.1);
-      else if (k === 'park' || k === 'campus') c.setRGB(0.85, 1.0, 0.8);
+      else if (k === 'park' || k === 'campus') c.setRGB(0.64 + n * 0.18, 0.84 + n * 0.12, 0.48 + n * 0.08); // 공원 · 캠퍼스: 진짜 잔디 빛 (너무 옅으면 안개처럼 보였어요)
       else if (k === 'ind') c.setRGB(0.82, 0.8, 0.72);
       else c.setRGB(0.74 + n * 0.1, 0.78 + n * 0.1, 0.66);
       col.set([c.r, c.g, c.b], i * 3);
@@ -2640,20 +2666,22 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const g = new THREE.PlaneGeometry(ni * TG.step, nj * TG.step, ni, nj);
       g.rotateX(-Math.PI / 2);
       g.translate(TG.x0 + (ti + ni / 2) * TG.step, 0, TG.z0 + (tj + nj / 2) * TG.step);
-      const pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
+      const pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color(), uvA = g.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), z = pos.getZ(i), hh = terrainH(x, z);
         pos.setY(i, hh > 0.05 ? hh : -0.08);
         const n = fbm(x * 0.03, z * 0.03);
-        if (hh > 220) c.setRGB(0.5 + n * 0.1, 0.48 + n * 0.1, 0.42 + n * 0.1);
-        else if (hh > 0.05) c.setRGB(0.2 + n * 0.12, 0.36 + n * 0.14 - hh * 0.0005, 0.16 + n * 0.06);
-        else c.setRGB(0.42, 0.5, 0.34);
+        // 땅과 같은 잔디 재질로: 낮은 언덕은 들판 빛, 높을수록 숲 · 바위 (예전엔 옅은 민트색 판처럼 보였어요)
+        const fo = clamp((hh - 6) / 40, 0, 1);
+        if (hh > 220) c.setRGB(0.62 + n * 0.1, 0.6 + n * 0.1, 0.52 + n * 0.1);
+        else c.setRGB(0.74 + n * 0.1 - fo * 0.36, 0.78 + n * 0.1 - fo * 0.22, 0.66 - fo * 0.3);
         col.set([c.r, c.g, c.b], i * 3);
+        uvA.setXY(i, x / 10, z / 10);
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.computeVertexNormals();
       g.computeBoundingSphere(); g.computeBoundingBox(); freeOnUpload(g);
-      const m = new THREE.Mesh(g, mats.mountain); m.receiveShadow = true; scene.add(m);
+      const m = new THREE.Mesh(g, mats.mountainG || mats.mountain); m.receiveShadow = true; scene.add(m);
     }
     for (let k = 0; k < 9000; k++) {
       const x = rr(B.x0, B.x1), z = rr(B.z0, B.z1);
@@ -3973,11 +4001,90 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   progress(0.66, '광주의 건물을 짓는 중...');
   await tick();
 
+  function dressLots() {
+    if (CM || !OG.a) return null;
+    const FC = W.liteC || { x: 0, z: 0 }, RR = opts.lite ? 3400 : 5200, lite = !!opts.lite;
+    const CAR_MAX = (lite ? 1600 : 16000) + (lite ? 2600 : 14000); // 주차장 차는 가까운 칸만 그때그때 만들어요
+    let lots = 0, parks = 0, small = 0, tr = 0, cars = 0;
+    const isFree = (i0, j0, n) => { for (let j = j0; j < j0 + n; j++) { if (j < 0 || j >= OG.nz) return false; for (let i = i0; i < i0 + n; i++) { if (i < 0 || i >= OG.nx || OG.a[j * OG.nx + i] !== 0) return false; } } return true; };
+    const built = (i0, j0, n) => { let t = 0, h = 0; for (let j = j0 - 6; j < j0 + n + 6; j += 2) for (let i = i0 - 6; i < i0 + n + 6; i += 2) { if (i < 0 || j < 0 || i >= OG.nx || j >= OG.nz) continue; t++; const v = OG.a[j * OG.nx + i]; if (v === 4 || v === 1) h++; } return h / Math.max(1, t); };
+    const ri = Math.ceil(RR / OG.cell), ci0 = Math.floor((FC.x - OG.x0) / OG.cell), cj0 = Math.floor((FC.z - OG.z0) / OG.cell);
+    const nearRoad = (x, z, R) => { let e = null, bd = R; for (const ee of edgesNear(x, z)) { if (ee.kind === 'highway' || ee.kind === 'ic' || ee.elevated) continue; const d = segDist(x, z, ee.a.x, ee.a.z, ee.b.x, ee.b.z); if (d < bd) { bd = d; e = ee; } } return e; };
+    const park = (q, th) => { if (PARK_N >= CAR_MAX) return; const kk = Math.floor(q[0] / 1000) * 100000 + Math.floor(q[2] / 1000); let L = PARKC.get(kk); if (!L) PARKC.set(kk, L = []); L.push({ x: q[0], z: q[2], ang: th, t: hrand(Math.round(q[0]), Math.round(q[2])) }); addOBox(q[0], q[2], 0.9, 2.2, th, 'parked'); PARK_N++; cars++; };
+    // 크기 n칸(5m) 빈 곳을 10m마다 찾아 가까운 순서로 (태블릿은 개수 제한이 내 동네 쪽부터 쓰이게)
+    const scan = (n, need) => {
+      const out = [];
+      for (let j = Math.max(0, cj0 - ri); j < Math.min(OG.nz - n, cj0 + ri); j += 2) for (let i = Math.max(0, ci0 - ri); i < Math.min(OG.nx - n, ci0 + ri); i += 2) {
+        if (OG.a[j * OG.nx + i] !== 0 || !isFree(i, j, n)) continue;
+        const x = OG.x0 + (i + n / 2) * OG.cell, z = OG.z0 + (j + n / 2) * OG.cell, d2 = (x - FC.x) ** 2 + (z - FC.z) ** 2;
+        if (d2 > RR * RR || built(i, j, n) < need) continue;
+        out.push([d2, i, j, x, z]);
+      }
+      return out.sort((a, b) => a[0] - b[0]);
+    };
+    const ok = (x, z) => { const zk = zoneOf(x, z); return zk !== 'park' && zk !== 'campus' && zk !== 'rural' && terrainH(x, z) < 0.3; };
+    // 1) 35m: 큰 주차장(두 줄) 또는 작은 공원
+    for (const [, i, j, x, z] of scan(7, 0.28)) {
+      if (lots + parks >= (lite ? 700 : 3000) || !isFree(i, j, 7) || !ok(x, z)) continue;
+      const e = nearRoad(x, z, 60); if (!e) continue;
+      const ang = e.heading, ax = Math.sin(ang), az = Math.cos(ang), px = Math.cos(ang), pz = -Math.sin(ang);
+      const P = (u, v, y) => [x + ax * u + px * v, y, z + az * u + pz * v];
+      ogMark(x, z, 17.5, 17.5, 0, 4);
+      if (hrand(i * 7 + j * 13, 5) < 0.62) {
+        tris.quad(mats.asphalt, P(-16, -13, 0.035), P(16, -13, 0.035), P(16, 13, 0.035), P(-16, 13, 0.035));
+        for (const [v0, v1] of [[-13, -8], [8, 13]]) {
+          for (let k = 0; k <= 12; k++) { const u = -15 + k * 2.5; tris.quad(mats.basic, P(u - 0.06, v0, 0.08), P(u + 0.06, v0, 0.08), P(u + 0.06, v1, 0.08), P(u - 0.06, v1, 0.08), 0xe8e8e2); }
+          const vl = v0 < 0 ? v1 : v0; tris.quad(mats.basic, P(-15, vl - 0.06, 0.08), P(15, vl - 0.06, 0.08), P(15, vl + 0.06, 0.08), P(-15, vl + 0.06, 0.08), 0xe8e8e2);
+          for (let k = 0; k < 12; k++) if (hrand(i * 31 + k, j + v0) >= (lite ? 0.6 : 0.4)) park(P(-13.75 + k * 2.5, (v0 + v1) / 2, 0), ang + Math.PI / 2 + (hrand(k, i) < 0.5 ? Math.PI : 0));
+        }
+        for (const [u, v] of [[-17, -14], [17, -14], [-17, 14], [17, 14]]) { const q = P(u, v, 0); trees.push([q[0], 0.05, q[2], rr(0.8, 1.15)]); }
+        lots++;
+      } else {
+        tris.quad(mats.lawn, P(-16, -16, 0.03), P(16, -16, 0.03), P(16, 16, 0.03), P(-16, 16, 0.03));
+        tris.quad(mats.sidewalk, P(-16, -1.2, 0.04), P(16, -1.2, 0.04), P(16, 1.2, 0.04), P(-16, 1.2, 0.04));
+        tris.quad(mats.sidewalk, P(-1.2, -16, 0.045), P(1.2, -16, 0.045), P(1.2, 16, 0.045), P(-1.2, 16, 0.045));
+        for (let k = 0; k < 9; k++) { const u = (hrand(k, i) - 0.5) * 28, v = (hrand(k, j) - 0.5) * 28; if (Math.abs(u) < 2.5 || Math.abs(v) < 2.5) continue; const q = P(u, v, 0); trees.push([q[0], 0.05, q[2], rr(0.9, 1.4)]); }
+        parks++;
+      }
+    }
+    // 2) 25m: 작은 주차장(한 줄) · 정원
+    for (const [, i, j, x, z] of scan(5, 0.32)) {
+      if (small >= (lite ? 1400 : 6000) || !isFree(i, j, 5) || !ok(x, z)) continue;
+      const e = nearRoad(x, z, 50); if (!e) continue;
+      const ang = e.heading, ax = Math.sin(ang), az = Math.cos(ang), px = Math.cos(ang), pz = -Math.sin(ang);
+      const P = (u, v, y) => [x + ax * u + px * v, y, z + az * u + pz * v];
+      ogMark(x, z, 12.5, 12.5, 0, 4);
+      if (hrand(i * 5 + 1, j * 3) < 0.5) {
+        tris.quad(mats.asphalt, P(-11, -4, 0.035), P(11, -4, 0.035), P(11, 4, 0.035), P(-11, 4, 0.035));
+        for (let k = 0; k <= 8; k++) { const u = -10 + k * 2.5; tris.quad(mats.basic, P(u - 0.06, -4, 0.08), P(u + 0.06, -4, 0.08), P(u + 0.06, 1, 0.08), P(u - 0.06, 1, 0.08), 0xe8e8e2); }
+        for (let k = 0; k < 8; k++) if (hrand(i * 17 + k, j) >= (lite ? 0.6 : 0.4)) park(P(-8.75 + k * 2.5, -1.5, 0), ang + Math.PI / 2);
+      } else {
+        tris.quad(mats.lawn, P(-11, -11, 0.03), P(11, -11, 0.03), P(11, 11, 0.03), P(-11, 11, 0.03));
+        for (let k = 0; k < 5; k++) { const q = P((hrand(k, i) - 0.5) * 18, (hrand(k, j) - 0.5) * 18, 0); trees.push([q[0], 0.05, q[2], rr(0.8, 1.3)]); }
+      }
+      small++;
+    }
+    // 3) 15m: 나무 한두 그루 (빈 마당이 휑하지 않게)
+    for (const [, i, j, x, z] of scan(3, 0.36)) {
+      if (tr >= (lite ? 2500 : 12000) || !isFree(i, j, 3) || !ok(x, z)) continue;
+      ogMark(x, z, 7.5, 7.5, 0, 4);
+      const n = hrand(i, j) < 0.5 ? 1 : 2; for (let k = 0; k < n; k++) trees.push([x + (hrand(i + k, j) - 0.5) * 8, 0.05, z + (hrand(i, j + k) - 0.5) * 8, rr(0.85, 1.25)]);
+      tr++;
+    }
+    W.parkN = PARK_N;
+    return { lots, parks, small, tr, cars };
+  }
   if (W.osm) {
     // ---------- 실제 건물 (오픈스트리트맵 외곽선을 높이만큼 세움) ----------
     progress(0.7, '실제 건물을 세우는 중...');
     await tick();
     prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors);
+    // 🅿️🌳 시내 빈 땅 꾸미기: 건물 사이 넓게 빈 포장 마당 → 주차장(세워 둔 차) 또는 작은 공원
+    try { const r = (globalThis.localStorage && localStorage.dbgNoLots) ? null : dressLots(); console.info('빈 땅 꾸미기', r); } catch (err) { console.warn('빈 땅 꾸미기 실패', err); }
+    if (opts.lite && !CM && (FAR.blds.length || FAR.roads.length) && !(globalThis.localStorage && localStorage.dbgNoFar)) {
+      try { const r = buildFarRing(scene, FAR, { groundY, addOBox, W }); console.info('바깥 고리', r); } catch (err) { console.warn('바깥 고리 실패', err); }
+      FAR.blds = FAR.roads = null;
+    }
   } else {
   // ---------- 길가 건물 ----------
   const maxB = opts.quality === 'low' ? 6000 : 9500; // 태블릿 · 폰(낮음)은 메모리를 아껴서 튕기지 않게

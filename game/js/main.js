@@ -159,6 +159,46 @@ const bcaTex = (() => { const c = document.createElement('canvas'); c.width = c.
   x.fillStyle = '#ffb02e'; x.fillRect(22, 34, 20, 12); x.fillRect(26, 28, 12, 8); x.fillStyle = '#222'; x.fillRect(24, 46, 5, 4); x.fillRect(35, 46, 5, 4);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const bcaIcons = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: bcaTex, transparent: true, toneMapped: false, depthTest: false })); m.position.z = 0.2; m.visible = false; overlay.add(m); return m; });
+// 🔴 브레이크등 빛: 꼬리등 자리에 빨간 빛 판을 붙여, 밟으면 또렷하게 빨갛게 (낮에도 잘 보이게)
+let GLOW_TEX = null;
+function glowTex() {
+  if (GLOW_TEX) return GLOW_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,240,235,1)'); gr.addColorStop(0.22, 'rgba(255,40,30,0.95)'); gr.addColorStop(0.55, 'rgba(255,0,0,0.35)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  GLOW_TEX = new THREE.CanvasTexture(c); return GLOW_TEX;
+}
+function addBrakeGlow(obj, spec) {
+  const L = obj.lights, body = obj.body || obj.group; if (!L || !L.tail || !body) return;
+  body.updateWorldMatrix(true, true);
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), pts = [];
+  obj.group.traverse((o) => {
+    if (!o.isMesh || o.material !== L.tail || !o.geometry.attributes.position) return;
+    m.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position;
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m); pts.push(v.x, v.y, v.z); }
+  });
+  if (pts.length < 9) return;
+  let zMin = 1e9, yMin = 1e9; for (let i = 0; i < pts.length; i += 3) { zMin = Math.min(zMin, pts[i + 2]); yMin = Math.min(yMin, pts[i + 1]); }
+  const sides = { 1: [0, 0, 0, 0, -1e9], '-1': [0, 0, 0, 0, -1e9] };
+  for (let i = 0; i < pts.length; i += 3) {
+    const x = pts[i], y = pts[i + 1], z = pts[i + 2]; if (z > zMin + 0.6 || y > yMin + 0.75 || Math.abs(x) < 0.25) continue; // 아래쪽 뒤 램프만 (버스 윗 램프 · 가운데 바 빼고)
+    const S = sides[x > 0 ? 1 : '-1']; S[0] += x; S[1] += y; S[2] += z; S[3]++; S[4] = Math.max(S[4], Math.abs(x));
+  }
+  const mat = new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false });
+  const bus = !!spec && spec.type === 'bus', sz = bus ? 0.95 : 0.62, geo = new THREE.PlaneGeometry(sz, sz);
+  const glows = [];
+  for (const k of [1, '-1']) {
+    const S = sides[k]; if (!S[3]) continue;
+    const q = new THREE.Mesh(geo, mat); q.rotation.y = Math.PI; q.position.set(S[0] / S[3], S[1] / S[3], zMin - 0.04); q.renderOrder = 5; q.frustumCulled = false; body.add(q); glows.push(q);
+  }
+  // 가운데 높은 브레이크등 (보조 제동등)
+  const hi = new THREE.Mesh(new THREE.PlaneGeometry(bus ? 0.9 : 0.5, bus ? 0.22 : 0.14), new THREE.MeshBasicMaterial({ color: 0x3a0606 }));
+  const bb = new THREE.Box3().setFromObject(body).applyMatrix4(inv), yTop = bb.max.y;
+  hi.rotation.y = Math.PI; hi.position.set(0, yTop - (bus ? 0.35 : 0.12), zMin - 0.01); hi.renderOrder = 4; body.add(hi);
+  obj.brakeGlow = { mat, hi: hi.material, glows };
+}
+
 function updateBCA(P, blinkOn) {
   const sim = P.sim, s = Math.sin(sim.heading), c = Math.cos(sim.heading), on = [false, false];
   if ((sim.kmh > 8 || G.bcaDemo) && !P.onFoot) for (const a of traffic.cars) {
@@ -485,6 +525,7 @@ function setPlayer(own) {
       for (const sx of [1, -1]) { const ds = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.9), am); ds.position.set(sx * (k.W * 0.42), k.cY + 0.08, k.dashZ - 0.85); obj.body.add(ds); }
     }
   }
+  addBrakeGlow(obj, spec);
   // 전조등
   const spots = [];
   for (const hp of obj.headPos) {
@@ -495,7 +536,7 @@ function setPlayer(own) {
     spots.push(sp);
   }
   // 버스 실물 미러에 미러 화면 표시
-  if (obj.mirrorFaces) obj.mirrorFaces.forEach((f, i) => { f.material = new THREE.MeshBasicMaterial({ map: mirrorRT[i].texture }); f.scale.x *= -1; });
+  if (obj.mirrorFaces) obj.mirrorFaces.forEach((f, i) => { f.material = new THREE.MeshBasicMaterial({ map: mirrorRT[i].texture, side: THREE.DoubleSide }); f.scale.x *= -1; }); // 양면: 어느 쪽에서 봐도 까만 판이 아니라 거울
   G.dashLift = 0;
   const sim = new VehicleSim(spec, cfgOwn(own, spec));
   sim.basePower = sim.power; if (isAdmin() && S.gm && S.gm.boost > 1) sim.power *= S.gm.boost; // 👑 힘 배수
@@ -1634,6 +1675,7 @@ const app = {
   refreshMoney: () => { try { refreshMoneyHud(); } catch (e) { /* 무시 */ } },
   swapVehicle(id) { const q = G.P && G.P.sim ? { x: G.P.sim.x, z: G.P.sim.z, h: G.P.sim.heading } : null; startMode('free', {}); if (q) setTimeout(() => placePlayer(q.x, q.z, q.h), 60); },
   toHub(id) { const h = HUBS.find((x) => x.id === id); if (!h) return; const q = hubCurb(h) || { x: h.x, z: h.z, heading: 0 }; placePlayer(q.x, q.z, q.heading); },
+  placeAt(x, z, h = 0) { placePlayer(x, z, h); }, // 테스트 · 관리자용: 좌표로 바로 이동
   teleport(k) {
     const sp = W.spawns[k]; if (!sp) return;
     if (G.shop) exitShop();
@@ -1656,7 +1698,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2326,7 +2368,11 @@ function syncPlayerModel(dt, blinkOn = false) {
   const L = o.lights;
   const night = env ? env.nightF : 0;
   L.head.emissiveIntensity = P.lights ? 3 : 0.15;
-  L.tail.emissiveIntensity = (P.lights || night > 0.3 ? 0.7 : 0.12) + (sim.brakeIn > 0.1 || (Math.abs(sim.vl) < 0.1 && G.brkIn > 0.1) ? 2.5 : 0);
+  if (W.farMats && G.frame % 30 === 0) { const fk = 1 - 0.74 * night; for (const fm of W.farMats) fm.color.setScalar(fk); } // 바깥 고리 건물: 밤엔 어둡게
+  const braking = sim.brakeIn > 0.1 || (Math.abs(sim.vl) < 0.1 && G.brkIn > 0.1);
+  L.tail.emissiveIntensity = (P.lights || night > 0.3 ? 0.7 : 0.12) + (braking ? 2.5 : 0);
+  L.tail.emissive.setHex(braking ? 0xff0000 : 0xff1414);
+  if (o.brakeGlow) { const bgw = o.brakeGlow; bgw.mat.opacity = braking ? 1 : P.lights || night > 0.3 ? 0.28 : 0; bgw.hi.color.setHex(braking ? 0xff1a1a : 0x3a0606); }
   L.rev.emissiveIntensity = sim.gear === 'R' ? 2 : 0;
   const bl = (P.hazard || P.blink === -1) && blinkOn, br = (P.hazard || P.blink === 1) && blinkOn;
   L.indL.emissiveIntensity = bl ? 3 : 0; L.indR.emissiveIntensity = br ? 3 : 0;
