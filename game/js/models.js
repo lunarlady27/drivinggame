@@ -691,6 +691,86 @@ function cabMat(color, opts = {}) {
   } else m = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
   _cabMat.set(k, m); return m;
 }
+// ===== 매끈한 차체 만들기 =====
+// 길이 방향(z)으로 정거장(단면)을 늘어놓고, 단면은 둥근 사각형 → 이어 붙이면 몸통 (법선을 공유해서 부드럽게 보임)
+function loftGeo(rings, K, caps) {
+  // rings: [{ pts: [[x,y],...] (K개, 닫힌 고리), z }]
+  const pos = [], idx = [];
+  for (const R of rings) for (const [x, y] of R.pts) pos.push(x, y, R.z);
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < K; j++) {
+    const a = i * K + j, b = i * K + (j + 1) % K, c = (i + 1) * K + (j + 1) % K, d = (i + 1) * K + j;
+    idx.push(a, b, d, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  if (!caps) return g;
+  // 앞 · 뒤 마개 (평평한 면: 꼭짓점을 따로)
+  const parts = [g];
+  for (const [ri, dir] of [[0, -1], [rings.length - 1, 1]]) {
+    const R = rings[ri], cp = [], ci = []; let cx = 0, cyy = 0; for (const [x, y] of R.pts) { cx += x; cyy += y; } cx /= K; cyy /= K;
+    cp.push(cx, cyy, R.z); for (const [x, y] of R.pts) cp.push(x, y, R.z);
+    for (let j = 0; j < K; j++) { const a = 1 + j, b = 1 + (j + 1) % K; if (dir > 0) ci.push(0, a, b); else ci.push(0, b, a); }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci); cg.computeVertexNormals(); parts.push(cg);
+  }
+  const m = mergeGeometries(parts.map((q) => q.toNonIndexed()), false); parts.forEach((q) => q.dispose()); return m;
+}
+// 아래 몸통: topAt(z) 윗선, botAt(z) 아랫선(바퀴집에서 올라감), 단면은 아래 · 위 모서리가 둥근 사각형 + 옆구리 살짝 볼록
+export function carLoft({ L, W, lod, topAt, botAt, arches, ar }) {
+  const hw = W / 2 - 0.01, nb = lod ? 2 : 3, nt = lod ? 3 : 6;
+  // 정거장: 끝으로 갈수록 · 바퀴집 둘레는 촘촘하게
+  const zs = new Set(); const N = lod ? 12 : 40;
+  for (let i = 0; i <= N; i++) { const t = i / N, u = 0.5 - 0.5 * Math.cos(t * Math.PI); zs.add(+(-L / 2 + u * L).toFixed(4)); }
+  for (const za of arches) for (let k = -6; k <= 6; k += lod ? 3 : 1) { const z = za + (k / 6) * (ar + 0.01); if (Math.abs(z) < L / 2) zs.add(+z.toFixed(4)); }
+  const Z = [...zs].sort((a, b) => a - b);
+  let K = 0;
+  const rings = Z.map((z) => {
+    const yt = topAt(z), yb = Math.min(botAt(z), yt - 0.06), h = yt - yb;
+    const tz = Math.abs(z) / (L / 2), endR = 0.04 + 0.14 * Math.max(0, (tz - 0.86) / 0.14); // 끝으로 갈수록 위 모서리를 더 둥글게
+    const rb = Math.min(0.07, h * 0.25), rt = Math.min(0.13 + endR, h * 0.42), crown = 0.025 * W;
+    const half = [[0, yb]];
+    for (let k = 0; k <= nb; k++) { const a = -Math.PI / 2 + (k / nb) * Math.PI / 2; half.push([hw - rb + Math.cos(a) * rb, yb + rb + Math.sin(a) * rb]); }
+    for (const t of [0.33, 0.66]) { const y = yb + rb + (yt - rt - yb - rb) * t; half.push([hw * (1 + 0.012 * Math.sin(t * Math.PI)), y]); }
+    for (let k = 0; k <= nt; k++) { const a = (k / nt) * Math.PI / 2; half.push([hw - rt + Math.cos(a) * rt, yt - rt + Math.sin(a) * rt]); }
+    half.push([(hw - rt) * 0.5, yt + crown * 0.75]); half.push([0, yt + crown]);
+    const ring = half.slice(); for (let k = half.length - 2; k >= 1; k--) ring.push([-half[k][0], half[k][1]]);
+    K = ring.length; return { z, pts: ring };
+  });
+  return loftGeo(rings, K, true);
+}
+// 캐빈: 허리선(beltAt)에서 지붕(roofAt)까지. 옆 유리 · 경사 유리(앞 · 뒤) / 지붕 · 필러(모서리)는 차체 색 / B필러 검정
+export function carCabin({ W, lod, z0, z1, zr0, zr1, zB, roofAt, beltAt, bodyOnly }) {
+  const hwB = W * 0.46, hwR = W * 0.4, rr = 0.07, na = lod ? 2 : 4, N = lod ? 12 : 30;
+  const zs = new Set();
+  for (let i = 0; i <= N; i++) zs.add(+(z0 + (z1 - z0) * i / N).toFixed(4));
+  for (const z of [zr0, zr1, zB - 0.06, zB + 0.06, zr0 - 0.03, zr1 + 0.03]) if (z > z0 && z < z1) zs.add(+z.toFixed(4));
+  const Z = [...zs].sort((a, b) => a - b);
+  // 단면 (오른쪽 반: 허리 → 지붕 모서리 → 지붕 가운데) — 구간 종류: s 옆, c 모서리, t 지붕
+  const kinds = [];
+  const ringAt = (z) => {
+    const yb = beltAt(z), yr = Math.max(yb + 0.001, roofAt(z)), h = yr - yb, r = Math.min(rr, h * 0.45);
+    const half = [[hwB, yb], [hwB + (hwR - hwB) * 0.5, yb + (h - r) * 0.5], [hwR, yr - r]];
+    for (let k = 1; k <= na; k++) { const a = (k / na) * Math.PI / 2; half.push([hwR - r + Math.cos(a) * r, yr - r + Math.sin(a) * r]); }
+    half.push([0, yr + 0.02 * Math.min(1, h / 0.3)]);
+    return half;
+  };
+  const h0 = ringAt((z0 + z1) / 2); const HN = h0.length; // 반쪽 점 수
+  for (let j = 0; j < HN - 1; j++) kinds.push(j < 2 ? 's' : j < HN - 2 ? 'c' : 't');
+  const pos = { paint: [], glass: [], black: [] };
+  const quad = (arr, A, B, Cc, D) => arr.push(...A, ...D, ...B, ...B, ...D, ...Cc);
+  for (let i = 0; i < Z.length - 1; i++) {
+    const za = Z[i], zb = Z[i + 1], RA = ringAt(za), RB = ringAt(zb), zm = (za + zb) / 2;
+    const slope = zm < zr0 || zm > zr1, pill = Math.abs(zm - zB) < 0.06;
+    for (const sg of [1, -1]) for (let j = 0; j < HN - 1; j++) {
+      const k = kinds[j];
+      let arr = k === 't' ? (slope && !bodyOnly ? pos.glass : pos.paint) : k === 'c' ? pos.paint : (pill ? pos.black : bodyOnly ? pos.paint : pos.glass);
+      const A = [sg * RA[j][0], RA[j][1], za], B = [sg * RA[j + 1][0], RA[j + 1][1], za], Cc = [sg * RB[j + 1][0], RB[j + 1][1], zb], D = [sg * RB[j][0], RB[j][1], zb];
+      if (sg > 0) quad(arr, A, D, Cc, B); else quad(arr, A, B, Cc, D);
+    }
+  }
+  const mk = (a) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.length ? a : [0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.computeVertexNormals(); return g; };
+  return { paint: mk(pos.paint), glass: mk(pos.glass), black: mk(pos.black) };
+}
+
 export function buildCar(spec, opts = {}) {
   const L = spec.len, W = spec.wid, H = spec.hei, lod = !!opts.lod;
   const P = PROFILES[spec.body] || PROFILES.sedan;
@@ -699,7 +779,7 @@ export function buildCar(spec, opts = {}) {
   const body = new THREE.Group();
   group.add(body);
   const obj = { group, body, wheels: [], spec, isBus: false, doors: [], wipers: [], mirrors: [] };
-  const r = clamp(0.2 * H + 0.03, 0.29, 0.4);
+  const r = clamp(0.21 * H + 0.05, 0.31, 0.43); // 바퀴를 조금 크게 (작고 파묻힌 바퀴는 장난감처럼 보여요)
   const wb = L * P.wb, fo = (L - wb) * 0.47;
   const zF = L / 2 - fo, zR = zF - wb;
   const yb = r * 0.62;
@@ -707,70 +787,53 @@ export function buildCar(spec, opts = {}) {
   const belt = P.cab[0][1] * H;
   // 실제 차처럼: 앞뒤 끝은 좁아지고(평면 곡률), 창문 쪽은 안으로 기울어짐(텀블홈)
   const deform = (g) => {
-    const p = g.attributes.position;
+    const p = g.attributes.position, n = g.attributes.normal;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const tz = Math.min(1, Math.abs(z) / (L / 2));
-      let f = 1 - 0.075 * tz ** 4 - 0.025 * tz * tz;
+      // 위에서 보면 앞뒤 모서리가 둥글게, 유리 쪽은 안으로 기울게 (텀블홈)
+      let f = 1 - 0.13 * tz ** 4 - 0.03 * tz * tz;
       if (y > belt) f *= 1 - 0.2 * Math.min(1, (y - belt) / (H - belt));
-      else f *= 1 - 0.05 * ((belt - y) / belt) ** 2;
+      else f *= 1 - 0.04 * ((belt - y) / belt) ** 2;
       p.setX(i, x * f);
+      // 법선은 다시 계산하지 않고(그러면 면마다 각져 보여요) 가로로 줄인 만큼만 고쳐요
+      if (n) { const nx = n.getX(i) / f, ny = n.getY(i), nz = n.getZ(i), k = 1 / (Math.hypot(nx, ny, nz) || 1); n.setXYZ(i, nx * k, ny * k, nz * k); }
     }
     p.needsUpdate = true;
-    g.computeVertexNormals();
+    if (n) n.needsUpdate = true; else g.computeVertexNormals();
   };
   const M = new Merger({ deform });
 
-  // 차체 옆모습 + 휠하우스 (곡선으로 부드럽게)
-  const sh = new THREE.Shape();
-  const pts = P.low.map(([f, y]) => new THREE.Vector2(toX(f), y < 0.3 ? yb : y * H));
-  sh.moveTo(pts[0].x, pts[0].y);
-  sh.lineTo(pts[1].x, pts[1].y);
-  sh.splineThru(pts.slice(2, pts.length - 1));
-  sh.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  // 차체: 길이 방향으로 단면(둥근 사각형)을 이어 붙인 매끈한 몸통 + 바퀴집 (예전: 옆모습을 밀어낸 납작한 판)
   const ar = r + 0.05, cy = r;
   const a0 = Math.asin(clamp((yb - cy) / ar, -1, 1));
-  sh.lineTo(zF + ar * Math.cos(a0), yb);
-  sh.absarc(zF, cy, ar, a0, Math.PI - a0, false);
-  sh.lineTo(zR + ar * Math.cos(a0), yb);
-  sh.absarc(zR, cy, ar, a0, Math.PI - a0, false);
-  sh.lineTo(pts[0].x, pts[0].y);
-  const depth = W - 0.16;
-  const eg = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.045, bevelSegments: lod ? 1 : 3, curveSegments: lod ? 5 : 10 });
-  eg.translate(0, 0, -depth / 2); eg.rotateY(-Math.PI / 2);
-  M.add(eg, paint);
-  eg.dispose();
+  const lowTop = P.low.slice(1, -1).map(([f, y]) => [toX(f), y * H]).sort((a, b) => a[0] - b[0]);
+  const topAt = (z) => { if (z <= lowTop[0][0]) return lowTop[0][1]; for (let k = 0; k < lowTop.length - 1; k++) { const A = lowTop[k], B = lowTop[k + 1]; if (z <= B[0]) { const t = (z - A[0]) / Math.max(1e-6, B[0] - A[0]), u = t * t * (3 - 2 * t); return A[1] + (B[1] - A[1]) * (0.35 * t + 0.65 * u); } } return lowTop[lowTop.length - 1][1]; };
+  const botAt = (z) => { let y = yb; for (const za of [zF, zR]) { const d = Math.abs(z - za); if (d < ar) y = Math.max(y, cy + Math.sqrt(ar * ar - d * d)); } return y; };
+  M.add(carLoft({ L, W, lod, topAt, botAt, arches: [zF, zR], ar }), paint);
+  // 바퀴집 안쪽 (검은 안감: 반대편이 비쳐 보이지 않게)
+  for (const za of [zF, zR]) M.add(GEO.cyl, MAT.under, mx(0, cy, za, 0, 0, Math.PI / 2, ar - 0.02, W - 0.36, ar - 0.02));
   // 하부/범퍼
   M.add(GEO.box, MAT.trim, mx(0, yb + 0.05, L / 2 - 0.02, 0, 0, 0, W - 0.1, 0.12, 0.1));
   M.add(GEO.box, MAT.trim, mx(0, yb + 0.05, -L / 2 + 0.02, 0, 0, 0, W - 0.1, 0.12, 0.1));
   M.add(GEO.box, MAT.under, mx(0, yb + 0.02, 0, 0, 0, 0, W - 0.3, 0.06, L - 0.6));
 
-  // 캐빈 유리
+  // 캐빈: 유리 · 지붕 · 필러를 한 몸으로 (경사 유리 가장자리가 A · C 필러, 가운데 B 필러)
   const cab = P.cab.map(([f, y]) => [toX(f), y * H]);
-  const cs = new THREE.Shape();
-  const V = (x, y) => new THREE.Vector2(x, y);
-  const lp = (a, b, t, dy) => V(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + dy);
-  cs.moveTo(cab[0][0], cab[0][1]);
-  cs.splineThru([lp(cab[0], cab[1], 0.55, 0.025), V(cab[1][0], cab[1][1]), V((cab[1][0] + cab[2][0]) / 2, cab[1][1] + 0.025), V(cab[2][0], cab[2][1]), lp(cab[2], cab[3], 0.45, 0.03), V(cab[3][0], cab[3][1])]);
-  cs.closePath();
   const cw = W * 0.84;
-  const cg = new THREE.ExtrudeGeometry(cs, { depth: cw, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.02, bevelSegments: 1 });
-  cg.translate(0, -0.005, -cw / 2); cg.rotateY(-Math.PI / 2);
-  M.add(cg, MAT.glass);
-  cg.dispose();
-  // 지붕 + 필러
   const roofLen = cab[2][0] - cab[1][0];
-  M.add(GEO.box, paint, mx(0, cab[1][1] + 0.02, (cab[1][0] + cab[2][0]) / 2, 0, 0, 0, cw + 0.06, 0.06, roofLen + 0.12));
+  {
+    const cz = cab.map((c) => c[0]), zB = cab[1][0] + roofLen * 0.52;
+    const roofAt = (z) => { if (z <= cz[1]) { const t = clamp((z - cz[0]) / Math.max(1e-6, cz[1] - cz[0]), 0, 1); return cab[0][1] + (cab[1][1] - cab[0][1]) * Math.sin(t * Math.PI / 2) ** 0.8; } if (z >= cz[2]) { const t = clamp((cz[3] - z) / Math.max(1e-6, cz[3] - cz[2]), 0, 1); return cab[3][1] + (cab[2][1] - cab[3][1]) * Math.sin(t * Math.PI / 2) ** 0.75; } const t = (z - cz[1]) / Math.max(1e-6, cz[2] - cz[1]); return cab[1][1] + 0.025 * Math.sin(t * Math.PI); };
+    const C = carCabin({ W, lod, z0: cz[0], z1: cz[3], zr0: cz[1], zr1: cz[2], zB, roofAt, beltAt: (z) => topAt(z) - 0.03, bodyOnly: spec.body === 'cyber' });
+    M.add(C.paint, paint); M.add(C.glass, MAT.glass); M.add(C.black, MAT.black);
+  }
   const strut = (a, b, xs, mat, t = 0.07) => {
     const dz = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dz, dy);
     M.add(GEO.box, mat, mx(xs, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2, -Math.atan2(dy, dz), 0, 0, t, t, len));
-  };
+  }; void strut;
   for (const s of [1, -1]) {
-    const xs = s * (cw / 2 + 0.03);
-    strut(cab[3], cab[2], xs, paint, 0.08); // A
-    strut(cab[0], cab[1], xs, paint, 0.12); // C
-    const bz = cab[1][0] + roofLen * 0.52;
-    M.add(GEO.box, MAT.black, mx(xs, (cab[1][1] + cab[0][1]) / 2, bz, 0, 0, 0, 0.06, cab[1][1] - cab[0][1], 0.1)); // B
+    const xs = s * (cw / 2 + 0.03); void xs;
     // 사이드 스커트 · 벨트라인 크롬 · 창문 아래 검은 몰딩
     M.add(GEO.box, MAT.trim, mx(s * (W / 2 - 0.01), yb + 0.08, (zF + zR) / 2, 0, 0, 0, 0.05, 0.1, wb - 2 * ar - 0.1));
     M.add(GEO.box, MAT.black, mx(s * (cw / 2 + 0.035), belt + 0.025, (cab[0][0] + cab[3][0]) / 2, 0, 0, 0, 0.03, 0.05, cab[3][0] - cab[0][0] - 0.1));

@@ -3,8 +3,10 @@ import { buildVehicle } from './models.js';
 import { BY_ID, ROUTES, ROUTE_COLORS } from './data.js';
 import { W } from './world.js';
 import { canvasTex, lerp } from './util.js';
-import { FB, fbConfigured, fbInit, fbLobby } from './firebase.js';
+import { FB, fbConfigured, fbInit, fbLobby, signInGuest } from './firebase.js';
 
+// 지금 놀고 있는 지도 (광주 / 지역 / 내가 만든 지도) — 같은 지도끼리만 차를 보여 줘요
+export function mapKey() { try { if (W.custom) return 'my:' + String(W.custom.name || 'map').slice(0, 24); if (W.region) return 'rg:' + (W.region.id || W.region); } catch (e) { /* 무시 */ } return 'gwangju'; }
 // 멀티플레이: 같은 채널에 들어온 사람들의 위치를 presence로 주고받음
 export class Multiplayer {
   constructor(scene) {
@@ -23,6 +25,8 @@ export class Multiplayer {
       if (this.lobby && this.lobby.kind === 'fb' && FB.user) return this.lobby;
       this.status = 'connecting';
       if (await fbInit()) {
+        // 로그인 안 했으면 손님으로 바로 (안 되면 아래 Claude 방으로)
+        if (!FB.user) { try { await signInGuest(); this.guestErr = null; } catch (e) { this.guestErr = e.message; } }
         this.lobby = fbLobby();
         this.status = this.lobby ? 'ready' : 'login';
         return this.lobby;
@@ -42,7 +46,8 @@ export class Multiplayer {
     this.kind = lobby.kind || 'claude';
     try {
       if (this.room) { await this.room.leave(); this.clearRemotes(); }
-      this.room = await lobby.join('gwangju-ch' + ch);
+      // ch: 숫자면 모두의 채널, 'R1234'처럼 문자면 우리끼리 방
+      this.room = await lobby.join(typeof ch === 'string' ? 'room-' + ch.replace(/[^A-Za-z0-9]/g, '') : 'gwangju-ch' + ch);
       this.channel = ch;
       this.room.onPeers((c) => this.handlePeers(c), () => { this.status = 'unavailable'; });
       this.sendT = 0;
@@ -55,7 +60,7 @@ export class Multiplayer {
   dropRemote(r) { if (r.obj) this.scene.remove(r.obj.group); if (r.tag) this.scene.remove(r.tag); }
   list() {
     if (!this.room) return [];
-    return this.room.peers().map((p) => ({ me: p.sameTab, name: (p.presence && typeof p.presence.n === 'string' ? p.presence.n : '드라이버').slice(0, 16), veh: p.presence && BY_ID[p.presence.v] ? BY_ID[p.presence.v].name : '-', guest: p.guest }));
+    return this.room.peers().map((p) => ({ other: !!(p.presence && p.presence.p && (p.presence.mk || 'gwangju') !== mapKey()), me: p.sameTab, name: (p.presence && typeof p.presence.n === 'string' ? p.presence.n : '드라이버').slice(0, 16), veh: p.presence && BY_ID[p.presence.v] ? BY_ID[p.presence.v].name : '-', guest: p.guest }));
   }
   handlePeers(c) {
     for (const p of c.left) { const r = this.remotes.get(p.peer); if (r) { this.dropRemote(r); this.remotes.delete(p.peer); } }
@@ -63,6 +68,7 @@ export class Multiplayer {
       if (p.sameTab) continue;
       const pr = p.presence || {};
       if (!Array.isArray(pr.p) || pr.p.length < 4 || !BY_ID[pr.v]) continue;
+      if ((pr.mk || 'gwangju') !== mapKey()) { const r0 = this.remotes.get(p.peer); if (r0) { this.dropRemote(r0); this.remotes.delete(p.peer); } continue; } // 다른 지도에 있는 친구는 안 그려요
       let r = this.remotes.get(p.peer);
       const look = `${pr.v}|${pr.c}|${pr.l}|${pr.rt}`;
       if (!r || r.look !== look) {
@@ -103,7 +109,7 @@ export class Multiplayer {
     this.sendT -= dt;
     if (this.sendT > 0) return;
     this.sendT = this.kind === 'fb' ? 0.15 : 0.1;
-    const patch = { n: st.name, v: st.v, c: st.c, l: st.l, rt: st.rt || null, p: [+st.x.toFixed(2), +st.z.toFixed(2), +st.h.toFixed(3), +st.y.toFixed(2)], s: +st.s.toFixed(1), d: st.d, lt: st.lt ? 1 : 0, b: st.b };
+    const patch = { mk: mapKey(), n: st.name, v: st.v, c: st.c, l: st.l, rt: st.rt || null, p: [+st.x.toFixed(2), +st.z.toFixed(2), +st.h.toFixed(3), +st.y.toFixed(2)], s: +st.s.toFixed(1), d: st.d, lt: st.lt ? 1 : 0, b: st.b };
     if (this.lastMsg) { patch.m = this.lastMsg.m; patch.mt = this.lastMsg.t; }
     patch.rc = this.raceOffer || null; patch.rk = this.rk || null;
     this.room.presence(patch).catch(() => {});

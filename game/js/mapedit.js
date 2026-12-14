@@ -26,7 +26,7 @@ const ED = { m: null, tool: 'road', cls: 3, one: false, bt: 'house', sel: null, 
 let cv = null, g = null, raf = 0, app = null;
 
 // ---------- 지도 자료 ----------
-function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], p: [], f: [], rail: [], s: [], r: [], sig: {}, start: null }; }
+function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], p: [], f: [], rail: [], t: [], s: [], r: [], sig: {}, start: null }; }
 const maps = () => (S.myMaps = S.myMaps || []);
 function snapshot() { ED.undo.push(JSON.stringify(ED.m)); if (ED.undo.length > 40) ED.undo.shift(); ED.dirty = true; }
 function undo() { const s = ED.undo.pop(); if (!s) return hint('더 되돌릴 게 없어요'); ED.m = JSON.parse(s); ED.sel = null; ED.draw = []; panel(); redraw(); }
@@ -138,6 +138,7 @@ function fillBuildings() {
       if (cent.some((c) => Math.hypot(c[0] - cx, c[1] - cz) < Math.max(w, dd) * 0.85)) continue;
       if (facR.some(([fx, fz, r]) => Math.hypot(fx - cx, fz - cz) < r)) continue;
       if ((ED.m.p || []).some((r) => cx > r[0] - 6 && cx < r[2] + 6 && cz > r[1] - 6 && cz < r[3] + 6)) continue;
+      if ((ED.m.w || []).some((r) => cx > r[0] - 10 && cx < r[2] + 10 && cz > r[1] - 10 && cz < r[3] + 10)) continue;
       const h = Math.round(BT[t][2] * (0.8 + Math.random() * 0.45));
       ED.m.b.push([t, h, ...rectPoly(cx, cz, w, dd, ang)]); cent.push([cx, cz]); made++;
       if (ED.m.b.length > 2400) break;
@@ -236,6 +237,76 @@ function gridTown() {
   m.start = [o + 2 * B + 6, o + 10, 0];
   return m;
 }
+// ✨ 마을 뚝딱: 모양(도시 · 시골 · 바닷가 · 산골) · 크기만 고르면 길 · 고속도로 · 기차역 · 시설 · 공원 · 건물 · 나무 · 버스 노선까지 한 번에
+export const TOWN_STYLES = [['city', '🏙️', '큰 도시', '높은 건물 · 고속도로 · 기차역'], ['rural', '🌾', '시골 마을', '논밭 · 호수 · 작은 집'], ['sea', '🏖️', '바닷가 마을', '바다 · 놀이공원 · 기차역'], ['mountain', '⛰️', '산골 마을', '숲 · 절 · 구불구불 길']];
+function genTown(style, size) {
+  const R = Math.random, pick = (a) => a[Math.floor(R() * a.length)];
+  const nx = size === 's' ? 4 : size === 'l' ? 8 : 6, nz = size === 's' ? 4 : size === 'l' ? 6 : 5, B = style === 'rural' || style === 'mountain' ? 170 : 140;
+  const base = pick(NAMES), m = ED.m;
+  m.name = base + ' ' + ({ city: '시', rural: '마을', sea: '바닷마을', mountain: '산골' }[style] || '마을');
+  const ox = -(nx - 1) * B / 2, oz = -(nz - 1) * B / 2, mi = Math.floor(nx / 2), mj = Math.floor(nz / 2);
+  const wig = style === 'mountain' ? 34 : style === 'rural' ? 22 : 12;
+  const grid = [];
+  for (let i = 0; i < nx; i++) { grid.push([]); for (let j = 0; j < nz; j++) { const edge = i === 0 || j === 0 || i === nx - 1 || j === nz - 1; const jx = i === mi ? 0 : (R() - 0.5) * wig * (edge ? 0.5 : 1), jz = j === mj ? 0 : (R() - 0.5) * wig * (edge ? 0.5 : 1); grid[i].push(addNode(ox + i * B + jx, oz + j * B + jz)); } }
+  const avA = base + '대로', avB = pick(NAMES) + '대로';
+  const segs = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz - 1; j++) segs.push([grid[i][j], grid[i][j + 1], i === mi ? 2 : i === 0 || i === nx - 1 ? 3 : 4, i === mi ? avA : NAMES[(i * 3) % NAMES.length] + '로']);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx - 1; i++) segs.push([grid[i][j], grid[i + 1][j], j === mj ? 2 : j === 0 || j === nz - 1 ? 3 : 4, j === mj ? avB : NAMES[(j * 5 + 2) % NAMES.length] + '길']);
+  // 골목 몇 개는 빼서 덜 반듯하게 (교차로가 막다른 길이 되지 않게 양쪽이 3갈래 이상일 때만)
+  const degc = new Map(); for (const sg of segs) for (const k of [sg[0], sg[1]]) degc.set(k, (degc.get(k) || 0) + 1);
+  for (const sg of segs) {
+    if (sg[2] === 4 && R() < (style === 'city' ? 0.12 : 0.22) && degc.get(sg[0]) > 3 && degc.get(sg[1]) > 3) { degc.set(sg[0], degc.get(sg[0]) - 1); degc.set(sg[1], degc.get(sg[1]) - 1); continue; }
+    const A = m.n[sg[0]], Bq = m.n[sg[1]];
+    if (style === 'mountain' && sg[2] >= 3) { // 산골: 길을 살짝 굽혀요
+      const mx2 = (A[0] + Bq[0]) / 2 + (R() - 0.5) * 30, mz2 = (A[1] + Bq[1]) / 2 + (R() - 0.5) * 30, mid = addNode(mx2, mz2);
+      m.e.push([sg[0], mid, sg[2], 0, sg[3]]); m.e.push([mid, sg[1], sg[2], 0, sg[3]]);
+    } else m.e.push([sg[0], sg[1], sg[2], 0, sg[3]]);
+  }
+  const X0 = ox, X1 = ox + (nx - 1) * B, Z0 = oz, Z1 = oz + (nz - 1) * B;
+  const blockC = (i, j) => [ox + (i + 0.5) * B, oz + (j + 0.5) * B];
+  const used = new Set(), freeBlock = (pref) => { const all = []; for (let i = 0; i < nx - 1; i++) for (let j = 0; j < nz - 1; j++) if (!used.has(i + ',' + j)) all.push([i, j]); if (!all.length) return null; let b = all[Math.floor(R() * all.length)]; if (pref) { all.sort((p, q) => pref(p) - pref(q)); b = all[0]; } used.add(b[0] + ',' + b[1]); return blockC(b[0], b[1]); };
+  // 물: 바닷가는 남쪽 바다, 시골 · 산골은 호수
+  if (style === 'sea') m.w.push([Math.round(X0 - 700), Math.round(Z1 + 210), Math.round(X1 + 700), Math.round(Z1 + 1100)]);
+  if (style === 'rural' || style === 'mountain') { const c = freeBlock(); if (c) m.w.push([Math.round(c[0] - B * 0.36), Math.round(c[1] - B * 0.36), Math.round(c[0] + B * 0.36), Math.round(c[1] + B * 0.36)]); }
+  // 공원
+  for (let k = 0; k < (size === 'l' ? 3 : size === 's' ? 1 : 2); k++) { const c = freeBlock((b) => Math.abs(b[0] - mi + 0.5) + Math.abs(b[1] - mj + 0.5)); if (c) m.p.push([Math.round(c[0] - B * 0.38), Math.round(c[1] - B * 0.38), Math.round(c[0] + B * 0.38), Math.round(c[1] + B * 0.38)]); }
+  // 고속도로 (북쪽으로 지나감) + 나들목 2곳 + 요금소 · 휴게소
+  if (style !== 'mountain' && size !== 's') {
+    const hz = Z0 - 280, hx0 = X0 - 650, hx1 = X1 + 650, nm = pick(NAMES) + '고속도로';
+    let prev = addNode(hx0, hz); for (let k = 1; k <= 6; k++) { const n2 = addNode(hx0 + (hx1 - hx0) * k / 6, hz + Math.sin(k * 1.3) * 25); addRoad(prev, n2, 0, 0, nm); prev = n2; }
+    for (const i of [1, nx - 2]) { const top = grid[i][0], tp = m.n[top]; const hn = pickPoint(tp[0] + 50, hz + Math.sin(((tp[0] + 50 - hx0) / (hx1 - hx0) * 6) * 1.3) * 25); const mid = addNode(tp[0] + 20, (tp[1] + hz) / 2); addRoad(top, mid, 3, 0, pick(NAMES) + ' 나들목'); addRoad(mid, hn, 3, 0, pick(NAMES) + ' 나들목'); }
+    placeFac('toll', (X0 + X1) / 2, hz); placeFac('rest', X1 + 380, hz - 70);
+  }
+  // 기차역 (도시 · 바닷가): 남쪽 끝 길 가운데
+  if (style === 'city' || style === 'sea') placeFac(size === 'l' ? 'station2' : 'station', ox + mi * B + B * 0.5, Z1 + 64);
+  // 동네 시설
+  const FS = { city: ['school', 'hospital', 'police', 'fire', 'dept', 'cityhall', 'apt', 'apt', 'market', 'museum', 'ballpark', 'gas', 'tower', 'campus'], rural: ['school', 'market', 'gas', 'police', 'temple', 'hospital'], sea: ['amuse', 'market', 'school', 'hospital', 'tower', 'gas', 'police', 'apt'], mountain: ['temple', 'school', 'market', 'gas', 'tower'] }[style];
+  const nF = size === 's' ? 3 : size === 'l' ? 10 : 6;
+  for (let k = 0; k < Math.min(nF, FS.length); k++) { const c = freeBlock(); if (!c) break; placeFac(FS[k], c[0] + (R() - 0.5) * 20, c[1] + (R() - 0.5) * 20); }
+  // 건물 (시골 · 산골은 듬성듬성)
+  fillBuildings();
+  if (style === 'rural' || style === 'mountain') { m.b = m.b.filter(() => R() < 0.42); for (const q of m.b) { if (!/house|shop|villa/.test(q[0] || '')) q[0] = R() < 0.7 ? 'house' : 'shop'; q[1] = Math.round(5 + R() * 5); } } // 시골 · 산골: 낮은 집 · 가게만
+  // 나무 · 숲
+  forestAround(style === 'city' ? 160 : style === 'sea' ? 220 : 520);
+  // 정류장: 큰길 가운데마다 + 시설 앞 (이미 있음)
+  for (const e of m.e) {
+    if (!e || e[2] < 2 || e[2] > 3 || e[5] || m.s.length >= (size === 'l' ? 18 : 12)) continue;
+    const A = m.n[e[0]], Bq = m.n[e[1]]; if (Math.hypot(Bq[0] - A[0], Bq[1] - A[1]) < 100) continue;
+    const q = stopSpot({ k: m.e.indexOf(e), t: 0.5 }); if (!q || m.s.some((st) => Math.hypot(st[1] - q[0], st[2] - q[1]) < 170)) continue;
+    m.s.push([`${NAMES[m.s.length % NAMES.length]}${pick(['사거리', '입구', '마을', '삼거리', '앞'])}`, q[0], q[1]]);
+  }
+  // 노선: 1번 동네 한 바퀴(가까운 정류장 차례로), 2번 큰길 가로지르기
+  if (m.s.length >= 2) {
+    const left = m.s.map((_, i) => i), order = [left.shift()];
+    while (left.length) { const c = m.s[order[order.length - 1]]; let bi = 0, bd = 1e18; left.forEach((i, k) => { const d = (m.s[i][1] - c[1]) ** 2 + (m.s[i][2] - c[2]) ** 2; if (d < bd) { bd = d; bi = k; } }); order.push(left.splice(bi, 1)[0]); }
+    m.r.push({ id: '1', type: 'trunk', stops: order });
+    const cross = m.s.map((st, i) => [st, i]).filter(([st]) => Math.abs(st[2] - (oz + mj * B)) < B * 0.8).sort((a, b) => a[0][1] - b[0][1]).map((q) => q[1]);
+    if (cross.length >= 3) m.r.push({ id: '2', type: 'branch', stops: cross });
+  }
+  const c0 = m.n[grid[mi][mj]]; m.start = [Math.round(c0[0] - B * 0.5), Math.round(c0[1] + 4), Math.PI / 2];
+  ED.undo = []; ED.dirty = true;
+  return m;
+}
 // 지금 있는 광주 동네(반경 450m)를 그대로 옮겨 와서 고치기
 function copyHere() {
   const GJ = W._gj && W._gj(); const P = app && app.playerPose && app.playerPose();
@@ -287,7 +358,8 @@ export function meToWorld(m) {
     const st = r.stops.map(stopXZ).filter(Boolean);
     return { type: r.type || 'trunk', id: String(r.id), name: String(r.id), dest: `${st[0][0]} ↔ ${st[st.length - 1][0]}`, from: st[0][0], to: st[st.length - 1][0], company: 'dh', interval: r.iv || 12, stops: st, back: st.slice(0, -1).reverse() };
   });
-  return { name: m.name, nodes, ways, names, blds, bt, water, parks, facil, railLine, rail: [], bounds: [cx - hx, cx + hx, cz - hz, cz + hz], sig, start: m.start ? [m.start[0] + OX, m.start[1] + OZ, m.start[2] || 0] : (nodes[0] ? [nodes[0][0], nodes[0][1], 0] : [OX, OZ, 0]), gp: { routes, pois: [], stops: null } };
+  const treesW = (m.t || []).map((q) => [q[0] + OX, q[1] + OZ]);
+  return { name: m.name, trees: treesW, nodes, ways, names, blds, bt, water, parks, facil, railLine, rail: [], bounds: [cx - hx, cx + hx, cz - hz, cz + hz], sig, start: m.start ? [m.start[0] + OX, m.start[1] + OZ, m.start[2] || 0] : (nodes[0] ? [nodes[0][0], nodes[0][1], 0] : [OX, OZ, 0]), gp: { routes, pois: [], stops: null } };
 }
 export function myMapToPlay() {
   let id = null; try { id = localStorage.getItem('rk_mymap'); } catch (e) { /* 무시 */ }
@@ -319,7 +391,7 @@ export async function codeToMap(code) {
   const m = JSON.parse(new TextDecoder().decode(raw));
   if (!m || !Array.isArray(m.n) || !Array.isArray(m.e)) throw new Error('지도 코드가 망가졌어요');
   for (const k2 of ['b', 'w', 'p', 'f', 'rail', 's', 'r']) if (!Array.isArray(m[k2])) m[k2] = [];
-  m.sig = m.sig || {}; m.id = 'm' + Date.now().toString(36); m.name = String(m.name || '받은 지도').slice(0, 20);
+  m.sig = m.sig || {}; m.t = Array.isArray(m.t) ? m.t.filter((q) => Array.isArray(q) && q.length >= 2).slice(0, 4000) : []; m.id = 'm' + Date.now().toString(36); m.name = String(m.name || '받은 지도').slice(0, 20);
   return m;
 }
 
@@ -327,7 +399,7 @@ export async function codeToMap(code) {
 const $ = (s, r = document) => r.querySelector(s);
 // 도구는 7개만: 비슷한 것끼리 묶고, 패널 위 작은 탭으로 고름
 const TOOLS = [['hand', '✋', '움직이기'], ['road', '🛣️', '길'], ['fac', '🏗️', '짓기'], ['stop', '🚌', '버스'], ['sig', '🚦', '신호등'], ['start', '📍', '출발'], ['erase', '🧽', '지우기']];
-const SUBT = { road: [['road', '🛣️ 도로'], ['rail', '🚆 철길']], fac: [['fac', '🏗️ 시설'], ['bld', '🏢 건물'], ['park', '🌳 공원'], ['water', '🌊 물']], stop: [['stop', '🚏 정류장'], ['route', '🚌 노선']] };
+const SUBT = { road: [['road', '🛣️ 그리기'], ['stamp', '🔁 도장'], ['rail', '🚆 철길']], fac: [['fac', '🏗️ 시설'], ['bld', '🏢 건물'], ['tree', '🌲 나무'], ['park', '🌳 공원'], ['water', '🌊 물']], stop: [['stop', '🚏 정류장'], ['route', '🚌 노선']] };
 const groupOf = (t) => Object.keys(SUBT).find((k) => SUBT[k].some((x) => x[0] === t)) || t;
 // 🏗️ 한 번에 놓는 큰 시설 (게임 속 실제 랜드마크와 같은 모양으로 세워져요) — [종류, 아이콘, 이름, 크기(m)]
 export const FAC = [
@@ -368,7 +440,20 @@ function render() {
     finishRoad();
     if (!ED.m.e.some(Boolean)) return modal('<h3>길이 없어요</h3><p>🛣️ 길을 먼저 그려 주세요.</p>');
     if (!persist()) return;
-    if (await confirmBox(`<h3>▶ ‘${esc(ED.m.name)}’에서 운전</h3><p>게임을 다시 불러서 이 지도로 시작해요. 광주로 돌아갈 땐 첫 화면의 <b>🗺️ 광주로 돌아가기</b>를 누르세요.</p>`)) playMyMap(ED.m.id);
+    // 시간 · 날씨 · 차 많고 적음을 고르고 출발
+    const opt = { h: 'day', w: (S.world && S.world.weather) || 'clear', tr: S.settings.traffic || 'normal' };
+    const chips = (key, list) => `<div class="me-tsz" data-k="${key}">${list.map(([v, n]) => `<button data-v="${v}" class="${opt[key] === v ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
+    const html = `<h3>▶ ‘${esc(ED.m.name)}’에서 운전</h3>
+      <h4 style="margin:10px 0 6px">시간</h4>${chips('h', [['day', '☀️ 낮'], ['eve', '🌇 저녁'], ['night', '🌙 밤'], ['now', '🕐 지금 시간']])}
+      <h4 style="margin:10px 0 6px">날씨</h4>${chips('w', [['clear', '☀️ 맑음'], ['cloudy', '☁️ 흐림'], ['rain', '🌧️ 비'], ['snow', '❄️ 눈']])}
+      <h4 style="margin:10px 0 6px">도로 위 차</h4>${chips('tr', [['low', '🚗 한산'], ['normal', '🚙 보통'], ['high', '🚕 많이']])}
+      <p class="muted" style="margin-top:10px">광주로 돌아갈 땐 첫 화면의 🗺️ 지도 만들기 → <b>광주로 돌아가기</b></p>`;
+    setTimeout(() => document.querySelectorAll('#modal [data-k]').forEach((row) => row.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { opt[row.dataset.k] = b.dataset.v; row.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('sel', x === b)); })), 30);
+    if (await modal(html, [{ label: '취소' }, { label: '▶ 출발!', primary: true }]) !== 1) return;
+    S.world = S.world || {};
+    if (opt.h === 'now') S.settings.realTime = true; else { S.settings.realTime = false; S.world.hour = { day: 13, eve: 18.6, night: 22 }[opt.h]; }
+    S.world.weather = opt.w; S.settings.traffic = opt.tr; save();
+    playMyMap(ED.m.id);
   };
   root.querySelectorAll('[data-z]').forEach((b) => b.onclick = () => { if (b.dataset.z === 'fit') fit(); else ED.view.sc = Math.max(0.08, Math.min(12, ED.view.sc * +b.dataset.z)); redraw(); });
   bindCanvas(); resize(); panel(); redraw(); guide();
@@ -388,6 +473,25 @@ function guide() {
     finishRoad(); ED.tool = k; ED.sel = null; render();
   });
 }
+// 마을 뚝딱: 모양 · 크기 고르기
+function townChooser(open, L) {
+  let st = 'city', sz = 'm';
+  const html = () => `<h3>✨ 어떤 마을을 만들까요?</h3><div class="me-town">${TOWN_STYLES.map(([k, i, n, d]) => `<button data-ts="${k}" class="${st === k ? 'sel' : ''}"><i>${i}</i><b>${n}</b><small>${d}</small></button>`).join('')}</div>
+    <h4 style="margin:12px 0 6px">크기</h4><div class="me-tsz">${[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([k, n]) => `<button data-tz="${k}" class="${sz === k ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
+  const bind = () => { const M = document.querySelector('#modal'); if (!M) return; M.querySelectorAll('[data-ts]').forEach((b) => b.onclick = () => { st = b.dataset.ts; M.querySelector('.modal-card').innerHTML = html() + M.querySelector('.modal-btns').outerHTML; rebind(); }); M.querySelectorAll('[data-tz]').forEach((b) => b.onclick = () => { sz = b.dataset.tz; M.querySelectorAll('[data-tz]').forEach((x) => x.classList.toggle('sel', x === b)); }); };
+  let resolveBtn = null;
+  const rebind = () => { bind(); const M = document.querySelector('#modal'); M.querySelectorAll('button[data-i]').forEach((b) => b.onclick = () => { M.classList.add('hidden'); resolveBtn(+b.dataset.i); }); };
+  const p = modal(html(), [{ label: '취소' }, { label: '✨ 만들기', primary: true }]);
+  setTimeout(() => { const M = document.querySelector('#modal'); resolveBtn = (i) => { if (i === 1) go(); }; rebind(); void M; }, 30);
+  const go = () => {
+    if (L.length >= 12) return modal('<h3>지도가 12개 꽉 찼어요</h3><p>하나를 지우고 만들어 주세요.</p>');
+    open(blank('새 마을'));
+    try { genTown(st, sz); } catch (e) { console.error(e); }
+    ED.tool = 'hand'; render(); setTimeout(fit, 30);
+    hint(`✨ <b>${esc(ED.m.name)}</b> 완성! 건물 ${ED.m.b.length} · 정류장 ${ED.m.s.length} · 노선 ${ED.m.r.length} — ▶ 이 지도로 운전`);
+  };
+  void p;
+}
 function renderList() {
   const root = $('#s-mapedit .me');
   const L = maps(), here = !!(W._gj && W._gj() && !W.custom && app && app.playerPose && app.ready);
@@ -395,6 +499,7 @@ function renderList() {
   root.innerHTML = `<div class="me-list"><header><button class="me-back">←</button><h1>🗺️ 지도 만들기</h1></header>
     ${playing ? `<div class="me-now">지금 <b>${esc(playing.name)}</b> 지도에서 놀고 있어요 <button id="me-home">🏙️ 광주로 돌아가기</button></div>` : ''}
     <h3>새 지도</h3><div class="me-new">
+      <button data-new="magic" class="me-magic"><i>✨</i><b>마을 뚝딱 만들기</b><small>골라만 하면 길 · 역 · 건물 · 버스까지 한 번에</small></button>
       <button data-new="blank"><i>📄</i><b>빈 지도</b><small>처음부터 길을 그려요</small></button>
       <button data-new="grid"><i>🏘️</i><b>바둑판 마을</b><small>길 · 신호등 · 건물 · 노선이 다 있어요</small></button>
       <button data-new="here" ${here ? '' : 'disabled'}><i>📍</i><b>지금 우리 동네 복사</b><small>${here ? '내 차 주변 450m 실제 길 · 건물' : '광주에서 운전 중일 때만'}</small></button>
@@ -408,6 +513,7 @@ function renderList() {
   const open = (m) => { ED.m = m; ED.undo = []; ED.sel = null; ED.draw = []; ED.route = null; ED.tool = m.e.some(Boolean) ? 'hand' : 'road'; ED.dirty = true; render(); setTimeout(fit, 30); };
   root.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => {
     const k = b.dataset.new;
+    if (k === 'magic') return townChooser(open, L);
     if (k === 'blank') open(blank('내 지도 ' + (L.length + 1)));
     else if (k === 'grid') { open(gridTown()); hint('🏘️ 바둑판 마을! 🚦를 눌러 신호 시간을 바꿔 보세요'); }
     else { const m = copyHere(); if (m) { open(m); hint(`📍 실제 길 ${m.e.length}개 · 건물 ${m.b.length}채를 가져왔어요`); } }
@@ -437,7 +543,7 @@ function panel() {
   const P = $('#s-mapedit .me-panel'); if (!P) return;
   const t = ED.tool, sel = ED.sel; let h = '';
   if (t === 'road') {
-    h = `<h4>🛣️ 길 그리기</h4><p class="muted"><b>손가락으로 쭉 그으면</b> 길이 돼요 (톡톡 눌러 점을 이어도 돼요). 다른 길과 만나면 교차로가 저절로 생겨요. <b>🛣️ 고속도로</b>는 신호 없이 다른 길 위를 다리로 넘어가요.</p>
+    h = `<h4>🛣️ 길 그리기</h4><p class="muted">👆 손가락으로 <b>쭉 그으면</b> 길!</p>
       <div class="me-chips">${ME_ROADS.map(([c, n, d]) => `<button data-cls="${c}" class="${ED.cls === c ? 'sel' : ''}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>
       <label class="me-chk"><input type="checkbox" id="me-one" ${ED.one ? 'checked' : ''}> ➡️ 일방통행</label>
       <label class="me-chk"><input type="checkbox" id="me-snap" ${ED.snap ? 'checked' : ''}> 📐 5m 칸에 맞추기</label>
@@ -454,24 +560,24 @@ function panel() {
     } else h = `<h4>🚦 신호등</h4><p class="muted">교차로(점)를 누르면 신호를 켜고 끄고, 초록 · 노랑 · 좌회전 시간을 정할 수 있어요.</p><p>🟢 켜짐 · ⚪ 자동 · 🔴 없음</p><button id="me-sigreset">모든 신호 자동으로</button>`;
   } else if (t === 'bld') {
     const b = sel && sel.k === 'bld' ? ED.m.b[sel.i] : null;
-    h = `<h4>🏢 건물</h4><p class="muted">누르면 길 방향에 맞춰 세우고, 끌면 원하는 크기로 그려요.</p>
+    h = `<h4>🏢 건물</h4><p class="muted">👆 누르면 한 채, 끌면 크게</p>
       <div class="me-chips">${ME_BLD.map(([k, n, hh]) => `<button data-bt="${k}" class="${(b ? b[0] : ED.bt) === k ? 'sel' : ''}"><b>${n}</b><small>${hh}m</small></button>`).join('')}</div>
       ${b ? `<label class="me-sl"><span>높이 <b>${b[1]}m</b> (${Math.max(1, Math.round(b[1] / 3))}층)</span><input type="range" id="me-bh" min="3" max="200" value="${b[1]}"></label><div class="me-row"><button id="me-brot">↻ 돌리기</button><button id="me-bdel" class="ghost">🗑️ 지우기</button></div>` : ''}
       <button id="me-fill">🏘️ 길 따라 건물 채우기</button>`;
   } else if (t === 'fac') {
     const f = sel && sel.k === 'fac' ? (ED.m.f || [])[sel.i] : null;
-    h = `<h4>🏗️ 큰 시설 놓기</h4><p class="muted">고르고 지도를 누르면 그 자리에 세워져요. 앞길에 정류장도 저절로 생겨요.</p>
+    h = `<h4>🏗️ 큰 시설 놓기</h4><p class="muted">👆 고르고 → 지도에 톡</p>
       ${['교통', '동네', '놀거리'].map((gname) => `<div class="me-fgh">${{ 교통: '🚦 교통', 동네: '🏘️ 우리 동네', 놀거리: '🎈 놀거리 · 배움' }[gname]}</div><div class="me-fac">${FAC.filter((f) => f[4] === gname).map(([k, i, n]) => `<button data-fk="${k}" class="${ED.fk === k ? 'sel' : ''}"><i>${i}</i><b>${n}</b></button>`).join('')}</div>`).join('')}
       ${f ? `<label>이름 <input id="me-fname" maxlength="20" value="${esc(f[1])}"></label><button id="me-fdel" class="ghost">🗑️ 이 시설 지우기</button>` : ''}`;
   } else if (t === 'rail') {
-    h = `<h4>🚆 철길</h4><p class="muted">손가락으로 쭉 그으면 철길이 깔려요. 끝에서 이어 그으면 길어지고, 다른 데서 그으면 새로 깔아요. 기차가 이 철길을 왔다 갔다 해요 (길과 만나면 건널목).</p>
+    h = `<h4>🚆 철길</h4><p class="muted">👆 손가락으로 쭉 그으면 철길 · 기차가 달려요</p>
       <p>${(ED.m.rail || []).length >= 2 ? `철길 ${Math.round((ED.m.rail || []).reduce((a, q, i, A) => a + (i ? Math.hypot(q[0] - A[i - 1][0], q[1] - A[i - 1][1]) : 0), 0))}m` : '아직 철길이 없어요'}</p>
       ${(ED.m.rail || []).length ? '<button id="me-raildel" class="ghost">🗑️ 철길 지우기</button>' : ''}`;
-  } else if (t === 'park') h = `<h4>🌳 공원</h4><p class="muted">끌어서 네모난 공원을 그려요. 잔디 · 나무 · 산책길 · 의자가 생겨요.</p>`;
-  else if (t === 'water') h = `<h4>🌊 물 (호수 · 강)</h4><p class="muted">끌어서 네모난 물을 그려요. 물 위로는 길을 놓지 마세요.</p>`;
+  } else if (t === 'park') h = `<h4>🌳 공원</h4><p class="muted">👆 끌어서 네모 공원</p>`;
+  else if (t === 'water') h = `<h4>🌊 물 (호수 · 강)</h4><p class="muted">👆 끌어서 네모 호수</p>`;
   else if (t === 'stop') {
     const s = sel && sel.k === 'stop' ? ED.m.s[sel.i] : null;
-    h = `<h4>🚏 정류장</h4><p class="muted">길 가까이를 누르면 정류장이 생겨요.</p>${s ? `<label>이름 <input id="me-sname" maxlength="16" value="${esc(s[0])}"></label><button id="me-sdel" class="ghost">🗑️ 지우기</button>` : ''}`;
+    h = `<h4>🚏 정류장</h4><p class="muted">👆 길 옆에 톡</p>${s ? `<label>이름 <input id="me-sname" maxlength="16" value="${esc(s[0])}"></label><button id="me-sdel" class="ghost">🗑️ 지우기</button>` : ''}`;
   } else if (t === 'route') {
     const R = ED.route;
     h = `<h4>🚌 버스 노선</h4>${R ? `<label>번호 <input id="me-rid" maxlength="6" value="${esc(R.id)}"></label><div class="me-chips">${RT.map(([k, n]) => `<button data-rt="${k}" class="${R.type === k ? 'sel' : ''}"><b>${n}</b></button>`).join('')}</div>
@@ -480,9 +586,11 @@ function panel() {
       : `<p class="muted">정류장을 먼저 만들고, 순서대로 이어서 노선을 만들어요. 끝까지 가면 거꾸로 돌아와요.</p>
       ${ED.m.r.map((r, k) => `<div class="me-ritem"><b style="background:${{ trunk: '#2a63d4', branch: '#4bb048', village: '#f2a21a', express: '#d8383a' }[r.type] || '#2a63d4'}">${esc(r.id)}</b><small>${r.stops.length}곳</small><button data-redit="${k}">✏️</button><button data-rdel="${k}" class="ghost">🗑️</button></div>`).join('')}
       <button id="me-rnew" class="go" ${ED.m.s.length < 2 ? 'disabled' : ''}>＋ 새 노선</button>`}`;
-  } else if (t === 'start') h = `<h4>📍 출발 위치</h4><p class="muted">길 위를 누르면 거기서 출발해요. 길 방향으로 서요.</p>`;
-  else if (t === 'erase') h = `<h4>🧽 지우기</h4><p class="muted">지울 것을 누르세요: 정류장 → 건물 → 교차로 점 → 길 순서로 골라요.</p>`;
-  else h = `<h4>✋ 움직이기</h4><p class="muted">한 손가락으로 끌면 지도가 움직이고, 두 손가락으로 벌리면 커져요.</p>
+  } else if (t === 'start') h = `<h4>📍 출발 위치</h4><p class="muted">👆 길 위에 톡</p>`;
+  else if (t === 'tree') h = `<h4>🌲 나무 심기</h4><p class="muted">👆 톡 → 한 무더기 · 쓱 → 줄줄이</p><p>나무 <b>${(ED.m.t || []).length}</b>그루</p><button id="me-tfill" class="go">🌳 동네 둘레에 숲 만들기</button> <button id="me-tclr">모두 뽑기</button>`;
+  else if (t === 'stamp') h = `<h4>🔁 길 도장</h4><p class="muted">고른 다음 지도를 누르면 그 자리에 쾅!</p><div class="me-fac">${STAMPS.map(([k, i, n]) => `<button data-st="${k}" class="${(ED.stamp || 'cross') === k ? 'sel' : ''}"><i>${i}</i><b>${n}</b></button>`).join('')}</div>`;
+  else if (t === 'erase') h = `<h4>🧽 지우기</h4><p class="muted">👆 지울 것을 톡</p>`;
+  else h = `<h4>✋ 움직이기</h4><p class="muted">한 손가락: 옮기기 · 두 손가락: 크게</p>
     <button id="me-auto" class="go">✨ 자동 완성 (건물 · 정류장 · 노선)</button>
     <p>길 ${ED.m.e.filter(Boolean).length} · 교차로 신호 ${ED.m.n.filter((p, i) => p && sigOn(i)).length} · 건물 ${ED.m.b.length} · 정류장 ${ED.m.s.length} · 노선 ${ED.m.r.length}</p>`;
   const grp = groupOf(t);
@@ -495,6 +603,9 @@ function panel() {
   if ($('#me-fdel')) $('#me-fdel').onclick = () => { snapshot(); ED.m.f.splice(ED.sel.i, 1); ED.sel = null; panel(); redraw(); };
   if ($('#me-raildel')) $('#me-raildel').onclick = () => { snapshot(); ED.m.rail = []; panel(); redraw(); };
   if ($('#me-auto')) $('#me-auto').onclick = () => autoComplete();
+  P.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => { ED.stamp = b.dataset.st; panel(); hint('지도에서 찍을 곳을 누르세요'); });
+  if ($('#me-tfill')) $('#me-tfill').onclick = () => { snapshot(); forestAround(380); panel(); redraw(); hint(`🌳 숲을 만들었어요 · 나무 ${ED.m.t.length}그루`); };
+  if ($('#me-tclr')) $('#me-tclr').onclick = () => { snapshot(); ED.m.t = []; panel(); redraw(); };
   P.querySelectorAll('[data-cls]').forEach((b) => b.onclick = () => { ED.cls = +b.dataset.cls; finishRoad(); panel(); });
   if ($('#me-one')) $('#me-one').onchange = (e) => { ED.one = e.target.checked; };
   if ($('#me-snap')) $('#me-snap').onchange = (e) => { ED.snap = e.target.checked; };
@@ -577,6 +688,8 @@ function draw() {
   g.stroke();
   // 공원
   for (const r of (m.p || [])) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillStyle = '#4f9a3f'; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); if (sc > 0.4) { g.font = `${Math.max(12, Math.min(22, 7 * sc))}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🌳', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); } }
+  // 🌲 나무: 작은 초록 동그라미
+  if ((m.t || []).length) { g.fillStyle = '#2f7d32'; const tr = Math.max(1.6, 3 * ED.view.sc); for (const q of m.t) { const [px, py] = S2(q[0], q[1]); if (px < -10 || py < -10 || px > cv.width + 10 || py > cv.height + 10) continue; g.beginPath(); g.arc(px, py, tr, 0, Math.PI * 2); g.fill(); } }
   // 물
   g.fillStyle = '#5aa9e6'; for (const r of m.w) { const [p, q] = [S2(r[0], r[1]), S2(r[2], r[3])]; g.fillRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])); }
   // 길: 보도 → 차도 → 가운데 선
@@ -690,6 +803,7 @@ function bindCanvas() {
     if (!moved) return;
     if (ED.tool === 'bld' || ED.tool === 'water' || ED.tool === 'park') { ED.rect = [start.p[0], start.p[1], p[0], p[1]]; redraw(); return; }
     if ((ED.tool === 'road' || ED.tool === 'rail') && !ED.draw.length) { if (!ED.stroke) ED.stroke = [W2(start.p[0], start.p[1])]; ED.stroke.push(W2(p[0], p[1])); redraw(); return; }
+    if (ED.tool === 'tree') { const q = W2(p[0], p[1]); if (!ED.treeLast) { snapshot(); ED.treeLast = W2(start.p[0], start.p[1]); } if (Math.hypot(q[0] - ED.treeLast[0], q[1] - ED.treeLast[1]) > 6) { plantTree(q[0], q[1], 3); ED.treeLast = q; redraw(); } return; }
     ED.view.cx = start.v.cx + dx / ED.view.sc; ED.view.cz = start.v.cz + dy / ED.view.sc; ED.hover = p; redraw();
   };
   const up = (e) => {
@@ -699,6 +813,7 @@ function bindCanvas() {
     const p = pos(e);
     if (ED.rect) { const r = ED.rect; ED.rect = null; const a = W2(r[0], r[1]), b = W2(r[2], r[3]); rectDone(a, b); start = null; return; }
     if (ED.stroke) { const st = ED.stroke; ED.stroke = null; strokeDone(st); start = null; return; }
+    if (ED.treeLast) { ED.treeLast = null; ED.dirty = true; start = null; hint(`🌲 나무 ${ED.m.t.length}그루`); return; }
     if (!moved) tap(...W2(p[0], p[1]), p);
     start = null;
   };
@@ -715,8 +830,58 @@ function rectDone(a, b) {
   else { ED.m.b.push([ED.bt, BT[ED.bt][2], ...rectPoly((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, Math.PI / 2)]); ED.sel = { k: 'bld', i: ED.m.b.length - 1 }; panel(); }
   redraw();
 }
+// 🌲 나무 한 그루 (길 위는 피해서)
+function plantTree(x, z, spread) {
+  const m = ED.m; m.t = m.t || []; if (m.t.length >= 4000) return false;
+  const tx = x + (Math.random() - 0.5) * 2 * spread, tz = z + (Math.random() - 0.5) * 2 * spread;
+  const pe = nearEdge(tx, tz, 30); if (pe && pe.d < HW[m.e[pe.k][2]] + 3.5) return false;
+  if (m.t.some((q) => Math.abs(q[0] - tx) < 3 && Math.abs(q[1] - tz) < 3)) return false;
+  m.t.push([Math.round(tx * 10) / 10, Math.round(tz * 10) / 10]); return true;
+}
+// 🌳 동네 둘레 숲: 길 · 건물이 있는 곳 바깥 띠에 나무 n그루
+function forestAround(n) {
+  const m = ED.m; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const p of m.n) if (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
+  if (x0 > x1) return;
+  for (let k = 0, tries = 0; k < n && tries < n * 6; tries++) {
+    const side = Math.floor(Math.random() * 4), d = 40 + Math.random() * 220, u = Math.random();
+    const x = side === 0 ? x0 - d : side === 1 ? x1 + d : x0 - 200 + u * (x1 - x0 + 400), z = side === 2 ? z0 - d : side === 3 ? z1 + d : z0 - 200 + u * (z1 - z0 + 400);
+    if ((m.w || []).some((w) => x > w[0] - 5 && x < w[2] + 5 && z > w[1] - 5 && z < w[3] + 5)) continue;
+    for (let c = 0; c < 4; c++) if (plantTree(x, z, 10)) k++;
+  }
+}
+// 🔁 길 도장: 사거리 · T자 · 로터리 · 순환도로 · 큰 네모 동네
+const STAMPS = [['cross', '➕', '사거리'], ['t', '⊤', 'T자 길'], ['round', '🔁', '로터리'], ['ring', '⭕', '순환도로'], ['block', '▦', '네모 동네'], ['curve', '〰️', '굽은 길']];
+function stampAt(kind, x, z) {
+  snapshot(); const m = ED.m, TAU2 = Math.PI * 2;
+  const link = (a, b, cls = 3, name) => addRoad(a, b, cls, 0, name || strokeName(cls));
+  if (kind === 'cross' || kind === 't') {
+    const c = pickPoint(x, z), nm = strokeName(3), nm2 = strokeName(3);
+    const arms = kind === 'cross' ? [[120, 0, nm], [-120, 0, nm], [0, 120, nm2], [0, -120, nm2]] : [[120, 0, nm], [-120, 0, nm], [0, -120, nm2]];
+    for (const [dx, dz, n] of arms) link(c, pickPoint(x + dx, z + dz), 3, n);
+  } else if (kind === 'round') {
+    const R = 30, n = 12, ids = []; for (let i = 0; i < n; i++) { const a = i / n * TAU2; ids.push(addNode(x + Math.cos(a) * R, z + Math.sin(a) * R)); }
+    for (let i = 0; i < n; i++) link(ids[i], ids[(i + 1) % n], 4, '로터리');
+    for (const i of [0, 3, 6, 9]) { const a = i / n * TAU2; link(ids[i], pickPoint(x + Math.cos(a) * R * 3.6, z + Math.sin(a) * R * 3.6), 3); m.sig[ids[i]] = [0]; }
+    m.p = m.p || []; m.p.push([Math.round(x - R * 0.5), Math.round(z - R * 0.5), Math.round(x + R * 0.5), Math.round(z + R * 0.5)]);
+  } else if (kind === 'ring') {
+    const R = 240, n = 18, ids = [], nm = strokeName(2); for (let i = 0; i < n; i++) { const a = i / n * TAU2; ids.push(pickPoint(x + Math.cos(a) * R, z + Math.sin(a) * R)); }
+    for (let i = 0; i < n; i++) link(ids[i], ids[(i + 1) % n], 2, nm);
+  } else if (kind === 'block') {
+    const N = 3, B = 110, id = []; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) id.push(pickPoint(x + (i - N / 2) * B, z + (j - N / 2) * B));
+    const at = (i, j) => id[i * (N + 1) + j];
+    for (let i = 0; i <= N; i++) for (let j = 0; j < N; j++) { link(at(i, j), at(i, j + 1), i === 0 || i === N ? 3 : 4); link(at(j, i), at(j + 1, i), i === 0 || i === N ? 3 : 4); }
+  } else if (kind === 'curve') {
+    const ids = [], nm = strokeName(3); for (let i = 0; i <= 8; i++) { const u = i / 8; ids.push(i === 0 || i === 8 ? pickPoint(x - 160 + u * 320, z + Math.sin(u * Math.PI * 2) * 60) : addNode(x - 160 + u * 320, z + Math.sin(u * Math.PI * 2) * 60)); }
+    for (let i = 0; i < 8; i++) link(ids[i], ids[i + 1], 3, nm);
+  }
+  cleanup(); ED.dirty = true; panel(); redraw(); hint(`${(STAMPS.find((q) => q[0] === kind) || ['', '🔁', '도장'])[1]} 찍었어요! 다른 곳을 누르면 또 찍혀요`);
+}
+
 function tap(x, z) {
   const m = ED.m, r = 18 / ED.view.sc, t = ED.tool;
+  if (t === 'tree') { snapshot(); for (let k = 0; k < 6; k++) plantTree(x, z, 9); ED.dirty = true; redraw(); hint('🌲 나무를 심었어요 · 손가락으로 쓱 그으면 줄줄이 심어져요'); return; }
+  if (t === 'stamp') { stampAt(ED.stamp || 'cross', x, z); return; }
   if (t === 'road') {
     const before = m.n.length, ni = pickPoint(x, z);
     if (ED.draw.length && ni === ED.draw[ED.draw.length - 1]) { finishRoad(); panel(); redraw(); return; }
@@ -766,6 +931,7 @@ function tap(x, z) {
     snapshot();
     const si = m.s.findIndex((s) => Math.hypot(s[1] - x, s[2] - z) < r); if (si >= 0) { delStop(si); redraw(); return; }
     const bi = m.b.findIndex((b) => inPoly(b, x, z)); if (bi >= 0) { m.b.splice(bi, 1); redraw(); return; }
+    { const n0 = (m.t || []).length; if (n0) { m.t = m.t.filter((q) => Math.hypot(q[0] - x, q[1] - z) > Math.max(8, r)); if (m.t.length < n0) { hint(`🌲 나무 ${n0 - m.t.length}그루를 뽑았어요`); redraw(); return; } } }
     const ni = nearNode(x, z, r); if (ni >= 0) { delNode(ni); cleanup(); redraw(); return; }
     const pe = nearEdge(x, z, r); if (pe) { m.e[pe.k] = null; cleanup(); redraw(); return; }
     const wi = m.w.findIndex((w) => x > w[0] && x < w[2] && z > w[1] && z < w[3]); if (wi >= 0) { m.w.splice(wi, 1); redraw(); return; }

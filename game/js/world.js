@@ -3393,6 +3393,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     return null;
   };
   // 🌳 내가 만든 지도의 공원: 잔디 · 나무 · 의자
+  // 🌲 내가 만든 지도의 나무 (나무 도구 · 숲)
+  if (CM && CM.trees) for (const q of CM.trees) { if (q && isFinite(q[0]) && isFinite(q[1])) trees.push([q[0], 0.06, q[1], rr(0.8, 1.35)]); }
   if (CM && CM.parks) for (const pk of CM.parks) {
     const [x0, z0, x1, z1] = pk, w = x1 - x0, d = z1 - z0; if (w < 4 || d < 4) continue;
     box(stat, mats.basic, x0, 0.02, z0, x1, 0.1, z1, 0x5f9a4a);

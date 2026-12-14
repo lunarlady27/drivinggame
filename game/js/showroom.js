@@ -17,41 +17,54 @@ const LINEUP = [
 
 export class Showroom {
   constructor() {
-    // 밝고 깔끔한 버스 차고: 밝은 콘크리트 바닥 · 흰 벽 · 파란 띠 · 낮은 회전 무대 (형광 · LED 없음)
+    // ☀️ 맑은 날 동네 길가: 파란 하늘 · 잔디 · 뒤로 지나가는 길 · 둥근 나무 · 멀리 도시 (예전: 회색 차고)
     const s = this.scene = new THREE.Scene();
-    s.background = new THREE.Color(0xdce6f0);
-    s.fog = new THREE.Fog(0xdce6f0, 40, 120);
-    this.cam = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.3, 300);
-    s.add(new THREE.HemisphereLight(0xffffff, 0xb9c2cc, 1.25));
-    const key = new THREE.DirectionalLight(0xfff6ea, 2.1);
-    key.position.set(14, 26, 18); key.castShadow = true;
+    s.background = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#3f8ff0'); gr.addColorStop(0.55, '#8fc6ff'); gr.addColorStop(1, '#e6f4ff'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+    s.fog = new THREE.Fog(0xd7ecff, 70, 190);
+    this.cam = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.3, 400);
+    s.add(new THREE.HemisphereLight(0xdff0ff, 0x7aa35a, 1.15));
+    const key = new THREE.DirectionalLight(0xfff1dc, 2.6);
+    key.position.set(18, 30, 14); key.castShadow = true;
     const mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
     key.shadow.mapSize.set(mob ? 1024 : 2048, mob ? 1024 : 2048);
-    Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 });
+    Object.assign(key.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 80 });
     key.shadow.bias = -0.0005; key.shadow.radius = 4;
     key.shadow.camera.updateProjectionMatrix();
     s.add(key);
-    const fill = new THREE.DirectionalLight(0xdbe8ff, 0.7); fill.position.set(-16, 10, 6); s.add(fill);
-    // 바닥: 밝은 콘크리트 + 흰 주차 칸 선
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0xbfc8d1, roughness: 0.92, metalness: 0 }));
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
-    const lineM = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
-    for (const x of [-22, -14, 14, 22]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 16), lineM); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.012, -8); s.add(l); }
-    // 회전 무대: 낮은 밝은 원판 + 얇은 회색 테
+    const fill = new THREE.DirectionalLight(0xcfe3ff, 0.6); fill.position.set(-16, 10, 6); s.add(fill);
+    const std = (c, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+    const plane = (w, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); o.receiveShadow = true; s.add(o); return o; };
+    // 잔디 · 뒤쪽 길(인도 · 차선)
+    plane(400, 400, std(0x86c45f, 1), 0, 0, 0);
+    plane(400, 14, std(0x50565e, 0.95), 0, 0.02, -24);
+    plane(400, 4, std(0xcfd3d6, 0.9), 0, 0.03, -15);
+    plane(400, 4, std(0xcfd3d6, 0.9), 0, 0.03, -33);
+    const dash = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let x = -120; x <= 120; x += 8) plane(4, 0.22, dash, x, 0.04, -24);
+    plane(400, 0.18, new THREE.MeshBasicMaterial({ color: 0xf2c418 }), 0, 0.04, -24.4);
+    // 둥근 나무 (길 따라 + 무대 둘레)
+    const trunkM = std(0x7a5a3c), leafMs = [std(0x4f9a3c, 0.85), std(0x63ad47, 0.85), std(0x3f8a36, 0.85)];
+    const leafG = new THREE.IcosahedronGeometry(1, 1), trunkG = new THREE.CylinderGeometry(0.18, 0.24, 1, 8);
+    const tree = (x, z, k) => { const t = new THREE.Mesh(trunkG, trunkM); t.scale.set(1, 2.4 * k, 1); t.position.set(x, 1.2 * k, z); t.castShadow = true; s.add(t); const l = new THREE.Mesh(leafG, leafMs[Math.abs(Math.round(x * 7 + z)) % 3]); l.scale.setScalar(1.9 * k); l.position.set(x, 3.4 * k, z); l.castShadow = true; s.add(l); };
+    for (let x = -66; x <= 66; x += 11) { tree(x + 3, -13, 1); tree(x - 2, -35, 1.1); }
+    for (const [x, z, k] of [[17, 4, 1.1], [21, -6, 1.3], [-20, -8, 0.9], [24, 9, 1]]) tree(x, z, k);
+    // 멀리 도시: 알록달록 아파트 · 빌딩 (창문 무늬)
+    const winT = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); g.fillStyle = '#9fb7cc'; for (let y = 6; y < h; y += 16) for (let x = 6; x < w; x += 16) g.fillRect(x, y, 9, 9); });
+    winT.wrapS = winT.wrapT = THREE.RepeatWrapping;
+    const cols = [0xf4efe6, 0xe9e1d3, 0xdfe7ee, 0xf2e2d0, 0xd9e5f0, 0xefe9f5];
+    for (let i = 0; i < 26; i++) { if (i % 5 === 2) continue;
+      const x = -190 + i * 15 + Math.sin(i * 3.1) * 4, h = 16 + ((i * 37) % 23) * 1.9, w = 9 + (i % 3) * 3, z = -120 - (i % 4) * 12;
+      const t = winT.clone(); t.needsUpdate = true; t.repeat.set(w / 3, h / 3);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 6), new THREE.MeshStandardMaterial({ color: cols[i % cols.length], map: t, roughness: 0.9 }));
+      b.position.set(x, h / 2, z); s.add(b);
+    }
+    // 회전 무대: 짙은 아스팔트 원판 + 노란 테 + 흰 주차 선
     this.turn = new THREE.Group(); s.add(this.turn);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 9.6, 0.16, 96), new THREE.MeshStandardMaterial({ color: 0xf6f8fa, roughness: 0.55 }));
-    disc.position.y = 0.08; disc.receiveShadow = true; this.turn.add(disc);
-    const edge = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.05, 6, 128), new THREE.MeshStandardMaterial({ color: 0xa9b3bd, roughness: 0.5 }));
-    edge.rotation.x = Math.PI / 2; edge.position.y = 0.16; s.add(edge);
-    // 뒤 벽: 흰 벽 + 파란 띠 + 큰 창 (밖은 하늘)
-    const wallM = new THREE.MeshStandardMaterial({ color: 0xf3f5f7, roughness: 0.95 });
-    const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.receiveShadow = true; s.add(o); return o; };
-    box(120, 26, 1, 0, 13, -30, wallM);
-    box(120, 0.9, 0.2, 0, 2.2, -29.4, new THREE.MeshStandardMaterial({ color: 0x1f6feb, roughness: 0.5 }));
-    const glass = new THREE.MeshBasicMaterial({ color: 0xa9cdee });
-    for (let x = -42; x <= 42; x += 12) box(10, 7, 0.1, x, 9, -29.45, glass);
-    const frameM = new THREE.MeshStandardMaterial({ color: 0x8e99a4, roughness: 0.6 });
-    for (let x = -48; x <= 48; x += 12) box(0.5, 9, 0.3, x, 9, -29.3, frameM);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 9.7, 0.22, 96), std(0x3e444c, 0.85));
+    disc.position.y = 0.11; disc.receiveShadow = true; this.turn.add(disc);
+    const edge = new THREE.Mesh(new THREE.TorusGeometry(9.55, 0.09, 8, 128), new THREE.MeshStandardMaterial({ color: 0xf2c418, roughness: 0.5 }));
+    edge.rotation.x = Math.PI / 2; edge.position.y = 0.22; s.add(edge);
+    for (const x of [-3.2, 3.2]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 13), new THREE.MeshBasicMaterial({ color: 0xffffff })); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.23, 0); this.turn.add(l); }
     this.cars = [];
     this.featSpec = BY_ID.hb_super_low;
     this.t = 0;

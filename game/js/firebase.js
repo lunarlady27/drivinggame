@@ -121,6 +121,12 @@ export async function signIn(id, pw) {
   if (!(await fbInit())) throw new Error('서버에 연결할 수 없어요.');
   try { await AU.signInWithEmailAndPassword(auth, toEmail(id), pw); return true; } catch (e) { throw new Error(errMsg(e)); }
 }
+// 👤 손님으로 바로 들어가기 (아이디 · 비밀번호 없이) — Firebase 콘솔에서 '익명 로그인'이 켜져 있어야 해요
+export async function signInGuest() {
+  if (!(await fbInit())) throw new Error('서버에 연결할 수 없어요.');
+  if (FB.user) return true;
+  try { await AU.signInAnonymously(auth); return true; } catch (e) { throw new Error(e && e.code === 'auth/operation-not-allowed' ? '손님 입장이 아직 꺼져 있어요 (Firebase 콘솔 → Authentication → 익명 켜기). 지금은 로그인해서 들어와 주세요.' : errMsg(e)); }
+}
 export async function signOut() {
   if (!auth) return;
   await flushUp();

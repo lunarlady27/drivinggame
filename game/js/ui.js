@@ -931,19 +931,24 @@ function renderMp() {
   $('#mp-name').onchange = (e) => { S.mp.name = e.target.value.trim().slice(0, 12) || S.mp.name; save(); if (FB.user) setNick(S.mp.name); };
   const draw = () => {
     $('#mp-ch').innerHTML = [1, 2, 3, 4].map((c) => `<button class="${S.mp.ch === c ? 'sel' : ''}" data-c="${c}">채널 ${c}</button>`).join('');
+    $('#mp-code').textContent = typeof S.mp.ch === 'string' ? S.mp.ch : '----';
     $$('#mp-ch button').forEach((b) => b.onclick = async () => { S.mp.ch = Number(b.dataset.c); save(); draw(); await mp.join(S.mp.ch); draw(); });
     const acc = $('#mp-acct');
     if (fbConfigured()) {
-      acc.innerHTML = FB.user ? `☁️ <b></b> (으)로 로그인됨` : '🔐 멀티플레이는 <b>로그인</b>해야 할 수 있어요. <button id="mp-login" class="primary" style="margin-left:6px">로그인 · 회원가입</button>';
-      if (FB.user) $('b', acc).textContent = FB.nick || FB.id; else $('#mp-login').onclick = () => show('acct');
-      $('#mp-name').disabled = !!FB.user;
+      acc.innerHTML = FB.user ? (FB.user.isAnonymous ? '👤 손님으로 들어왔어요 (로그인하면 기록이 계정에 저장돼요)' : `☁️ <b></b> (으)로 로그인됨`) : `🔐 ${mp.guestErr ? mp.guestErr : '손님으로 들어가는 중…'} <button id="mp-login" class="primary" style="margin-left:6px">로그인 · 회원가입</button>`;
+      if (FB.user && !FB.user.isAnonymous) $('b', acc).textContent = FB.nick || FB.id; else if ($('#mp-login')) $('#mp-login').onclick = () => show('acct');
+      $('#mp-name').disabled = !!(FB.user && !FB.user.isAnonymous);
     } else acc.innerHTML = '';
     const st = { off: '연결 준비 중…', connecting: '서버에 연결하는 중…', login: '로그인하면 채널에 들어갈 수 있어요.', ready: '연결됐어요. 채널을 골라 들어가세요.', joined: `✅ 채널 ${mp.channel}에 접속했어요!`, unavailable: '⚠️ 지금 이 화면에서는 멀티플레이 서버에 연결할 수 없어요. Claude에 로그인한 상태로 이 게임 페이지를 직접 열어 주세요.' }[mp.status] || '';
     $('#mp-status').textContent = st;
     const list = mp.list();
     $('#mp-list').innerHTML = list.length ? list.map((p) => `<div class="route-row"><span class="rno" style="background:${p.me ? '#22bfb0' : '#c2185b'}">${p.me ? '나' : '친구'}</span><span><b class="${p.me ? 'mp-me' : ''}"></b><small>${p.veh}${p.guest ? ' · 초대 손님' : ''}</small></span></div>`).join('') : '<p class="muted">아직 아무도 없어요. 채널에 들어가 보세요!</p>';
-    $$('#mp-list b').forEach((b, i) => (b.textContent = list[i].name));
+    $$('#mp-list b').forEach((b, i) => (b.textContent = list[i].name + (list[i].other ? ' (다른 지도)' : '')));
   };
+  // 🔢 우리끼리 방: 새 방(숫자 4개) / 친구 방 번호로 들어가기
+  $('#mp-new').onclick = async () => { const code = String(1000 + Math.floor(Math.random() * 9000)); S.mp.ch = code; save(); draw(); await mp.join(code); draw(); toast(`🔢 우리 방 번호 <b>${code}</b> — 친구에게 알려 주세요`, 'good', 5000); };
+  $('#mp-enter').onclick = async () => { const code = String($('#mp-codein').value || '').replace(/\D/g, '').slice(0, 4); if (code.length !== 4) return toast('방 번호는 숫자 4개예요', 'bad'); S.mp.ch = code; save(); draw(); await mp.join(code); draw(); toast(`🚪 ${code}번 방에 들어왔어요`, 'good'); };
+  $('#mp-codein').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('#mp-enter').click(); };
   mp.onList = () => { if (current === 'mp') draw(); };
   draw();
   if (!mp.active) mp.join(S.mp.ch).then(draw);

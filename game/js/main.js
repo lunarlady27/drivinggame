@@ -895,17 +895,33 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   for (const [a, b] of T4) { const el = $(a); if (el) el.onclick = () => { audio.init(); clickSel(b); }; }
   // 더보기: 나머지 기능을 한 판에 (카드로)
   const MORE = [
-    ['📮', '명소 도장 깨기', '실제 명소 찾아가기', '#t3-stamp'], ['👨‍👦', '둘이서 달리기', '화면 나눠 같이', '#t3-duo'], ['🏁', '친구랑 시합', '온라인 · 같은 채널', '#t3-mp'],
-    ['🎮', '모든 게임 모드', '택시 · 구급차 · 소방 · 경찰 …', '#s-title [data-go="modes"]'], ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]'], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick'],
-    ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage'], ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]'], ['🏁', '퀘스트', '할 일 목록', '#s-title [data-go="quest"]'],
-    ['🏅', '업적', '모은 배지', '#t-ach'], ['🧒', '쉬운 운전', '어린이용', '#t-easy'], ['🎤', '무대 시연', '자동 데모', '#t-stage'],
-    ['🗂️', '버스 관리자', '노선 · 배차 설정', '#s-title [data-go="admin"]'], ['🗺️', '도시 고르기', '서울 · 대전 · 부산 …', '#s-title [data-go="map"]'], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]'],
+    ['🏢', '내 버스회사', '버스 사고 노선 늘리기', '#t3-co', '내 차 · 회사'], ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', '내 차 · 회사'],
+    ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', '내 차 · 회사'], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', '내 차 · 회사'],
+    ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', '내 차 · 회사'], ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]', '내 차 · 회사'],
+    ['📮', '명소 도장 깨기', '실제 명소 찾아가기', '#t3-stamp', '놀이'], ['👨‍👦', '둘이서 달리기', '한 화면 나눠 같이', '#t3-duo', '놀이'], ['🏁', '친구랑 시합', '온라인 · 같은 방', '#t3-mp', '놀이'],
+    ['🎮', '모든 게임 모드', '택시 · 구급차 · 소방 · 경찰 …', '#s-title [data-go="modes"]', '놀이'], ['🧒', '쉬운 운전', '어린이용', '#t-easy', '놀이'],
+    ['🏁', '퀘스트', '할 일 목록', '#s-title [data-go="quest"]', '놀이'], ['🏅', '업적', '모은 배지', '#t-ach', '놀이'],
+    ['🗺️', '도시 고르기', '서울 · 대전 · 부산 …', '#s-title [data-go="map"]', '그 밖에'], ['🗂️', '버스 관리자', '노선 · 배차 설정', '#s-title [data-go="admin"]', '그 밖에'],
+    ['🎤', '무대 시연', '자동 데모', '#t-stage', '그 밖에'], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]', '그 밖에'],
   ];
   $('#t4-more').onclick = () => {
     audio.init();
-    modal(`<h3 style="margin-bottom:4px">더보기</h3><div class="t4-moregrid">${MORE.map(([i, n, d, sel], k) => `<button data-more="${k}"><i>${i}</i><b>${n}</b><small>${d}</small></button>`).join('')}</div>`, [{ label: '닫기' }]);
+    const secs = [...new Set(MORE.map((m) => m[4]))];
+    modal(`<h3 style="margin-bottom:4px">더보기</h3>${secs.map((sc) => `<div class="t5-msec">${sc}</div><div class="t4-moregrid">${MORE.map(([i, n, d, sel, g], k) => g === sc ? `<button data-more="${k}"><i>${i}</i><b>${n}</b><small>${d}</small></button>` : '').join('')}</div>`).join('')}`, [{ label: '닫기' }]);
     setTimeout(() => document.querySelectorAll('.t4-moregrid [data-more]').forEach((b) => b.onclick = () => { const sel = MORE[+b.dataset.more][3]; document.querySelector('.modal-btns button')?.click(); setTimeout(() => clickSel(sel), 60); }), 30);
   };
+  // ▶ 바로 출발: 지난번에 하던 것(버스 노선 · 자유 운전)을 한 번에, 처음이면 28번 버스
+  const lastPlay = () => { try { const v = JSON.parse(localStorage.getItem('rk_last') || 'null'); return v && (v.id === 'realbus' || v.id === 'free') ? v : null; } catch (e) { return null; } };
+  const goLabel = () => { const v = lastPlay(); const el = $('#t5-go-sub'); if (!el) return; el.textContent = !v ? '28번 버스 · 처음 운행' : v.id === 'free' ? '자유 운전 · 이어서 달리기' : `${(v.o && v.o.route) || ''}번 버스 · 이어서 운행`; };
+  const go = $('#t5-go');
+  if (go) go.onclick = () => {
+    audio.init();
+    const v = lastPlay() || { id: 'realbus', o: { route: '28' } };
+    const o = v.id === 'realbus' ? { route: v.o.route || '28', dir: v.o.dir || 0, region: v.o.region || null, bus: 'company', fuel: S.settings.busFuel || 'auto' } : {};
+    startModeUI(v.id, o);
+  };
+  goLabel(); setInterval(goLabel, 3000);
+  const mpB = $('#t5-mp'); if (mpB) mpB.onclick = () => { audio.init(); clickSel('#t3-mp'); };
   // 모드 전환 · 이야기 카드는 메뉴 아래로
   const md = $('#t4-mode'); if (md) { const st = $('#t-story'), sw = $('#t-modesw'); if (st) md.appendChild(st); if (sw) md.appendChild(sw); }
   // 돈 · 도전 · 관리자 · 차 이름 따라 보이기
@@ -1395,6 +1411,7 @@ function loadRegionThen(id, fn) {
   W.ensureRegion(id).then((ok) => { if (ok) fn(); else toast('지도를 받지 못했어요. 잠시 뒤 다시 해 주세요.', 'bad', 3000); });
 }
 function startMode(modeId, opts = {}) {
+  try { if ((modeId === 'realbus' || modeId === 'free') && !(opts && (opts.customMap || opts.myMap))) localStorage.setItem('rk_last', JSON.stringify({ id: modeId, o: { route: opts && opts.route, dir: opts && opts.dir, region: opts && opts.region } })); } catch (e) { /* 지난번 놀이 기억 (▶ 바로 출발) */ }
   if (!app.ready) { app.whenReady(() => startMode(modeId, opts)); return; }
   if (!storyGate(modeId)) return;
   { const need = regionNeeded(modeId, opts); if (need) { loadRegionThen(need, () => startMode(modeId, opts)); return; } }
@@ -2546,6 +2563,9 @@ function updateCamera(dt) {
 // ---- 성능 자동 조절: 해상도 · 먼 곳 작은 물체 숨기기 · 그림자/거울 갱신 주기 ----
 const PERF = { base: renderer.getPixelRatio(), pr: renderer.getPixelRatio(), acc: 0, n: 0, slow: 0 };
 function perfTick(rawDt) {
+  // 첫 화면(전시장)은 가벼워서 늘 또렷하게: 뒤에서 지도를 만드느라 잠깐 느려져도 해상도를 낮추지 않아요
+  if (G.state === 'menu') { const mp = Math.min(devicePixelRatio || 1, 2); PERF.acc = 0; PERF.n = 0; PERF.wasMenu = true; if (Math.abs(PERF.pr - mp) > 0.01) { PERF.pr = mp; renderer.setPixelRatio(mp); renderer.setSize(innerWidth, innerHeight); } return; }
+  if (PERF.wasMenu) { PERF.wasMenu = false; PERF.pr = PERF.base; renderer.setPixelRatio(PERF.base); renderer.setSize(innerWidth, innerHeight); } // 운전 시작: 원래 해상도로
   PERF.acc += rawDt; PERF.n++;
   if (PERF.acc < 2) return;
   const fps = PERF.n / PERF.acc; PERF.acc = 0; PERF.n = 0;
@@ -3031,6 +3051,15 @@ function drawMinimap() {
     mg.beginPath();
     if (out) { const ang = Math.atan2(sy, sx); mg.moveTo(cx + sx + Math.cos(ang) * 10, cy + sy + Math.sin(ang) * 10); mg.lineTo(cx + sx + Math.cos(ang + 2.4) * 10, cy + sy + Math.sin(ang + 2.4) * 10); mg.lineTo(cx + sx + Math.cos(ang - 2.4) * 10, cy + sy + Math.sin(ang - 2.4) * 10); }
     else mg.arc(cx + sx, cy + sy, 8, 0, Math.PI * 2);
+    mg.closePath(); mg.fill(); mg.stroke();
+  }
+  // 👥 멀리 있는 친구: 미니맵 테두리에 분홍 화살표 (어느 쪽에 있는지)
+  if (mp.active) for (const f of mp.agents()) {
+    let sx = a * (f.x - px) + cc * (f.z - pz), sy = b * (f.x - px) + d * (f.z - pz); const rr2 = w / 2 - 12, dd2 = Math.hypot(sx, sy);
+    if (dd2 <= rr2) continue;
+    sx = (sx / dd2) * rr2; sy = (sy / dd2) * rr2; const an = Math.atan2(sy, sx);
+    mg.fillStyle = '#ff7ad9'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath();
+    mg.moveTo(cx + sx + Math.cos(an) * 9, cy + sy + Math.sin(an) * 9); mg.lineTo(cx + sx + Math.cos(an + 2.4) * 9, cy + sy + Math.sin(an + 2.4) * 9); mg.lineTo(cx + sx + Math.cos(an - 2.4) * 9, cy + sy + Math.sin(an - 2.4) * 9);
     mg.closePath(); mg.fill(); mg.stroke();
   }
   // 내 차
