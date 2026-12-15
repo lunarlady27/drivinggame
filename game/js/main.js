@@ -89,7 +89,7 @@ let ULTRA = false; try { const u = JSON.parse(localStorage.getItem('rk_ultra') |
 const QF = Q === 'high' ? 1 : Q === 'medium' ? 0.8 : ULTRA ? 0.32 : LITE ? 0.42 : 0.55; // 보이는 거리 비율
 
 // ===================== 렌더러 =====================
-const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low', powerPreference: 'high-performance', stencil: true });
+const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low' || (LITE && !ULTRA), powerPreference: 'high-performance', stencil: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15)); // 앞 화면이 흐리지 않게 (예전보다 선명하게)
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;

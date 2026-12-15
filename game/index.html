@@ -499,7 +499,7 @@
 <script>
   function __showErr(m){var b=document.getElementById('errbox');if(!b)return;b.classList.remove('hidden');b.textContent='⚠️ 오류가 났어요 (이 문구를 Claude에게 알려 주세요): '+m;}
   window.addEventListener('error',function(e){__showErr((e.message||'')+' @ '+((e.filename||'').split('/').pop())+':'+e.lineno);});
-  window.addEventListener('unhandledrejection',function(e){__showErr(String(e.reason&&e.reason.stack||e.reason).slice(0,300));});
+  window.addEventListener('unhandledrejection',function(e){var s=String(e.reason&&(e.reason.code||e.reason.message)||e.reason);if(/network-request-failed|Failed to fetch|NetworkError|Load failed/i.test(s))return;__showErr(String(e.reason&&e.reason.stack||e.reason).slice(0,300));});
 </script>
 <script type="module" src="js/main.js"></script>
 </body>

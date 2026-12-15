@@ -2466,6 +2466,28 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       v *= smooth(8, 70, dist[k]);
       h[k] = v < 0.6 ? 0 : v;
     }
+    // 길 위는 언덕이 덮지 않게: 길 가장자리에서 14m까지는 평지, 그 밖은 기울기 0.6까지만 올라가요
+    // (예전엔 16m 격자에서 길 한가운데 점만 0이라, 길 옆 점의 언덕이 길 위로 2~3m 솟아 길을 막았어요 — 매월동 송암로 등)
+    {
+      const CLR = 14, SL = 0.6, de = new Float32Array(n).fill(1e6), st = TG.step;
+      const seed = (ax, az, bx, bz, hw) => {
+        const R = hw + st * 2;
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R - TG.x0) / st)), i1 = Math.min(TG.nx - 1, Math.ceil((Math.max(ax, bx) + R - TG.x0) / st));
+        const j0 = Math.max(0, Math.floor((Math.min(az, bz) - R - TG.z0) / st)), j1 = Math.min(TG.nz - 1, Math.ceil((Math.max(az, bz) + R - TG.z0) / st));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const k = j * TG.nx + i, d = Math.max(0, segDist(TG.x0 + i * st, TG.z0 + j * st, ax, az, bx, bz) - hw);
+          if (d < de[k]) de[k] = d;
+        }
+      };
+      for (const e of W.edges) { if (Math.max(e.ya, e.yb) > 0.3 || e.mtn) continue; seed(e.a.x, e.a.z, e.b.x, e.b.z, e.hw || 4); }
+      for (const [cls, pts] of FAR.roads || []) for (let q = 0; q < pts.length - 1; q++) seed(pts[q][0], pts[q][1], pts[q + 1][0], pts[q + 1][1], cls <= 4 ? 3.6 : 2.8);
+      chamfer(de, TG.nx, TG.nz, st);
+      for (let k = 0; k < n; k++) {
+        if (h[k] <= 0) continue;
+        const cap = Math.max(0, de[k] - CLR) * SL;
+        if (h[k] > cap) h[k] = cap < 0.6 ? 0 : cap;
+      }
+    }
     TG.h = h;
   }
   // ---------- 물 격자 ----------
