@@ -869,15 +869,19 @@ $('#t3-free').onclick = () => startModeUI('free', {});
 $('#t3-map').onclick = () => { audio.init(); show('mapedit'); };
 $('#btn-god').onclick = () => openGod();
 // 🚀 최고속도 판: 모든 차(내 차 · 버스)에 같은 최고속도 · 바로 적용
+globalThis.__brakeMul = +(S.settings && S.settings.brakeMul) || 1; // 🛑 저장된 브레이크 세기
 const VM_CH = [[0, '차마다 기본'], [40, '40'], [60, '60'], [80, '80'], [100, '100'], [120, '120'], [150, '150'], [200, '200'], [250, '250'], [300, '300']];
 function vmaxPanelHtml(cls = '') {
   const v = +S.settings.vmaxAll || 0;
   return `<div class="vm-all ${cls}"><div class="vm-head"><b>🚀 모든 차 최고속도</b><span data-vmall-v>${v ? v + 'km/h' : '차마다 기본'}</span></div>
     <div class="vm-step"><button data-vmd="-10">−10</button><button data-vmd="-1">−1</button><b data-vmall-v>${v ? v + 'km/h' : '차마다 기본'}</b><button data-vmd="1">+1</button><button data-vmd="10">+10</button></div>
     <div class="vm-chips">${VM_CH.map(([k, n]) => `<button data-vmset="${k}" class="${v === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
+    <div class="vm-head" style="margin-top:8px"><b>🛑 브레이크 세기</b><span data-brk-v>${Math.round((+S.settings.brakeMul || 1) * 100)}%</span></div>
+    <div class="vm-chips">${[[0.5, '약하게'], [0.75, '조금 약하게'], [1, '보통'], [1.5, '세게'], [2, '아주 세게'], [3, '최강']].map(([k, n]) => `<button data-brk="${k}" class="${(+S.settings.brakeMul || 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
 }
 function bindVmax(root) {
+  root.querySelectorAll('[data-brk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.brakeMul = +b.dataset.brk; globalThis.__brakeMul = S.settings.brakeMul; save(); root.querySelectorAll('[data-brk]').forEach((x) => x.classList.toggle('sel', x === b)); root.querySelectorAll('[data-brk-v]').forEach((x) => x.textContent = Math.round(S.settings.brakeMul * 100) + '%'); toast('🛑 브레이크 ' + b.textContent + ' (' + Math.round(S.settings.brakeMul * 100) + '%)', 'info', 1400); });
   root.querySelectorAll('[data-vmset]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setVmaxAll(+b.dataset.vmset); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', x === b)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
   root.querySelectorAll('[data-vmd]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const cur = +S.settings.vmaxAll || app.curVmax() || 100; setVmaxAll(clamp(cur + +b.dataset.vmd, 20, 400)); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', +x.dataset.vmset === S.settings.vmaxAll)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
 }

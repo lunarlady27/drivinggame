@@ -193,7 +193,7 @@ export class VehicleSim {
     if (drive === 0 && Math.abs(vl) > 0.1) a -= sgn * (this.isBus ? 0.6 : 0.35) * (this.ev ? 1.4 : 1) * (man ? (this.mg === 0 || this.shiftT > 0 ? 0.4 : 1 + (this.manual - Math.max(1, this.mg)) * 0.22) : 1); // 엔진/회생 제동 (수동은 낮은 단일수록 엔진 브레이크가 세요)
     // 리타더 (버스): 발을 떼면 단수만큼 엔진·변속기 쪽에서 감속 (브레이크 패드를 아껴요)
     if (inp.retarder && drive === 0 && Math.abs(vl) > 1) a -= sgn * inp.retarder * 0.38 * Math.min(1, Math.abs(vl) / 4);
-    let decel = brake * this.brakeDecel * Math.min(1, grip + 0.2);
+    let decel = brake * this.brakeDecel * (globalThis.__brakeMul || 1) * Math.min(1, grip + 0.2); // 🛑 설정의 브레이크 세기
     if (inp.handbrake) decel += 5.5 * grip;
     if (decel > 0) {
       const dv = decel * dt;
