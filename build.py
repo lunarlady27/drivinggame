@@ -67,7 +67,7 @@ def patch_html(path, *, vendor, sdk, home, hide, pause, strip_brand, extra_head=
     open(path, 'w', encoding='utf-8').write(s)
 
 
-DATA_RE = re.compile(r'^(gjmap|gjhwy|gjseoul|gjbld2|gjpoi|hw_[a-z]+|rp_[a-z]+|rg_[a-z]+)\.js$')
+DATA_RE = re.compile(r'^(gjmap|gjhwy|gjseoul|gjbld2|gjpoi|gjland|hw_[a-z]+|rp_[a-z]+|rg_[a-z]+)\.js$')
 CLASSIC_START = ('<script>window.__RK_CLASSIC = 1; (window.HP_PORTAL ? HP_PORTAL.ready : Promise.resolve()).then(function () {'
                  ' var s = document.createElement("script"); s.src = "js/app.js";'
                  ' s.onerror = function () { window.dispatchEvent(new ErrorEvent("error", { message: "게임 파일(js/app.js)을 읽지 못했어요" })); };'

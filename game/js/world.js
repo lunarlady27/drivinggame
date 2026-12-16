@@ -1,12 +1,13 @@
 // ===================== 월드 (실제 광주 지도) =====================
 import { loadData } from './dataload.js';
+import { buildLanduse, setLanduseUniforms, LU_UNI, LU_GLSL_HEAD, makeScatter } from './landuse.js';
 import REGION_ROUTES from './regionroutes.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth, fbm, mulberry, pick, canvasTex, roundRect, GEO, mx, Merger, boxUV, TAU, MinHeap } from './util.js';
 import { ROUTES, ROUTE_COLORS, GJ_TYPE, CARS, BUS_TYPES, STOP_SUFFIX, dongAt, guAt, COMPANY_INFO, REGION_COMPANIES } from './data.js';
 import { buildCar } from './models.js';
 // 큰 지도 자료는 타이틀이 뜬 다음 따로 받음 (처음 화면이 바로 나오게)
-let GB2 = null, GJ = null, GH = null, GD = null, GP = null, GB = null, GG = null, GI = null, stopDB = null;
+let GL = null, GB2 = null, GJ = null, GH = null, GD = null, GP = null, GB = null, GG = null, GI = null, stopDB = null;
 // 다른 도시 (가까이 가면 그때 지도 자료를 받아 붙임) — 지명: [이름, 위도, 경도, 반경 m]
 export const REGION_DEFS = [
   {
@@ -1666,6 +1667,49 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
       }
     }
   }
+  // 🏭🏘️🏬 땅 쓰임새가 '공단 · 상가 · 주택가'인데 건물 자료가 빠진 곳만: 길을 따라 그 동네에 맞는 건물 (공장 · 창고 / 상가 / 빌라 · 단독)
+  // (실제 건물이 300m 안에 10채 넘게 있는 동네 · 아파트 단지 · 공원 · 학교 칸은 건드리지 않아요)
+  let lf = 0;
+  if (W.LU && !(globalThis.localStorage && localStorage.dbgLU === 'nofill')) {
+    const LU = W.LU, MAXL = LITE_W ? 2200 : 16000;
+    for (const e of fillEdges) {
+      if (lf >= MAXL) break;
+      if (e.reg !== 'gwangju' || e.corr || e.elevated || e.ramp || e.bridge || e.tunnel || e.len < 20 || e.kind === 'highway' || e.kind === 'ic') continue;
+      const dx = (e.b.x - e.a.x) / e.len, dz = (e.b.z - e.a.z) / e.len, ang = Math.atan2(dx, dz);
+      const s0 = (e.a.r || 6) + 4, s1 = e.len - (e.b.r || 6) - 4, seed = Math.round(e.a.x * 5.31 + e.a.z * 2.17 + e.b.z * 1.3);
+      const small = e.osm >= 5, mxe = (e.a.x + e.b.x) / 2, mze = (e.a.z + e.b.z) / 2;
+      for (const side of [1, -1]) {
+        const px = mxe + dz * side * (e.hw + 16), pz = mze - dx * side * (e.hw + 16), k = LU.at(px, pz);
+        if (k !== 10 && k !== 11 && k !== 12) continue;
+        if (mapped(px, pz) > 10) continue; // 실제 건물이 있는 동네
+        const ind = k === 10, com = k === 11;
+        let s = s0, q = 0;
+        while (s < s1 - 8 && lf < MAXL) {
+          const R1 = hrand(seed + side * 41, q * 3 + 1), R2 = hrand(seed + side * 41, q * 3 + 2), R3 = hrand(seed - side * 23, q * 3 + 3); q++;
+          if (R3 < (ind ? 0.22 : 0.18)) { s += 10 + R1 * 18; continue; }
+          const dandok = !ind && !com && small && R2 < 0.4;
+          const w = ind ? 18 + R1 * 26 : com ? 12 + R1 * 14 : dandok ? 9 + R1 * 5 : 9 + R1 * 7;
+          const d = ind ? 14 + R2 * 18 : com ? 12 + R2 * 10 : dandok ? 8 + R2 * 5 : 9 + R2 * 6;
+          if (s + w > s1) break;
+          const off = e.hw + (ind ? 7 : com ? 4 : dandok ? 3.4 : 2.4) + d / 2;
+          const cx = e.a.x + dx * (s + w / 2) + dz * side * off, cz = e.a.z + dz * (s + w / 2) - dx * side * off;
+          if (LU.at(cx, cz) !== k) { s += w + 3; continue; }
+          { const gi = Math.floor(cx / 60), gj = Math.floor(cz / 60); let nearApt = false; for (let a = -1; a <= 1 && !nearApt; a++) for (let c2 = -1; c2 <= 1; c2++) if (APTG.has((gi + a) * 100003 + gj + c2)) { nearApt = true; break; } if (nearApt) { s += w + 2; continue; } }
+          if (!ogFree(cx, cz, Math.max(0.5, d / 2 - 2), Math.max(0.5, w / 2 - 2), ang)) { s += 4; continue; }
+          if (polyRoadIntr(boxPoly(cx, cz, d / 2, w / 2, ang), 4, 0.6) > 0) { s += 3; continue; }
+          const h = ind ? 7 + R3 * 7 : com ? 10 + R3 * 14 : dandok ? 5.6 + R3 * 1.4 : 8.6 + R3 * 4;
+          const P = (a, l) => [Math.round((cx + dx * a + dz * l) * 10) / 10, Math.round((cz + dz * a - dx * l) * 10) / 10];
+          const c4 = [P(-w / 2, -d / 2), P(w / 2, -d / 2), P(w / 2, d / 2), P(-w / 2, d / 2)];
+          if (!ind && !com && small) HOUSE.set(blds.length, { t: dandok ? 1 : 2, cx, cz, ang, w, d, fx: -dz * side, fz: dx * side, gap: off - d / 2 - e.hw, r: R1 * 0.7 + R3 * 0.3 });
+          blds.push([dandok ? h : Math.round(h), ...c4[0], ...c4[1], ...c4[2], ...c4[3]]);
+          ogMark(cx, cz, d / 2, w / 2, ang, 4);
+          lf++; fill++;
+          s += w + (ind ? 6 + R2 * 8 : com ? 1.5 + R2 * 3 : 0.8 + R2 * 1.5);
+        }
+      }
+    }
+  }
+  W.luFill = lf;
   for (let i = n0; i < blds.length; i++) addOne(i);
   W.fillBuildings = fill; W.tFill = Math.round(performance.now() - tf0);
   // 땅 포장: 실제로 건물 · 길이 빽빽한 곳은 시멘트 · 보도블록, 빈 곳만 풀밭 (동네 한가운데 잔디밭이 안 보이게)
@@ -2330,6 +2374,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   const CM = opts.customMap || null;
   if (CM) { GJ = CM; GP = CM.gp || { routes: [], pois: [] }; GH = GD = GB = GG = GI = GB2 = null; W.custom = CM; }
   if (!GJ) { progress(0.02, '광주 실제 지도 자료를 받는 중...'); [GJ, GH, GD, GP, GB, GG, GI, GB2] = await Promise.all([loadData('gjmap'), loadData('gjhwy').catch(() => null), loadData('hw_daejeon').catch(() => null), loadData('rp_gwangju').catch(() => null), loadData('hw_busan').catch(() => null), loadData('hw_daegu').catch(() => null), loadData('hw_incheon').catch(() => null), loadData('gjbld2').catch(() => null)]); }
+  if (!CM && !GL && !(globalThis.localStorage && localStorage.dbgLU === 'off')) GL = await loadData('gjland').catch(() => null); // 🌾 땅 쓰임새 (논밭 · 숲 · 공단 …)
   // 실제 지도(오픈스트리트맵) 데이터가 있으면 그걸로 도로망을 만듦
   // 태블릿 가벼운 모드: 짧은 골목길(전체 길의 60%)은 빼고 만듦 → 차선 · 표지 · 메모리가 크게 줄어요
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
@@ -2369,6 +2414,11 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   else if (!CM) { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
+  // 🌾 땅 쓰임새 칸 지도 (8m) — 바닥 색 · 주변 숲 · 비닐하우스 · 묘지
+  W.LU = null;
+  if (!CM && GL && W.osm) { try { W.LU = buildLanduse(GL, B, 8); console.info('땅 쓰임새', W.LU.nx + 'x' + W.LU.nz, W.LU.ms + 'ms', '하우스 단지', W.LU.farms.length); } catch (err) { console.warn('땅 쓰임새 실패', err); } }
+  setLanduseUniforms(W.LU); W.LU_UNI = LU_UNI;
+  if (opts.lite) { GL = null; try { const D = globalThis.__RKD; if (D) delete D.gjland; } catch (e) { /* 무시 */ } }
   // ⛽☕🎫 내 지도: 길가 시설이 붙을 길 · 자리를 먼저 정해서 비워 둠 (나중에 동네 건물이 차지하지 않게)
   const cmSpots = [];
   if (CM && CM.facil) for (const F of CM.facil) {
@@ -2527,16 +2577,24 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // 잔디 얼룩: 넓은 범위로 색이 조금씩 달라지게 (짙은 풀 · 마른 풀 · 흙)
   for (const gm of [mats.grass, mats.lawn]) {
     gm.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, LU_UNI);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;\nattribute float urb;\nvarying float vUrb;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xz;\nvUrb = urb;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec2 vGW; varying float vUrb;
         float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
+        float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
+        ${LU_GLSL_HEAD}
+        float luA_g = 0.0, luU_g = 0.0; vec3 luC_g = vec3(1.0);`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        if (luA_g > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, luC_g * (0.84 + 0.3 * gn(vGW * 1.7)), luA_g * (1.0 - luU_g * 0.95));`)
         .replace('#include <map_fragment>', `#include <map_fragment>
         { float a = gn(vGW * 0.012) * 0.6 + gn(vGW * 0.05) * 0.3 + gn(vGW * 0.25) * 0.1;
           vec3 lush = vec3(0.66, 0.82, 0.6), dry = vec3(0.98, 0.92, 0.66);
           diffuseColor.rgb *= mix(lush, dry, smoothstep(0.35, 0.8, a)) * (0.88 + 0.2 * gn(vGW * 0.9));
-          float u = clamp(vUrb * 1.9 - 0.35 * gn(vGW * 0.018 + 7.3), 0.0, 1.0);
+          // 🌾 땅 쓰임새: 논밭 · 숲 등은 포장을 걷어내고, 공장 · 상가 · 주택가는 포장
+          float luK = luClass(vGW), luP; luC_g = luColor(luK, vGW, luA_g, luP);
+          float uu = luP >= 0.0 ? max(vUrb, luP) : (luA_g > 0.5 && luK > 0.5 ? min(vUrb, 0.12) : vUrb);
+          float u = clamp(uu * 1.9 - 0.35 * gn(vGW * 0.018 + 7.3), 0.0, 1.0); luU_g = u;
           if (u > 0.001) {
             // 동네 바닥: 시멘트 마당 · 아스팔트 주차 자리 · 얼룩 · 이음매 (밝은 타일 바닥처럼 보이지 않게)
             vec2 t = fract(vGW / 6.0); float ln = step(0.985, max(t.x, t.y)) * step(0.5, gn(floor(vGW / 6.0) * 0.37));
@@ -2553,6 +2611,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // 산 · 언덕: 잔디 재질 + 높이별 꼭짓점 색 (도시 포장 효과는 빼고 얼룩만)
   mats.mountainG = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, vertexColors: true });
   mats.mountainG.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, LU_UNI);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vGW;
@@ -2560,7 +2619,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       { float a = gn(vGW * 0.012) * 0.6 + gn(vGW * 0.05) * 0.3 + gn(vGW * 0.25) * 0.1;
-        diffuseColor.rgb *= mix(vec3(0.66, 0.82, 0.6), vec3(0.98, 0.92, 0.66), smoothstep(0.35, 0.8, a)) * (0.88 + 0.2 * gn(vGW * 0.9)); }`);
+        diffuseColor.rgb *= mix(vec3(0.66, 0.82, 0.6), vec3(0.98, 0.92, 0.66), smoothstep(0.35, 0.8, a)) * (0.88 + 0.2 * gn(vGW * 0.9)); }`)
+      .replace('void main() {', LU_GLSL_HEAD + '\nvoid main() {')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float luK = luClass(vGW), luA, luP; vec3 luC = luColor(luK, vGW, luA, luP);
+        // 산: 숲은 짙은 나무 지붕 색, 산비탈 논밭 · 묘지도 (공장 · 상가 칸은 산 색 그대로)
+        if (luP < 0.0 && luA > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, luC * (0.84 + 0.3 * gn(vGW * 1.7)), luA * 0.9); }`);
   };
   mats.concrete = new THREE.MeshStandardMaterial({ map: T.concrete, roughness: 0.9, side: THREE.DoubleSide });
   mats.curb = new THREE.MeshStandardMaterial({ color: 0xb8b8b2, roughness: 0.9 });
@@ -4341,6 +4405,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     trunks.build(scene, { cast: true, far: 1300 });
     W.treeCrowns = crowns.build(scene, { cast: true, far: 1500 });
     W.pineCrowns = cones.build(scene, { cast: true, far: 1600 });
+  }
+  // 🌲🌾 땅 쓰임새 장식 (숲 나무 · 과수원 · 비닐하우스 · 묘지 봉분): 내 주변만 그려요
+  if (W.scatter) { try { W.scatter.dispose(); } catch (e) { /* 무시 */ } W.scatter = null; }
+  if (W.LU && !(globalThis.localStorage && localStorage.dbgLU === 'nosc')) {
+    const occ = (x, z) => { const i = Math.floor((x - OG.x0) / OG.cell), j = Math.floor((z - OG.z0) / OG.cell); return i >= 0 && j >= 0 && i < OG.nx && j < OG.nz && OG.a[j * OG.nx + i] !== 0; };
+    W.scatter = makeScatter({ LU: W.LU, scene, occ, groundY: (x, z) => Math.max(0, terrainH(x, z)), waterAt, lite: LITE_W });
   }
   // ---------- 주차장 주차 차량 ----------
   for (const sp of W.parkedSpotsUsed || []) {
