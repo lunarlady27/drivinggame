@@ -1185,12 +1185,23 @@ export function buildBus(spec, opts = {}) {
     const X = (d) => (isRight ? (L - crR - d) * pxm : (d - crF) * pxm);
     const Y = (y) => (topY - y) * pxm;
     const rect = (da, db, y0, y1) => [Math.min(X(da), X(db)), Y(y1), Math.abs(X(db) - X(da)), Y(y0) - Y(y1)];
+    if (liv.gj) {
+      // 🚌 광주 시내버스 (사진 기준): 흰 차체, 앞머리는 노선색(위가 더 뒤까지 비스듬히), 뒤쪽 아래는 위가 앞으로 기운 사선 띠 두 줄
+      g.fillStyle = '#f3f3ef'; g.fillRect(0, 0, cw, ch);
+      const fa = Math.max(L * 0.36, 3.8), fb = Math.max(L * 0.25, 2.8);
+      g.fillStyle = liv.main; g.beginPath(); g.moveTo(X(crF - 0.5), Y(topY + 0.1)); g.lineTo(X(fa), Y(topY + 0.1)); g.lineTo(X(fb), Y(skirt - 0.1)); g.lineTo(X(crF - 0.5), Y(skirt - 0.1)); g.closePath(); g.fill();
+      const yt = wBot - 0.06, sl = (yt - skirt) * 0.7, s0 = L * 0.6;
+      const band = (d0, d1, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(X(d0), Y(yt)); g.lineTo(X(d1), Y(yt)); g.lineTo(X(d1 + sl), Y(skirt - 0.1)); g.lineTo(X(d0 + sl), Y(skirt - 0.1)); g.closePath(); g.fill(); };
+      band(s0, s0 + 0.5, liv.s1); band(s0 + 0.5, s0 + 1.75, liv.s2);
+      if (liv.rear) band(s0 + 1.75, L + 2, liv.rear); else band(s0 + 2.35, s0 + 2.85, liv.s1);
+    } else {
     g.fillStyle = liv.mid; g.fillRect(0, 0, cw, ch);
     g.fillStyle = liv.top; g.fillRect(0, 0, cw, Y(wTop) + 2);
     g.fillStyle = liv.low;
     g.beginPath(); g.moveTo(X(crF), Y(0.62)); g.lineTo(X(L * 0.5), Y(0.62)); g.bezierCurveTo(X(L * 0.68), Y(0.62), X(L * 0.78), Y(wBot - 0.05), X(L * 0.9), Y(wBot - 0.05));
     g.lineTo(X(L - crR), Y(wBot - 0.05)); g.lineTo(X(L - crR), Y(skirt)); g.lineTo(X(crF), Y(skirt)); g.closePath(); g.fill();
     g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(Math.min(X(crF), X(L * 0.5)), Y(0.64), Math.abs(X(L * 0.5) - X(crF)), 2);
+    }
     g.fillStyle = '#111417'; g.fillRect(0, Y(wTop), cw, Y(wBot - 0.06) - Y(wTop));
     const mdFrom = mdC !== null ? L / 2 - mdC - doorW / 2 - 0.08 : 99, mdTo = mdC !== null ? L / 2 - mdC + doorW / 2 + 0.08 : 99;
     let d = isRight ? d0 + doorW + 0.1 : 1.6;
@@ -1329,12 +1340,19 @@ export function buildBus(spec, opts = {}) {
   // ---- 뒷면 ----
   const rear = busEnd(W, H, skirt, topY, crR, 0.03, 0, wsBot, (g, cw, ch, k) => {
     const { S, Y } = k;
+    const wy1 = low || country ? H - 0.95 : H - 1.35;
+    if (liv.gj) { // 광주 시내버스 뒷모습: 위는 흰색 + 큰 노선 번호 전광판, 아래는 노선색
+      g.fillStyle = '#f3f3ef'; g.fillRect(0, 0, cw, ch);
+      g.fillStyle = liv.rear || liv.main; g.fillRect(0, Y(wBot - 0.05), cw, ch);
+      g.fillStyle = '#121518'; roundRect(g, S(k.tot * 0.1), Y(H - 0.4), S(k.tot * 0.8), Y(wy1 - 0.1) - Y(H - 0.4), 14); g.fill();
+      g.fillStyle = '#b9bec4'; roundRect(g, S(k.tot * 0.3), Y(wBot + 0.1), S(k.tot * 0.4), 0.07 * 128, 4); g.fill(); // 은색 가로 장식
+    } else {
     g.fillStyle = liv.mid; g.fillRect(0, 0, cw, ch);
     g.fillStyle = liv.top; g.fillRect(0, 0, cw, Y(H - 0.5));
     g.fillStyle = liv.low; g.fillRect(0, Y(wBot - 0.05), cw, ch);
-    const wy1 = low || country ? H - 0.95 : H - 1.35;
     g.fillStyle = '#111417'; roundRect(g, S(k.tot * 0.14), Y(H - 0.48), S(k.tot * 0.72), Y(wy1 - 0.03) - Y(H - 0.48), 10); g.fill();
     cut(g, S(k.tot * 0.15), Y(H - 0.5), S(k.tot * 0.7), Y(wy1) - Y(H - 0.5), 10);
+    }
     g.fillStyle = '#2a2d31';
     const ey0 = Y(low ? 1.55 : 1.35), ey1 = Y(0.72);
     roundRect(g, S(k.tot * 0.2), ey0, S(k.tot * 0.6), ey1 - ey0, 10); g.fill();
@@ -1347,7 +1365,7 @@ export function buildBus(spec, opts = {}) {
   const rm = new THREE.Mesh(rear.geo, rMat); rm.castShadow = true; body.add(rm);
 
   // ---- 지붕 (둥근 단면) + 배터리/CNG 덮개 ----
-  const roofMat = paintMat(liv.top);
+  const roofMat = paintMat(liv.gj ? '#f3f3ef' : liv.top);
   const rs = new THREE.Shape();
   const capR = H - topY;
   rs.moveTo(-W / 2, topY - 0.01); rs.lineTo(W / 2, topY - 0.01);
@@ -1365,7 +1383,18 @@ export function buildBus(spec, opts = {}) {
     g.translate(0, 0, -(W - 0.5) / 2); g.rotateY(-Math.PI / 2);
     M.add(g, mat); g.dispose();
   };
-  if (spec.ev) fairing(-L / 2 + 0.5, L / 2 - 2.8, 0.42, roofMat);
+  const gjRoof = liv.gj && !spec.ev && !spec.h2 && !coach && !country && !dd && !trailer;
+  if (gjRoof) { // 광주 CNG 저상버스: 앞머리 위 네모난 가스통 덮개(노선색) + 그 뒤 낮고 긴 흰 에어컨
+    const roofBox = (w, h, len, zc, mat, rr) => {
+      const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h - rr); s.quadraticCurveTo(w / 2, h, w / 2 - rr, h); s.lineTo(-w / 2 + rr, h); s.quadraticCurveTo(-w / 2, h, -w / 2, h - rr); s.closePath();
+      const g = new THREE.ExtrudeGeometry(s, { depth: len, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 2, curveSegments: 4 });
+      g.translate(0, H - 0.04, zc - len / 2); M.add(g, mat); g.dispose();
+    };
+    const podL = Math.min(3.6, L * 0.3), acL = Math.min(4.2, L * 0.34), pz = L / 2 - crF - 0.15 - podL / 2, az = pz - podL / 2 - 0.25 - acL / 2;
+    roofBox(W - 0.32, 0.5, podL, pz, paintMat(liv.main), 0.18);
+    roofBox(W - 0.62, 0.3, acL, az, paintMat('#e9ebeb'), 0.1);
+    for (const sx of [1, -1]) M.add(GEO.box, MAT.black, mx(sx * ((W - 0.62) / 2 + 0.051), H + 0.12, az, 0, 0, 0, 0.012, 0.09, acL * 0.7)); // 에어컨 옆 통풍구
+  } else if (spec.ev) fairing(-L / 2 + 0.5, L / 2 - 2.8, 0.42, roofMat);
   else if (spec.cng) fairing(-1.5, L / 2 - 2.0, 0.4, roofMat);
   else { const ac = new THREE.Shape(); const aw = 0.8, al = 0.8, ar = 0.3; ac.moveTo(-aw + ar, -al); ac.lineTo(aw - ar, -al); ac.quadraticCurveTo(aw, -al, aw, -al + ar); ac.lineTo(aw, al - ar); ac.quadraticCurveTo(aw, al, aw - ar, al); ac.lineTo(-aw + ar, al); ac.quadraticCurveTo(-aw, al, -aw, al - ar); ac.lineTo(-aw, -al + ar); ac.quadraticCurveTo(-aw, -al, -aw + ar, -al);
     const acg = new THREE.ExtrudeGeometry(ac, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3, curveSegments: 5 }); acg.rotateX(-Math.PI / 2); acg.translate(0, H - 0.02, country ? -0.5 : -1.0); M.add(acg, roofMat); acg.dispose(); } // 둥근 에어컨 덮개
@@ -1615,9 +1644,12 @@ export function buildBus(spec, opts = {}) {
   const signS = makeLED(256, 64);
   const ss = new THREE.Mesh(GEO.plane, signS.mat);
   ss.scale.set(1.1, 0.26, 1); ss.position.set(-W / 2 - 0.012, wTop - 0.25, fdC - doorW / 2 - 0.85); ss.rotation.y = -Math.PI / 2; body.add(ss);
-  const signR = makeLED(128, 64);
+  const gjRear = liv.gj && !country && !coach;
+  const signR = gjRear ? makeLED(288, 104) : makeLED(128, 64);
   const sr = new THREE.Mesh(GEO.plane, signR.mat);
-  sr.scale.set(0.7, 0.32, 1); sr.position.set(0, H - 0.3, -L / 2 - 0.012); sr.rotation.y = Math.PI; body.add(sr);
+  if (gjRear) { const wy1 = low ? H - 0.95 : H - 1.35; sr.scale.set(Math.min(1.5, W * 0.6), Math.min(0.62, (H - 0.45 - wy1) * 0.9), 1); sr.position.set(0, (H - 0.4 + wy1 - 0.1) / 2, -L / 2 - 0.06); } // 광주 버스: 뒤 창 자리 큰 노선 번호판
+  else { sr.scale.set(0.7, 0.32, 1); sr.position.set(0, H - 0.3, -L / 2 - 0.012); }
+  sr.rotation.y = Math.PI; body.add(sr);
   // 행선판: 앞 = 노선 번호(크게) + 기점 ↔ 종점, 옆 = 번호 + 주요 경유지, 뒤 = 번호
   obj.setSign = (route, dest, color) => {
     const parts = String(dest || '').split(/↔|→|-/).map((t) => t.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
@@ -1627,7 +1659,8 @@ export function buildBus(spec, opts = {}) {
     const lc = BC && BC.led ? BC.led : undefined; // 행선판 글자 색 (주황 · 흰 · 초록 · 하늘)
     signF.set([{ text: num, box: color || '#2a63d4', size: 0.86, gap: 12 }, { text: ends, size: 0.56, max: 512 - 30 - num.length * 40, color: lc }]);
     signS.set([{ text: num, box: color || '#2a63d4', size: 0.78, gap: 10 }, { text: via, size: 0.5, max: 256 - 24 - num.length * 36, color: lc }]);
-    signR.set([{ text: num, size: num.length > 4 ? 0.62 : 0.86, max: 120, color: lc }]);
+    if (gjRear) signR.set([{ text: num, size: num.length > 5 ? 0.6 : 0.8, max: 272, color: lc }]); // 광주 버스 뒤 전광판: 큰 노선 번호
+    else signR.set([{ text: num, size: num.length > 4 ? 0.62 : 0.86, max: 120, color: lc }]);
   };
   obj.setSign(opts.route || '회송', opts.dest || '차고지', opts.routeColor || '#555');
 

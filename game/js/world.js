@@ -2384,23 +2384,45 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   W.liteC = LC;
   const LR = 3500, inR = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < LR * LR, inR2 = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < 6000 * 6000;
   const inBox = (x, z) => Math.abs(x - LC.x) < 6300 && Math.abs(z - LC.z) < 6300;
+  // 🚌 태블릿: 고른 노선이 내 동네 밖까지 가면 노선을 따라 폭 1km 띠로 길 · 건물을 더 불러와요 → 종점까지 끝까지 달려요
+  // (예: 98-1 도산동 → 무등산국립공원(증심사)는 15km라 예전엔 동네 반경에서 잘려 중간에 끝났어요)
+  const CORR = new Set(), CC = 100; let corrBox = null;
+  W.liteRoute = null;
+  if (opts.lite && !CM && opts.liteRoute && GP && GP.routes) {
+    const r = GP.routes.find((x) => x.id === opts.liteRoute && !x.region && x.stops && x.stops.length > 1);
+    if (r) {
+      W.liteRoute = r.id;
+      const pts = [...r.stops, ...(r.back || [])], BUF = 520;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const ax = pts[i][1], az = pts[i][2], bx = pts[i + 1][1], bz = pts[i + 1][2];
+        for (let ci = Math.floor((Math.min(ax, bx) - BUF) / CC); ci <= Math.floor((Math.max(ax, bx) + BUF) / CC); ci++)
+          for (let cj = Math.floor((Math.min(az, bz) - BUF) / CC); cj <= Math.floor((Math.max(az, bz) + BUF) / CC); cj++)
+            if (segDist((ci + 0.5) * CC, (cj + 0.5) * CC, ax, az, bx, bz) < BUF + CC * 0.71) CORR.add(ci * 100003 + cj);
+      }
+      for (const q of pts) { x0 = Math.min(x0, q[1]); x1 = Math.max(x1, q[1]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+      corrBox = { x0: x0 - 900, x1: x1 + 900, z0: z0 - 900, z1: z1 + 900 };
+    }
+  }
+  const inC = (x, z) => CORR.size > 0 && CORR.has(Math.floor(x / CC) * 100003 + Math.floor(z / CC));
   // 바깥 고리(3.5~6km): 건물 · 작은 길은 가벼운 모양으로 따로 (빈 들판 대신 도시가 이어져 보이게)
   const FAR = { blds: [], roads: [] };
   const liteMap = (m) => ({ ...m,
     // 큰길 · 나들목(램프)은 6km까지, 끝 하나만 안에 있어도 살려서 길이 뚝 끊기지 않게
     ways: m.ways.filter((w) => {
       const a = m.nodes[w[2]], b = m.nodes[w[3]]; if (!a || !b) return false;
+      if (inC(a[0], a[1]) || inC(b[0], b[1])) return true; // 🚌 노선 띠
       if (w[0] <= 3 || (w[1] & 4)) return (inR2(a[0], a[1]) || inR2(b[0], b[1])) && inBox(a[0], a[1]) && inBox(b[0], b[1]);
       if (inR(a[0], a[1]) || inR(b[0], b[1])) return true;
       if (inR2(a[0], a[1]) || inR2(b[0], b[1])) FAR.roads.push([w[0], [a, ...w[4], b]]);
       return false;
     }),
-    blds: m.blds.filter((b) => { if (inR(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }),
-    water: m.water.filter((w) => { for (let i = 1; i < w.length; i += 2) if (inR(w[i], w[i + 1])) return true; return false; }),
-    rail: m.rail.filter((r) => { for (let i = 0; i < r.length; i += 2) if (inR(r[i], r[i + 1])) return true; return false; }) });
+    blds: m.blds.filter((b) => { if (inR(b[1], b[2]) || inC(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }),
+    water: m.water.filter((w) => { for (let i = 1; i < w.length; i += 2) if (inR(w[i], w[i + 1]) || inC(w[i], w[i + 1])) return true; return false; }),
+    rail: m.rail.filter((r) => { for (let i = 0; i < r.length; i += 2) if (inR(r[i], r[i + 1]) || inC(r[i], r[i + 1])) return true; return false; }) });
   if (GJ && GB2 && !GJ.ovMerged) {
     // 위성사진 건물 합치기 — 태블릿은 내 동네 것만 남기고, 받은 원본은 바로 버려 메모리 아끼기
-    const keep = opts.lite && W.liteC ? GB2.filter((b) => { if (inR(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }) : GB2;
+    const keep = opts.lite && W.liteC ? GB2.filter((b) => { if (inR(b[1], b[2]) || inC(b[1], b[2])) return true; if (inR2(b[1], b[2])) FAR.blds.push(b); return false; }) : GB2;
     for (const b of keep) OVSET.add(b);
     GJ = { ...GJ, blds: GJ.blds.concat(keep), ovMerged: true }; GB2 = null;
     try { const D = globalThis.__RKD; if (D) { delete D.gjbld2; if (opts.lite) delete D.gjmap; } } catch (e) { /* 무시 */ }
@@ -2410,7 +2432,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // 지도 범위
   if (W.osm) { const b = GJ.bounds; W.bounds = { x0: b[0] - 300, x1: b[1] + 300, z0: b[2] - 300, z1: b[3] + 300 }; }
   // 태블릿 가벼운 모드: 지도 범위도 내 동네(큰길 6km)만 — 땅 · 산 · 물 · 건물 격자가 1/4로 줄어 메모리가 훨씬 적어요
-  if (W.osm && opts.lite && W.liteC && !CM) { const b = W.bounds, C = W.liteC, R = 6400; W.bounds = { x0: Math.max(b.x0, C.x - R), x1: Math.min(b.x1, C.x + R), z0: Math.max(b.z0, C.z - R), z1: Math.min(b.z1, C.z + R) }; }
+  if (W.osm && opts.lite && W.liteC && !CM) { const b = W.bounds, C = W.liteC, R = 6400, K = corrBox || { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }; W.bounds = { x0: Math.max(b.x0, Math.min(C.x - R, K.x0)), x1: Math.min(b.x1, Math.max(C.x + R, K.x1)), z0: Math.max(b.z0, Math.min(C.z - R, K.z0)), z1: Math.min(b.z1, Math.max(C.z + R, K.z1)) }; }
   else if (!CM) { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
   ogInit(B);
@@ -4568,6 +4590,7 @@ function buildRoutesLater() { /* 노선은 랜드마크가 생긴 뒤(정류장 
 // 실제 노선 자료 → 노선 정의 (정류장 순서대로 한 바퀴: 기점 → 회차 → 기점)
 // 광주 실제 노선 하나 길 잇기 (목록에서 꺼내 등록) — 없으면 null
 function liteClip(R0) {
+  if (W.liteRoute && R0.id === W.liteRoute) return R0; // 이 노선은 띠로 불러와서 끝까지 있어요
   const C = W.liteC, r2 = 3200 * 3200, ok = (q) => (q[1] - C.x) ** 2 + (q[2] - C.z) ** 2 < r2;
   const run = (arr) => { let best = [], cur = []; for (const q of arr) { if (ok(q)) { cur.push(q); if (cur.length > best.length) best = cur; } else cur = []; } return best; };
   const n = R0.fwdN || R0.realStops.length;

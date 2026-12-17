@@ -376,11 +376,11 @@ export const LIVERIES = [
   { id: 'sky', name: '공항버스 (하늘)', top: '#58b4e8', mid: '#ffffff', low: '#1f5d9e', text: '#1f5d9e' },
   { id: 'purple', name: '좌석·광역버스 (보라)', top: '#8a5cc6', mid: '#ffffff', low: '#8a5cc6', text: '#5b3591' },
   { id: 'school', name: '어린이 통학버스 (노랑)', top: '#f5c400', mid: '#f5c400', low: '#f5c400', text: '#1d1d1d' },
-  // 광주 시내버스 실제 도색 체계 (급행: 빨강+노랑 · 간선: 노랑+주황 · 지선: 연두+노랑 · 마을: 초록)
-  { id: 'gj_express', name: '광주 급행 (빨강+노랑)', top: '#d3242b', mid: '#d82a2f', low: '#f7c21a', text: '#ffffff', gj: true },
-  { id: 'gj_trunk', name: '광주 간선 (노랑+주황)', top: '#f7b90f', mid: '#f9c419', low: '#ee6f12', text: '#7a3b00', gj: true },
-  { id: 'gj_branch', name: '광주 지선 (연두+노랑)', top: '#7cc242', mid: '#86c84a', low: '#f6c51c', text: '#2f5f10', gj: true },
-  { id: 'gj_village', name: '광주 마을 (초록)', top: '#239a4b', mid: '#2aa352', low: '#f3f3ee', text: '#ffffff', gj: true },
+  // 광주 시내버스 실제 도색 (사진 기준): 흰 차체 · 앞머리와 지붕 가스통 덮개는 노선색 · 뒤쪽 아래 사선 띠 두 줄 (gj: 옆 · 지붕 · 뒷면을 따로 그려요)
+  { id: 'gj_express', name: '광주 급행 (빨강)', main: '#d3232b', s1: '#f5b800', s2: '#ee6a12', rear: '#d3232b', top: '#d3232b', mid: '#d3232b', low: '#d3232b', text: '#9c1a1f', gj: true },
+  { id: 'gj_trunk', name: '광주 간선 (노랑)', main: '#f5ad0b', s1: '#f7c21a', s2: '#ee6a12', top: '#f5ad0b', mid: '#f5ad0b', low: '#f5ad0b', text: '#8a4a00', gj: true },
+  { id: 'gj_branch', name: '광주 지선 (연두)', main: '#5fae2e', s1: '#f5c51c', s2: '#3f8f22', top: '#5fae2e', mid: '#5fae2e', low: '#5fae2e', text: '#2f5f10', gj: true },
+  { id: 'gj_village', name: '광주 마을 (초록)', main: '#239a4b', s1: '#f5c51c', s2: '#1b7a3a', top: '#239a4b', mid: '#239a4b', low: '#239a4b', text: '#14683a', gj: true },
   { id: 'orange', name: '시외버스 (주황)', top: '#ee7d22', mid: '#fffaf2', low: '#555555', text: '#a54c08' },
 ];
 export const LIVERY_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));

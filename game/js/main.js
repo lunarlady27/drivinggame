@@ -423,7 +423,7 @@ async function boot() {
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
-    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos, customMap: MYMAP });
+    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
@@ -1464,7 +1464,8 @@ function startMode(modeId, opts = {}) {
   const route = G.routeForSign;
   // 📍 태블릿 지도는 내 동네 둘레만 있어서 긴 노선은 잘린 구간만 달려요 → 실제 기점부터 달리고 싶으면 지도를 기점 쪽으로 다시 불러와요
   // 📍 태블릿 지도는 동네 둘레만 있어서 긴 노선은 잘려요 → 실제 기점이 지도 밖이면 묻지 않고 기점 쪽 지도로 옮겨서 기점부터 출발
-  if (route && route.liteCut && route.realFrom && route.cutFrom !== route.realFrom && modeId === 'bus' && !opts.cutOk) {
+  // 기점은 지도 안이어도 종점 쪽이 잘렸으면(98-1 증심사 등) 노선 띠를 붙여 다시 불러와요 → 끝까지 운행
+  if (route && route.liteCut && route.realFrom && modeId === 'bus' && !opts.cutOk) {
     G.movingMap = true; S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
     try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: route.id, bus: opts.bus, dir: opts.dir, region: opts.region || null, from: route.realFrom, t: Date.now() })); } catch (e) { /* 무시 */ }
     GL.title = `${route.id}번 · ${route.realFrom} 기점으로`; goLoad(true, 0, '기점 둘레 지도로 옮기는 중');

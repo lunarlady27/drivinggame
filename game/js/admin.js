@@ -115,7 +115,7 @@ export const companyById = (id) => (id ? (S.admin?.companies || COMPANY_INFO).fi
 export const routeCfg = (R) => S.admin?.routes?.[R.id];
 export const fleetOf = (rid) => (S.admin?.fleet || []).filter((v) => v.route === rid);
 export function companyNameOf(R) { const c = routeCfg(R); return companyById(c ? c.company : R.company).name; }
-export function routeModelOf(R) { const c = routeCfg(R); return c ? c.model : (BUS_TYPES[R.type] || BUS_TYPES.trunk).models[0]; }
+export function routeModelOf(R) { const c = routeCfg(R); if (c) return c.model; if (R && R.gj && R.type !== 'village') return 'hb_super_low'; return (BUS_TYPES[R.type] || BUS_TYPES.trunk).models[0]; } // 광주 실제 노선: 사진처럼 CNG 저상버스
 export function routeWeightOf(R) { const c = routeCfg(R); if (!c) return 1; return c.active ? routeStats(R).n : 0; }
 export function routeLiveryOf(R) { if (R && R.gj && R.livery) return R.livery; const c = routeCfg(R); const co = c && companyById(c.company); return co && co.livery ? co.livery : null; }
 export const customRoutesForWorld = () => (ensureAdmin().custom || []).filter((r) => !r.region).map((r) => ({ ...r }));
