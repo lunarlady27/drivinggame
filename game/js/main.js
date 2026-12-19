@@ -385,8 +385,8 @@ async function boot() {
     let AS0 = null; try { AS0 = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); if (AS0 && Date.now() - AS0.t > 120000) AS0 = null; } catch (e) { AS0 = null; }
     if (AS0) {
       $('#loading').classList.add('hidden');
-      GL.title = `${AS0.route}번 · ${AS0.from ? AS0.from + ' 기점으로' : '출발 준비'}`; GL.busy = true; GL.hold = true;
-      goLoad(true, 0, '노선 둘레 지도를 불러오는 중');
+      GL.title = AS0.route ? `${AS0.route}번 · ${AS0.from ? AS0.from + ' 기점으로' : '출발 준비'}` : `${AS0.title || '내 지도'} · 출발 준비`; GL.busy = true; GL.hold = true;
+      goLoad(true, 0, AS0.title ? '내가 만든 지도를 세우는 중' : '노선 둘레 지도를 불러오는 중');
       const un = () => { removeEventListener('pointerdown', un); try { audio.unlock && audio.unlock(); } catch (e) { /* 무시 */ } };
       addEventListener('pointerdown', un);
     } else
@@ -1426,7 +1426,7 @@ function startMode(modeId, opts = {}) {
   G.routeForSign = null;
   if (mode.veh === 'bus') {
     const reg0 = opts.region || null;
-    const route0 = W.routes.find((r) => r.id === opts.route && (r.region || null) === reg0) || (!reg0 && opts.route && W.gjRegister && W.gjRegister(opts.route)) || W.routes.find((r) => r.id === opts.route);
+    const route0 = W.routes.find((r) => r.id === opts.route && (r.region || null) === reg0) || (!reg0 && opts.route && W.gjRegister && W.gjRegister(opts.route)) || (W.custom ? null : W.routes.find((r) => r.id === opts.route)); // 내 지도에서는 다른 도시의 같은 번호 노선으로 새지 않게
     // 태블릿: 이 노선 기점이 지금 불러온 지도 밖이면 (다른 노선으로 바꿔 달리지 말고) 기점 쪽 지도로 다시 불러오기
     if (!route0 && opts.route && LITE && W.routeHome && W.routeHome(opts.route) && !opts.cutOk) {
       const home = W.routeHome(opts.route);

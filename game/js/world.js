@@ -4619,7 +4619,7 @@ W.gjRegister = (id) => {
   if (i < 0) return W.routes.find((r) => r.id === id) || null;
   let R0 = L.splice(i, 1)[0];
   // 태블릿 가벼운 모드: 지도가 내 동네 반경만 있어요 → 노선도 그 안의 구간만 (밖은 길이 없어서 길 찾기가 실패하고 느려져요)
-  if (LITE_W && W.liteC && !R0.region) {
+  if (LITE_W && W.liteC && !R0.region && !W.custom) { // 내가 만든 지도는 작아서 자를 필요 없어요 (정류장 3곳짜리 노선이 잘려 사라지던 문제)
     R0 = liteClip(R0);
     if (!R0) { (W.routeFail = W.routeFail || []).push(id); return null; }
   }

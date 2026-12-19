@@ -1722,3 +1722,64 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .mp-room { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .mp-room b { font-size: 34px; font-weight: 900; letter-spacing: 6px; color: #ffb52e; background: rgba(255,181,46,.12); padding: 4px 14px; border-radius: 12px; font-variant-numeric: tabular-nums; }
 .mp-join { display: flex; gap: 8px; margin-bottom: 6px; } .mp-join input { flex: 1; font-size: 18px; letter-spacing: 3px; }
+
+/* ===== 쉬운 지도 만들기 (아래 큰 버튼 6개 · 고르기 줄 · 작은 카드) ===== */
+#s-mapedit .me { display: block; }
+#s-mapedit .me-top { position: absolute; top: 0; left: 0; right: 0; height: 62px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #18202a; border-bottom: 1px solid #2a3542; z-index: 3; overflow: hidden; }
+#s-mapedit .me-top input { flex: 1; max-width: 320px; }
+#s-mapedit .me-top #me-play { margin-left: auto; padding: 11px 22px; font-size: 17px; border-radius: 14px; }
+#s-mapedit #me-cv { position: absolute; top: 62px; left: 0; right: 0; bottom: 0; width: 100%; height: calc(100% - 62px); }
+.me-dock { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; padding: 7px; background: rgba(15,20,27,.92); border-radius: 22px; box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 3; }
+.me-dock button { width: 76px; height: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 16px; border: 2px solid transparent; background: #232d3a; color: #fff; cursor: pointer; }
+.me-dock button i { font-style: normal; font-size: 28px; line-height: 1.1; } .me-dock button small { font-size: 13px; font-weight: 800; }
+.me-dock button.sel { border-color: #36d1c4; background: #1f4a4a; box-shadow: 0 0 0 3px rgba(54,209,196,.25); }
+.me-tray { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 7px; background: rgba(24,32,42,.95); border-radius: 18px; overflow-x: auto; z-index: 3; scrollbar-width: thin; }
+.me-tray.hide, .me-card.hide { display: none; }
+.me-tray .pic { flex: 0 0 auto; width: 78px; height: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; border-radius: 14px; border: 2px solid transparent; background: #263140; color: #fff; cursor: pointer; }
+.me-tray .pic i { font-style: normal; font-size: 28px; line-height: 1.1; } .me-tray .pic b { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.me-tray .pic.sel { border-color: #36d1c4; background: #1f4a4a; }
+.me-tray .pic.go { background: linear-gradient(160deg, #36d1c4, #1c9a8f); color: #04211e; }
+.me-tray .me-say { flex: 0 0 auto; padding: 0 10px; font-weight: 800; font-size: 14px; color: #dfe8f0; white-space: nowrap; }
+.me-tray .me-sep { flex: 0 0 auto; width: 2px; align-self: stretch; margin: 6px 2px; background: rgba(255,255,255,.14); border-radius: 2px; }
+.me-card { position: absolute; top: 74px; right: 12px; width: 300px; max-height: calc(100% - 210px); overflow-y: auto; background: #18202a; border: 1px solid #2a3542; border-radius: 16px; padding: 12px 14px; z-index: 3; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.me-card h4 { margin: 0 30px 6px 0; font-size: 17px; } .me-card p { font-size: 13px; margin: 6px 0; line-height: 1.45; }
+.me-card button { padding: 9px 14px; border-radius: 10px; border: 1px solid #3b4756; background: #263140; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
+.me-card button.go { background: linear-gradient(160deg, #36d1c4, #1c9a8f); border-color: transparent; color: #04211e; }
+.me-card .muted { color: #9fb0c0; }
+.me-card label { display: block; font-weight: 700; margin: 8px 0; } .me-card label input:not([type=range]) { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #3b4756; background: #0f141b; color: #fff; font-size: 15px; margin-top: 4px; }
+.me-card .me-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; }
+#s-mapedit .me-zoom { left: 12px; bottom: 110px; z-index: 3; }
+#s-mapedit #me-hint { top: 74px; z-index: 4; }
+.me-morebox { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.me-morebox button { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; border: 2px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.me-morebox button i { font-style: normal; font-size: 26px; } .me-morebox button b { font-size: 15px; }
+#s-mapedit .me-list { position: absolute; inset: 0; }
+.me-new2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; max-width: 760px; margin-top: 16px; }
+.me-new2 button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 22px 20px; border-radius: 22px; border: none; text-align: left; color: #fff; cursor: pointer; font: inherit; }
+.me-new2 button i { font-style: normal; font-size: 48px; line-height: 1.1; } .me-new2 button b { font-size: 22px; } .me-new2 button small { font-size: 14px; opacity: .9; font-weight: 600; }
+.me-new2 .me-magic { background: linear-gradient(160deg, #ffb52e, #ff7a1a); box-shadow: 0 5px 0 #c4520c, 0 10px 22px rgba(196,82,12,.35); }
+.me-new2 .me-draw { background: linear-gradient(160deg, #36a3ff, #1f6fe0); box-shadow: 0 5px 0 #1449a3, 0 10px 22px rgba(20,73,163,.35); }
+.me-maps2 { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.me-map2 { display: flex; align-items: center; gap: 8px; background: #18202a; border-radius: 16px; padding: 8px; }
+.me-map2 .me-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: transparent; border: none; padding: 6px 8px; text-align: left; }
+.me-map2 .me-open b { font-size: 17px; } .me-map2 .me-open small { color: #9fb0c0; font-weight: 600; }
+.me-map2 button.go { padding: 12px 18px; font-size: 16px; }
+.me-other { max-width: 760px; margin-top: 22px; } .me-other summary { cursor: pointer; font-weight: 800; color: #9fb0c0; padding: 8px 0; }
+@media (max-width: 760px) {
+  .me-dock button { width: 54px; height: 58px; } .me-dock button i { font-size: 22px; } .me-dock button small { font-size: 11px; }
+  .me-tray { bottom: 84px; } .me-tray .pic { width: 64px; height: 60px; } .me-tray .pic i { font-size: 22px; }
+  #s-mapedit .me-top button span { display: none; }
+  .me-card { left: 12px; right: 12px; width: auto; top: 70px; max-height: 40%; }
+  .me-new2 { grid-template-columns: 1fr; }
+  #s-mapedit .me-zoom { bottom: 160px; }
+}
+/* 낮은 화면(가로로 눕힌 휴대폰): 창이 잘리지 않게 스크롤, 지도 만들기 버튼은 조금 작게 */
+#modal .modal-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+@media (max-height: 520px) {
+  .me-dock { bottom: 8px; padding: 5px; } .me-dock button { width: 62px; height: 54px; } .me-dock button i { font-size: 22px; } .me-dock button small { font-size: 11px; }
+  .me-tray { bottom: 74px; padding: 5px; } .me-tray .pic { width: 64px; height: 56px; } .me-tray .pic i { font-size: 22px; }
+  #s-mapedit .me-top { height: 52px; padding: 5px 10px; } #s-mapedit #me-cv { top: 52px; height: calc(100% - 52px); }
+  #s-mapedit .me-zoom { bottom: 140px; } #s-mapedit .me-zoom button { width: 40px; height: 40px; }
+  .me-card { top: 60px; max-height: calc(100% - 150px); }
+}
+.me-dock button, .me-tray .pic { padding: 2px; white-space: nowrap; }
