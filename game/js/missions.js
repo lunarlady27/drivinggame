@@ -104,7 +104,7 @@ export class BusRouteMission {
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
     if (obj.setSign) obj.setSign(R.id, R.express ? `급행 ${R.oneWay ? R.destShort + ' 방면' : R.dest}` : R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
-    if (R.express) setTimeout(() => ctx.toast(`⏩ <b>급행</b>: 큰 정류장 ${R.stops.length}곳에만 서고, ${R.passStops.length}곳은 그냥 지나가요`, 'info', 4500), 1200);
+    if (R.express) setTimeout(() => ctx.toast(R.passStops && R.passStops.length ? `⏩ <b>급행</b>: 큰 정류장 ${R.stops.length}곳에만 서고, ${R.passStops.length}곳은 그냥 지나가요` : `⏩ <b>급행</b>: 정해진 큰 정류장 ${R.stops.length}곳에만 서요`, 'info', 4500), 1200); // 실제 급행 노선(급행03 등)은 지나치는 정류장 목록이 따로 없어요
     // 🌅 첫차 · 🌙 막차: 손님이 적고 조용해요 (대신 수당)
     const quiet = this.opts.shift === 'first' || this.opts.shift === 'last';
     const evK = evMul();

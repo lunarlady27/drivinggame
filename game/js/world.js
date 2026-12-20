@@ -1145,6 +1145,27 @@ class Inst {
   }
 }
 const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+// 시설 자리(차고지 · 주유소 · 주차장 …)와 그 둘레 8m는 산 높이 0, 그 밖은 기울기 0.6까지만
+function flattenZones() {
+  if (!TG.h || !TG.nx) return 0;
+  const st = TG.step, n = TG.nx * TG.nz, h = TG.h; let de = null, cnt = 0;
+  const boxes = (W.zones || []).filter((z) => isFinite(z.x0) && isFinite(z.x1) && z.x1 - z.x0 < 500 && z.z1 - z.z0 < 500).map((z) => [z.x0, z.x1, z.z0, z.z1]);
+  if (W.parkingArea) boxes.push([W.parkingArea.x0, W.parkingArea.x1, W.parkingArea.z0, W.parkingArea.z1]);
+  for (const [x0, x1, z0, z1] of boxes) {
+    const i0 = Math.max(0, Math.floor((x0 - 6 - TG.x0) / st)), i1 = Math.min(TG.nx - 1, Math.ceil((x1 + 6 - TG.x0) / st));
+    const j0 = Math.max(0, Math.floor((z0 - 6 - TG.z0) / st)), j1 = Math.min(TG.nz - 1, Math.ceil((z1 + 6 - TG.z0) / st));
+    let hit = false;
+    for (let j = Math.max(0, j0 - 2); j <= Math.min(TG.nz - 1, j1 + 2) && !hit; j++) for (let i = Math.max(0, i0 - 2); i <= Math.min(TG.nx - 1, i1 + 2); i++) if (h[j * TG.nx + i] > 0.3) { hit = true; break; }
+    if (!hit) continue;
+    if (!de) de = new Float32Array(n).fill(1e6);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) de[j * TG.nx + i] = 0;
+    cnt++;
+  }
+  if (!de) return 0;
+  chamfer(de, TG.nx, TG.nz, st);
+  for (let k = 0; k < n; k++) { if (h[k] <= 0) continue; const cap = Math.max(0, de[k] - 8) * 0.6; if (h[k] > cap) h[k] = cap < 0.6 ? 0 : cap; }
+  return cnt;
+}
 // ---------- ⛰️ 땅 높낮이 도우미 ----------
 // 이 칸이 높낮이 자료 안에 있나 (다른 도시 · 서울 가는 길은 평지 그대로)
 function warpCovers(x, z, r = 0) { return WARP.on && x > WARP.x0 - r && z > WARP.z0 - r && x < WARP.x0 + (WARP.cnx - 1) * WARP.cs + r && z < WARP.z0 + (WARP.cnz - 1) * WARP.cs + r; }
@@ -2869,7 +2890,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   await tick();
 
   // ---------- 산 지형 (높이가 있는 타일만) ----------
-  {
+  // 산 모양은 차고지 · 주유소 · 주차장 자리를 평평하게 고른 뒤에 그려요 (buildMountains 는 아래 시설을 다 놓은 다음에 부름)
+  const buildMountains = () => {
     const TILE = 32; // 격자 칸 수 (16m × 32 = 512m)
     // ⛰️ 실제 산은 넓어서: 길에서 먼 산속 타일은 32m 간격(삼각형 1/4), 길 가까운 타일만 16m (길 옆 비탈을 정확히)
     const coarse = new Set(), tkey = (ti, tj) => ti * 100000 + tj;
@@ -2915,6 +2937,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       g.computeBoundingSphere(); g.computeBoundingBox(); if (WARP.on) bakeGeo(g); freeOnUpload(g);
       const m = new THREE.Mesh(g, mats.mountainG || mats.mountain); m.receiveShadow = true; scene.add(m);
     }
+  };
+  {
     for (let k = 0; k < 9000; k++) {
       const x = rr(B.x0, B.x1), z = rr(B.z0, B.z1);
       const hh = terrainH(x, z);
@@ -4140,7 +4164,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const gjDepots = CM ? [{ name: `${CM.name || '내 지도'} 버스 차고지`, color: '#2a8c82' }] : COMPANY_INFO.filter((c) => !c.region).map((c) => ({ name: `${c.name} ${c.depot}`, color: c.color }));
     const r = placeFacilities({
       edges: W.edges.filter((e) => e.reg === 'gwangju' && !e.corr), scene,
-      free: (x, z) => T.free(x, z) && ogFree(x, z, 1, 1, 0),
+      free: (x, z) => x > B.x0 + 60 && x < B.x1 - 60 && z > B.z0 + 60 && z < B.z1 - 60 && T.free(x, z) && ogFree(x, z, 1, 1, 0) && terrainH(x, z) < 1.2, // 지도 안쪽 · 산비탈은 피해서
       mark: (cx, cz, hx, hz, ang) => { T.mark(cx, cz, hx, hz); ogMark(cx, cz, hx + 2, hz + 2, ang, 5); },
       gasEvery: 1500, maxGas: 14, depots: gjDepots,
       avoid: W.zones.filter((z) => z.type === 'fuel').map((z) => ({ x: (z.x0 + z.x1) / 2, z: (z.z0 + z.z1) / 2 })),
@@ -4149,6 +4173,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     console.info('광주 시설', r);
     W.turnarounds = addTurnarounds(scene, W.nodes.filter((n) => n.edges.length === 1 && n.edges[0].reg === 'gwangju'), mats.asphalt, (x, z) => groundY(x, z));
   } catch (err) { console.warn('facilities', err); }
+  // ⛰️ 차고지 · 주유소 · 주차장 자리는 산을 깎아 평평하게 (실제 산이 덮어서 차가 못 나오던 문제) → 그다음 산을 그림
+  try { const nf = flattenZones(); if (nf) console.info('산을 깎아 고른 시설 자리', nf); } catch (err) { console.warn('자리 고르기 실패', err); }
+  buildMountains();
   // ---------- 톨게이트 ----------
   W.tolls = [];
   // 요금소 하나 (도로 e 의 s 지점, 모든 차로에 부스)
@@ -4546,6 +4573,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     const cones = new Inst(new THREE.ConeGeometry(1, 1, 7), leafMat);
     for (const [x, y, z, s] of pines) {
+      if (terrainH(x, z) < 2) continue; // 시설 자리로 깎인 곳
       trunks.add(x, y + 1 * s, z, 0, 0.2 * s, 2 * s, 0.2 * s);
       const c = new THREE.Color().setHSL(0.3 + R() * 0.05, 0.4, 0.2 + R() * 0.08);
       cones.add(x, y + 5 * s, z, 0, 2.6 * s, 7.5 * s, 2.6 * s, c);
