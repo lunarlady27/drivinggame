@@ -1504,11 +1504,20 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const slab = i < GJ.nOsm && bWid > 9 && bWid < 23 && bLen > bWid * 2.1 && bLen < 140 && area > 260 && fill > 0.7;
     const tower = i < GJ.nOsm && area > 280 && area < 900 && bLen < 36 && bWid > 14 && fill < 0.82 && n >= 8; // ㅁ·十자 탑상형
     let h = b[0], mi = 0, col;
+    const unk = h === 5 || (!(h % 1) && OVSET.has(b)); // 높이를 모르는 건물 (위성 자료와도 못 맞춘 것)
+    const est = h % 1 !== 0; if (est) h = Math.floor(h); // …​.5로 적힌 높이 = 위성 추정 높이(보정) → 모양으로 어림짐작하지 않고 그대로 써요
     const aptLike = (slab || tower) && (!APT_OK || i >= APT_OK.length || APT_OK[i]); // 혼자 떨어진 길쭉한 건물은 아파트가 아니라 상가 · 오피스
     const ut = GJ.bt ? GJ.bt[i] : null; // 내가 만든 지도: 건물 종류를 직접 정함
     if (ut) mi = ut === 'apt' ? 1 : ut === 'office' ? 2 : ut === 'factory' ? 3 : 0;
-    else if (h <= 8 && aptLike && zk !== 'cbd' && zk !== 'ind') { h = slab ? rg(30, 66) : rg(45, 80); mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
-    else if (h <= 8) {
+    else if (est) {
+      if (h >= 30) { mi = (zk === 'cbd' || area > 3000) && !aptLike ? 2 : (zk === 'ind' ? 2 : 1); if (mi === 1) APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
+      else if (h >= 20 && aptLike && zk !== 'cbd' && zk !== 'ind') { mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
+      else if (area > 2500) mi = zk === 'ind' ? 3 : 0;
+      else if (zk === 'cbd' && h >= 16) mi = r2 < 0.6 ? 2 : 0;
+    }
+    // 아래 어림짐작은 높이를 전혀 모르는 건물만 (층수가 적힌 1~2층 건물을 아파트로 바꾸지 않게)
+    else if (unk && h <= 8 && aptLike && zk !== 'cbd' && zk !== 'ind') { h = slab ? rg(30, 66) : rg(45, 80); mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
+    else if (unk && h <= 8) {
       if (zk === 'apt' && area > 350 && area < 1800) { h = rg(38, 72); mi = 1; }
       else if (zk === 'cbd' && area > 400) { h = rg(22, 70); mi = r2 < 0.6 ? 2 : 0; }
       else if (area > 2500) { h = rg(9, 14); mi = zk === 'ind' ? 3 : 0; }

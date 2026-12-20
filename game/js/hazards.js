@@ -14,7 +14,7 @@ export class Hazards {
     this.bumps = [];     // { x, z, dx, dz, hw, hd, edge, school }
     this.holes = [];     // 포트홀 · 싱크홀 { x, z, r, kind, t, mesh, edge, lane }
     this.obstacles = []; // 교통 AI용 정지 장애물
-    this.nextSink = 40;
+    this.nextSink = rnd(1500, 2700); // 싱크홀은 아주 가끔 (처음 25~45분 뒤) — 예전엔 40초 뒤부터 4~8분마다 생겼어요
     this.schoolEdges = new Set();
     this.bgrid = new Map();
   }
@@ -59,9 +59,10 @@ export class Hazards {
         const sp = (ss, sg) => { const q = this.ep(e, ss, sg * (e.hw + 1.2)); signs.push({ x: q.x, z: q.z, h: e.heading + (sg > 0 ? 0 : Math.PI), mat: schoolSign }); };
         sp(s0 + 4, 1); sp(s1 - 4, -1);
       }
-      const gap = school ? 40 : W.osm ? (e.kind === 'alley' ? 80 : 160) : e.kind === 'alley' ? 45 : 110;
-      for (let s = s0 + rnd(5, 20); s < s1; s += gap * (0.8 + srand() * 0.5)) {
-        if (!school && srand() < (W.osm ? 0.45 : 0.15)) continue;
+      // 방지턱은 드물게: 어린이 보호구역은 약 90m마다, 그 밖의 골목 · 좁은 길은 120m보다 긴 길 다섯 중 하나에만 하나씩 (예전엔 골목마다 80m 간격이라 너무 많았어요)
+      if (!school && (s1 - s0 < 120 || srand() < 0.8)) continue;
+      const gap = school ? 90 : 400;
+      for (let s = school ? s0 + 6 + srand() * 10 : (s0 + s1) / 2 + (srand() - 0.5) * 30; s < s1; s += gap * (0.9 + srand() * 0.3)) {
         const c = this.ep(e, s, 0);
         // 다른 길과 겹치면 건너뜀
         if (edgesNear(c.x, c.z).some((o) => o !== e && !o.elevated && Math.abs((c.x - o.a.x) * -o.dir.z + (c.z - o.a.z) * o.dir.x) < o.hw + 3 && (c.x - o.a.x) * o.dir.x + (c.z - o.a.z) * o.dir.z > -5 && (c.x - o.a.x) * o.dir.x + (c.z - o.a.z) * o.dir.z < o.len + 5)) continue;
@@ -107,7 +108,7 @@ export class Hazards {
     this.holeMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 });
     this.rimMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
     const cand = W.links.filter((L) => !L.edge.elevated && !L.edge.ramp && (L.edge.kind === 'city' || L.edge.kind === 'rural' || L.edge.kind === 'industrial' || L.edge.kind === 'alley') && L.s1 - L.s0 > 40);
-    for (let i = 0; i < 140 && cand.length; i++) {
+    for (let i = 0, nPot = Math.min(36, Math.round(cand.length / 900)); i < nPot && cand.length; i++) { // 포트홀도 드물게 (예전 140개)
       const L = cand[Math.floor(srand() * cand.length)];
       const lane = Math.floor(srand() * L.n), s = L.s0 + 10 + srand() * (L.s1 - L.s0 - 20);
       const c = lanePos(L, lane, s);
@@ -167,7 +168,7 @@ export class Hazards {
   // ---------- 매 프레임 ----------
   update(dt, simDt, px, pz, toast, nav) {
     this.nextSink -= simDt;
-    if (this.nextSink <= 0) { this.nextSink = rnd(240, 480); if (this.holes.filter((h) => h.kind === 'sink').length < 3) this.spawnSink(px, pz, toast, nav); }
+    if (this.nextSink <= 0) { this.nextSink = rnd(2400, 4800); if (!this.holes.some((h) => h.kind === 'sink')) this.spawnSink(px, pz, toast, nav); } // 40~80분에 한 번, 한 번에 하나만
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       if (h.kind !== 'sink') continue;
