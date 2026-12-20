@@ -145,6 +145,7 @@ export class Merger {
       if (!merged) continue;
       // 똑같은 모양(같은 차종 · 같은 색 차, 사람)은 하나만 메모리에 두고 같이 써요
       if (!this.tile && opts.share !== false) { const k = geoKey(merged, mat); const old = GEO_SHARE.get(k); if (old) { merged.dispose(); merged = old; } else GEO_SHARE.set(k, merged); }
+      if (this.tile && Merger.bake && opts.bake !== false) merged = Merger.bake(merged, ox, oz); // ⛰️ 땅 높낮이 (world.js 가 정해 줌)
       const pl = opts.planar ?? this.planar;
       if (pl && mat.userData.planar !== false) {
         const pos = merged.attributes.position, uv = merged.attributes.uv;
@@ -152,7 +153,7 @@ export class Merger {
         uv.needsUpdate = true;
       }
       const mesh = new THREE.Mesh(merged, mat);
-      if (this.tile && opts.keepCPU !== true) { merged.computeBoundingSphere(); merged.computeBoundingBox(); const free = function () { this.array = new this.array.constructor(0); }; for (const a of Object.values(merged.attributes)) a.onUpload(free); } // 올린 뒤 CPU 배열 버리기
+      if (this.tile && opts.keepCPU !== true) { if (!merged.boundingSphere) merged.computeBoundingSphere(); if (!merged.boundingBox) merged.computeBoundingBox(); const free = function () { this.array = new this.array.constructor(0); }; for (const a of Object.values(merged.attributes)) a.onUpload(free); } // 올린 뒤 CPU 배열 버리기
       mesh.position.set(ox, 0, oz);
       if (this.tile) { mesh.matrixAutoUpdate = false; mesh.updateMatrix(); }
       mesh.castShadow = opts.cast ?? true;
@@ -165,6 +166,7 @@ export class Merger {
   }
 }
 
+Merger.bake = null;
 // Box with UVs scaled to real size so window textures tile properly
 export function boxUV(w, h, d, tw, th) {
   const g = new THREE.BoxGeometry(w, h, d);

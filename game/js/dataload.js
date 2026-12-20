@@ -6,6 +6,7 @@ const MODS = {
   gjmap: () => import('./gjmap.js'),
   gjbld2: () => import('./gjbld2.js'),
   gjland: () => import('./gjland.js'),
+  gjdem: () => import('./gjdem.js'),
   gjseoul: () => import('./gjseoul.js'),
   hw_busan: () => import('./hw_busan.js'),
   hw_daegu: () => import('./hw_daegu.js'),

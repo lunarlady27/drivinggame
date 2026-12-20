@@ -2,6 +2,7 @@ import { hasOpt } from './state.js';
 import { ptPerf } from './data.js';
 import { clamp, lerp } from './util.js';
 import { queryColliders, blocked, obNearest } from './world.js';
+import { WARP, warpGrad } from './warp.js';
 
 const G = 9.81;
 const _cands = [];
@@ -193,6 +194,11 @@ export class VehicleSim {
     if (drive === 0 && Math.abs(vl) > 0.1) a -= sgn * (this.isBus ? 0.6 : 0.35) * (this.ev ? 1.4 : 1) * (man ? (this.mg === 0 || this.shiftT > 0 ? 0.4 : 1 + (this.manual - Math.max(1, this.mg)) * 0.22) : 1); // 엔진/회생 제동 (수동은 낮은 단일수록 엔진 브레이크가 세요)
     // 리타더 (버스): 발을 떼면 단수만큼 엔진·변속기 쪽에서 감속 (브레이크 패드를 아껴요)
     if (inp.retarder && drive === 0 && Math.abs(vl) > 1) a -= sgn * inp.retarder * 0.38 * Math.min(1, Math.abs(vl) / 4);
+    // ⛰️ 비탈 (실제 땅 높낮이): 오르막에선 힘이 들고 내리막에선 저절로 빨라져요. 거의 멈춘 차는 굴러가지 않게 잡아 줘요
+    if (WARP.on) {
+      const g2 = warpGrad(this.x, this.z, 4); this.slope = g2[0] * Math.sin(this.heading) + g2[1] * Math.cos(this.heading);
+      if (Math.abs(vl) > 0.5) a -= G * this.slope * 0.8;
+    } else this.slope = 0;
     let decel = brake * this.brakeDecel * (globalThis.__brakeMul || 1) * Math.min(1, grip + 0.2); // 🛑 설정의 브레이크 세기
     if (inp.handbrake) decel += 5.5 * grip;
     if (decel > 0) {

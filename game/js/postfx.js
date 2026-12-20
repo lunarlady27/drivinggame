@@ -16,7 +16,7 @@ export class PostFX {
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
-    this.scene = new THREE.Scene(); this.scene.add(this.quad);
+    this.scene = new THREE.Scene(); this.scene.add(this.quad); this.scene.userData.noWarp = true; // 땅 높낮이는 운전하는 세상에만
     this.bright = new THREE.ShaderMaterial({
       uniforms: { tex: { value: null }, thr: { value: 1.0 } }, vertexShader: VS, depthTest: false, depthWrite: false, toneMapped: false,
       fragmentShader: `uniform sampler2D tex; uniform float thr; varying vec2 vUv;

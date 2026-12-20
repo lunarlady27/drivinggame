@@ -48,6 +48,8 @@ import { Stage } from './stage.js';
 import { BisPanel } from './bis.js';
 import { StopBis } from './stopbis.js';
 import { PostFX } from './postfx.js';
+import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
+import { Skyline } from './skyline.js';
 import { Achievements } from './achieve.js';
 import { CamView } from './camview.js';
 import { Police } from './police.js';
@@ -125,6 +127,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => { clearTimeou
 }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3600);
+installWarp(renderer); WARP.mainCam = camera; // ⛰️ 땅 높낮이: 그릴 때 실제 높이만큼 올려 그려요
 camera.position.set(0, 30, -60);
 
 // 사이드미러 (렌더 타깃 → 화면 위 오버레이)
@@ -132,7 +135,7 @@ const MRW = LITE ? 200 : Q === 'low' ? 240 : 360, MRH = LITE ? 122 : Q === 'low'
 const mirrorRT = [new THREE.WebGLRenderTarget(MRW, MRH), new THREE.WebGLRenderTarget(MRW, MRH)];
 mirrorRT.forEach((r) => (r.texture.colorSpace = THREE.SRGBColorSpace));
 const mirrorCam = [new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400), new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400)];
-const overlay = new THREE.Scene();
+const overlay = new THREE.Scene(); overlay.userData.noWarp = true; // 땅 높낮이는 운전하는 세상에만
 const overlayCam = new THREE.OrthographicCamera(0, innerWidth, innerHeight, 0, -1, 1);
 const mirrorQuads = mirrorRT.map((rt) => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: rt.texture, toneMapped: false }));
@@ -423,7 +426,7 @@ async function boot() {
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
-    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, liteCenter: S.world && S.world.lastPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
+    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
@@ -878,9 +881,12 @@ function vmaxPanelHtml(cls = '') {
     <div class="vm-chips">${VM_CH.map(([k, n]) => `<button data-vmset="${k}" class="${v === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <div class="vm-head" style="margin-top:8px"><b>🛑 브레이크 세기</b><span data-brk-v>${Math.round((+S.settings.brakeMul || 1) * 100)}%</span></div>
     <div class="vm-chips">${[[0.5, '약하게'], [0.75, '조금 약하게'], [1, '보통'], [1.5, '세게'], [2, '아주 세게'], [3, '최강']].map(([k, n]) => `<button data-brk="${k}" class="${(+S.settings.brakeMul || 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
+    <div class="vm-head" style="margin-top:8px"><b>⛰️ 땅 높낮이 (광주)</b><span>${S.settings.terrain === false ? '평평하게' : '실제처럼'}</span></div>
+    <div class="vm-chips">${[[1, '실제처럼 (언덕 · 산)'], [0, '평평하게 (예전처럼)']].map(([k, n]) => `<button data-terr="${k}" class="${(S.settings.terrain === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
 }
 function bindVmax(root) {
+  root.querySelectorAll('[data-terr]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const on = b.dataset.terr === '1'; if ((S.settings.terrain !== false) === on) return; S.settings.terrain = on; save(); toast(on ? '⛰️ 땅 높낮이를 실제처럼 — 게임을 다시 불러와요' : '땅을 평평하게 — 게임을 다시 불러와요', 'info', 2500); setTimeout(() => location.reload(), 900); });
   root.querySelectorAll('[data-brk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.brakeMul = +b.dataset.brk; globalThis.__brakeMul = S.settings.brakeMul; save(); root.querySelectorAll('[data-brk]').forEach((x) => x.classList.toggle('sel', x === b)); root.querySelectorAll('[data-brk-v]').forEach((x) => x.textContent = Math.round(S.settings.brakeMul * 100) + '%'); toast('🛑 브레이크 ' + b.textContent + ' (' + Math.round(S.settings.brakeMul * 100) + '%)', 'info', 1400); });
   root.querySelectorAll('[data-vmset]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setVmaxAll(+b.dataset.vmset); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', x === b)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
   root.querySelectorAll('[data-vmd]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const cur = +S.settings.vmaxAll || app.curVmax() || 100; setVmaxAll(clamp(cur + +b.dataset.vmd, 20, 400)); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', +x.dataset.vmset === S.settings.vmaxAll)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
@@ -1720,7 +1726,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, WARP, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2166,6 +2172,7 @@ function updatePlay(dt) {
   if (stage && stage.on && G.P && G.P.obj.frontMesh && stage.scene && stage.scene.cam !== 'driver') G.P.obj.frontMesh.visible = true;
   if (!(stage && stage.on && stage.camera(dt, camera))) updateCamera(dt);
   env.update(dt, sim, camera.position);
+  if (WARP.on) { if (!app.skyline) app.skyline = new Skyline(scene); app.skyline.update(camera.position, scene.fog); } else if (app.skyline) app.skyline.mesh.visible = false; // ⛰️ 먼 산 능선
   skyEnv(dt);
   setEnvIntensity(0.4 + 0.6 * env.dayF);
   if (!P.cabin) MAT_CABIN.emissiveIntensity = 0.03;
@@ -2687,7 +2694,7 @@ function skyEnv(dt) {
   if (skyEnvS.t < 6 || (Math.abs(env.hour - skyEnvS.hour) < 0.2 && env.weather === skyEnvS.w)) return;
   skyEnvS.t = 0; skyEnvS.hour = env.hour; skyEnvS.w = env.weather;
   if (!skyEnvS.scene) {
-    const sc = new THREE.Scene();
+    const sc = new THREE.Scene(); sc.userData.noWarp = true;
     sc.add(new THREE.Mesh(env.sky.geometry, env.sky.material));
     const gnd = new THREE.Mesh(new THREE.CircleGeometry(440, 24), new THREE.MeshBasicMaterial({ color: 0x55584f }));
     gnd.rotation.x = -Math.PI / 2; gnd.position.y = -12; sc.add(gnd); skyEnvS.gnd = gnd;
@@ -2712,6 +2719,13 @@ addEventListener('resize', () => {
 const speedo = $('#speedo'), sg = speedo.getContext('2d');
 const SPD_SC = Math.max(2, Math.min(3, Math.ceil(devicePixelRatio || 1))); speedo.width = 300 * SPD_SC; speedo.height = 230 * SPD_SC; // 화면 픽셀에 맞춰 선명하게 (태블릿에서 흐릿하던 문제)
 const mini = $('#minimap'), mg = mini.getContext('2d');
+// ⛰️ 해발 높이 · 오르막/내리막 (광주 실제 고도) — 길 이름 옆에 작게
+function altTxt() {
+  if (!WARP.on || !G.P) return '';
+  const sm = G.P.sim, alt = altitudeAt(sm.x, sm.z); if (alt == null) return '';
+  const sl = Math.round((sm.slope || 0) * 100);
+  return ` · ⛰️ ${Math.round(alt)}m${sl >= 2 ? ` ↗${sl}%` : sl <= -2 ? ` ↘${-sl}%` : ''}`;
+}
 function updateRoadHud() {
   const r = G.road;
   const lim = $('#limit'), rn = $('#roadName');
@@ -2719,7 +2733,7 @@ function updateRoadHud() {
     lim.textContent = r.limit; lim.classList.remove('hidden');
     const jl = r.link ? jamOf(r.link.edge, env.hour, new Date().getDay()) : 0;
     const jt = jl > 0.62 ? ' · <span class="jam hv">🔴 정체</span>' : jl > 0.42 ? ' · <span class="jam md">🟠 서행</span>' : '';
-    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}${r.link.cbus && r.lane === 0 ? ' (중앙버스전용)' : ''}` : ''}${jt}</small>`;
+    rn.innerHTML = `<b>${r.name}</b><small>${r.type}${r.link && r.lane >= 0 && r.link.n > 1 ? ` · ${r.lane + 1}차로${r.link.bus && r.lane === r.link.n - 1 ? ' (버스전용)' : ''}${r.link.cbus && r.lane === 0 ? ' (중앙버스전용)' : ''}` : ''}${jt}${altTxt()}</small>`;
     // 막히는 길에 들어오면 한 번 알려줘요 (출근 · 퇴근길)
     if (jl > 0.55 && G.jamRoad !== r.name && (G.jamT || 0) < G.simT) { G.jamRoad = r.name; G.jamT = G.simT + 90; const h = env.hour; toast(`🚦 ${h < 12 ? '출근길' : h < 16 ? '낮' : '퇴근길'} 정체 — <b>${r.name}</b> 가다 서다 해요${G.P.spec.type === 'bus' ? ' · 버스전용차로를 이용해요' : ''}`, 'info', 3200); }
   } else { lim.classList.add('hidden'); rn.innerHTML = ''; }

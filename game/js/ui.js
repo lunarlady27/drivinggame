@@ -26,11 +26,12 @@ class Preview {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'preview-canvas';
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+    this.renderer.__noWarp = true; // 차 구경 화면: 땅 높낮이 없음
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.scene = new THREE.Scene();
+    this.scene = new THREE.Scene(); this.scene.userData.noWarp = true; // 땅 높낮이는 운전하는 세상에만
     this.env = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     this.camera = new THREE.PerspectiveCamera(32, 1.6, 0.1, 200);
     this.scene.add(new THREE.HemisphereLight(0xdde8ff, 0x445566, 1.1));

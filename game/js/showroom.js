@@ -18,7 +18,7 @@ const LINEUP = [
 export class Showroom {
   constructor() {
     // ☀️ 맑은 날 동네 길가: 파란 하늘 · 잔디 · 뒤로 지나가는 길 · 둥근 나무 · 멀리 도시 (예전: 회색 차고)
-    const s = this.scene = new THREE.Scene();
+    const s = this.scene = new THREE.Scene(); s.userData.noWarp = true; // 땅 높낮이는 운전하는 세상에만
     s.background = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#3f8ff0'); gr.addColorStop(0.55, '#8fc6ff'); gr.addColorStop(1, '#e6f4ff'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
     s.fog = new THREE.Fog(0xd7ecff, 70, 190);
     this.cam = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.3, 400);

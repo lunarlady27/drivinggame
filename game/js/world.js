@@ -338,6 +338,7 @@ import { addPlaces, markSchoolZones } from './places.js';
 import { placeFacilities, freeTesterForRegion, addTurnarounds } from './facilities.js';
 import { addSubwayLines } from './subway.js';
 import { buildFarRing } from './farring.js';
+import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo, markBaked, subdivBake } from './warp.js';
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
@@ -1110,7 +1111,9 @@ class Inst {
     const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), eu = new THREE.Euler(), col = new THREE.Color();
     let first = null;
     for (const list of groups.values()) {
-      const m = new THREE.InstancedMesh(this.geo, this.mat, list.length);
+      const bk = WARP.on && !WARP.skip.includes('inst') && opts.bake !== false && warpCovers(list[0][0], list[0][2], 2000);
+      if (bk) instSplit(list, this.geo);
+      const m = new THREE.InstancedMesh(bk ? (this.bgeo || (this.bgeo = markBaked(this.geo.clone()))) : this.geo, this.mat, list.length);
       let cx = 0, cz = 0;
       const ox = Math.round(list[0][0] / 100) * 100, oz = Math.round(list[0][2] / 100) * 100;
       m.position.set(ox, 0, oz);
@@ -1121,10 +1124,17 @@ class Inst {
         if (a[7] !== undefined) m.setColorAt(i, col.set(a[7]));
         cx += a[0]; cz += a[2];
       });
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.castShadow = !!opts.cast; m.receiveShadow = !!opts.receive;
       m.computeBoundingSphere();
+      if (bk) { // ⛰️ 하나하나 땅 높이만큼 올리고, 비탈을 따라 눕힘 (기둥은 그대로 곧게)
+        const SH = new THREE.Matrix4();
+        list.forEach((a, i) => {
+          const x = a[0], z = a[2], g0 = warpH(x, z), gx = (warpH(x + 3, z) - warpH(x - 3, z)) / 6, gz = (warpH(x, z + 3) - warpH(x, z - 3)) / 6, lx = x - ox, lz = z - oz;
+          m.getMatrixAt(i, M4); SH.set(1, 0, 0, 0, gx, 1, gz, g0 - gx * lx - gz * lz, 0, 0, 1, 0, 0, 0, 0, 1); M4.premultiply(SH); m.setMatrixAt(i, M4);
+        });
+      }
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.matrixAutoUpdate = false; m.updateMatrix(); // 안 움직이는 것: 매 프레임 행렬 계산 생략
       scene.add(m);
       if (opts.far && !opts.single) W.lod.push({ m, x: cx / list.length, z: cz / list.length, far: opts.far });
@@ -1135,6 +1145,54 @@ class Inst {
   }
 }
 const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+// ---------- ⛰️ 땅 높낮이 도우미 ----------
+// 이 칸이 높낮이 자료 안에 있나 (다른 도시 · 서울 가는 길은 평지 그대로)
+function warpCovers(x, z, r = 0) { return WARP.on && x > WARP.x0 - r && z > WARP.z0 - r && x < WARP.x0 + (WARP.cnx - 1) * WARP.cs + r && z < WARP.z0 + (WARP.cnz - 1) * WARP.cs + r; }
+// 긴 것(차선 · 띠)은 굽은 땅에서 가운데가 뜨거나 묻히니 토막 냄 (상자 · 판 모양만)
+function instSplit(list, geo) {
+  if (geo.type !== 'BoxGeometry' && geo.type !== 'PlaneGeometry') return;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const a = list[i], lz = Math.abs(a[6]) >= Math.abs(a[4]), L = Math.abs(lz ? a[6] : a[4]);
+    if (L < 9) continue;
+    const ry = a[3], rx = a[8] || 0, dx = lz ? Math.sin(ry) * Math.cos(rx) : Math.cos(ry), dz = lz ? Math.cos(ry) * Math.cos(rx) : -Math.sin(ry), dy = lz ? -Math.sin(rx) : 0;
+    const e = Math.abs(warpH(a[0] + dx * L / 2, a[2] + dz * L / 2) + warpH(a[0] - dx * L / 2, a[2] - dz * L / 2) - 2 * warpH(a[0], a[2])) / 2;
+    if (e < 0.005) continue;
+    const k = Math.min(24, Math.ceil(Math.sqrt(e / 0.004)), Math.floor(L / 4)); if (k < 2) continue;
+    WARP.stat.inst = (WARP.stat.inst || 0) + k - 1;
+    list.splice(i, 1);
+    for (let q = 0; q < k; q++) { const t = (q + 0.5) / k - 0.5, c = a.slice(); c[0] = a[0] + dx * L * t; c[1] = a[1] + dy * L * t; c[2] = a[2] + dz * L * t; c[lz ? 6 : 4] = (lz ? a[6] : a[4]) / k; list.push(c); }
+  }
+}
+// 합친 도형(가드레일 · 연석 · 시설물 …): 굽은 곳은 잘게 나눠 높이를 더함
+function mergerBake(geo, ox, oz) {
+  if (!warpCovers(ox, oz, 2000)) return geo;
+  const at = geo.attributes, extra = [];
+  for (const k of ['normal', 'uv', 'color']) if (at[k]) extra.push({ a: at[k].array, n: at[k].itemSize, k });
+  const r = subdivBake(at.position.array, extra, ox, oz, 0.02, 10, 'm');
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(r.pos, 3));
+  extra.forEach((e, i) => out.setAttribute(e.k, new THREE.BufferAttribute(r.extra[i], e.n)));
+  out.computeBoundingSphere(); out.computeBoundingBox(); // 평지 기준 판정 상자
+  const P = r.pos; for (let i = 0, n = P.length / 3; i < n; i++) P[i * 3 + 1] += r.gy[i];
+  geo.dispose();
+  return markBaked(out);
+}
+// 땅 격자: 높이를 더하되, 격자 사이가 진짜 땅보다 솟는 곳은 그만큼 낮춤 (땅이 길 위로 비치지 않게)
+function bakeGround(g) {
+  const pos = g.attributes.position, gx = g.parameters.widthSegments, gz = g.parameters.heightSegments, row = gx + 1, n = pos.count;
+  const G = new Float32Array(n), L = new Float32Array(n);
+  for (let i = 0; i < n; i++) G[i] = warpH(pos.getX(i), pos.getZ(i));
+  const edge = (a, b) => { const c = (G[a] + G[b]) / 2 - warpH((pos.getX(a) + pos.getX(b)) / 2, (pos.getZ(a) + pos.getZ(b)) / 2); if (c > L[a]) L[a] = c; if (c > L[b]) L[b] = c; };
+  for (let j = 0; j <= gz; j++) for (let i = 0; i <= gx; i++) {
+    const a = j * row + i;
+    if (i < gx) edge(a, a + 1);
+    if (j < gz) edge(a, a + row);
+    if (i < gx && j < gz) { edge(a, a + row + 1); edge(a + 1, a + row); }
+  }
+  g.computeBoundingSphere(); g.computeBoundingBox();
+  for (let i = 0; i < n; i++) pos.setY(i, pos.getY(i) + G[i] - L[i] * 1.15 - 0.03); // 3cm 더 낮게: 길(아스팔트)도 굽은 곳에선 조금 낮아지니까
+  pos.needsUpdate = true; g.computeVertexNormals(); markBaked(g);
+}
 
 
 // 이 점이 (자기 도로가 아닌) 어떤 지상 도로 위인지
@@ -1216,6 +1274,15 @@ class Tris {
   build(scene, opts = {}) {
     for (const g of this.groups.values()) {
       if (!g.pos.length) continue;
+      // ⛰️ 땅 굴곡에 맞게: 굽은 곳의 큰 판은 잘게 나누고, 꼭짓점마다 높이를 더해 둠
+      let gy = null;
+      // 넓은 판(아스팔트 · 인도 · 잔디 · 물)은 1.5cm까지 봐주고, 그 위에 칠한 것(횡단보도 · 색 포장)은 4mm로 촘촘히.
+      // 아스팔트는 2cm 낮춰 둬서, 위에 얹히는 것(차선 · 그림자 · 바퀴)이 굽은 곳에서도 묻히지 않아요
+      if (WARP.on && !WARP.skip.includes('tris') && warpCovers(g.ox, g.oz, this.tile)) {
+        const ud = g.mat.userData, r = subdivBake(g.pos, g.col.length ? [{ a: g.col, n: 3 }] : [], 0, 0, ud.warpTol || 0.004, ud.warpTol ? 8 : 4, 't');
+        g.pos = r.pos; if (g.col.length) g.col = r.extra[0]; gy = r.gy;
+        if (ud.warpDrop) for (let i = 0; i < gy.length; i++) gy[i] -= ud.warpDrop;
+      }
       const geo = new THREE.BufferGeometry();
       const n = g.pos.length / 3, uv = new Float32Array(n * 2), pl = opts.planar || 8, lp = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -1225,6 +1292,7 @@ class Tris {
       geo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       if (g.col.length) geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
+      if (gy) { geo.computeBoundingSphere(); geo.computeBoundingBox(); for (let i = 0; i < n; i++) lp[i * 3 + 1] += gy[i]; markBaked(geo); } // 보이는지 판정은 평지 기준
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, g.mat);
       m.position.set(g.ox, 0, g.oz);
@@ -2160,6 +2228,16 @@ function aoSkirt(acc, b, n, ccw, w) {
     if (up) { v(a, 0); v(bq, 0); v(c, 1); v(a, 0); v(c, 1); v(d, 1); } else { v(a, 0); v(c, 1); v(bq, 0); v(a, 0); v(d, 1); v(c, 1); }
   }
 }
+// ⛰️ 건물 한 채를 더하고, 그 꼭짓점들이 올라갈 높이를 적어 둠 (바닥이 기울지 않게 건물은 통째로)
+function addBuildingGeoW(acc, i, h, mi, colHex) {
+  if (!WARP.on) return addBuildingGeo(acc, i, h, mi, colHex);
+  const n0 = []; for (let k = 0; k < BG.mats.length; k++) n0[k] = acc[k] ? acc[k].pos.length : 0;
+  addBuildingGeo(acc, i, h, mi, colHex);
+  const b = GJ.blds[i]; let lo = Infinity;
+  for (let k = 1; k + 1 < b.length; k += 2) { const v = warpHq(b[k], b[k + 1]); if (v < lo) lo = v; }
+  if (lo === Infinity) lo = 0;
+  for (let k = 0; k < BG.mats.length; k++) { const A = acc[k]; if (A && A.pos.length > n0[k]) (A.bk || (A.bk = [])).push(n0[k], A.pos.length, lo); }
+}
 function addBuildingGeo(acc, i, h, mi, colHex) {
   const b = GJ.blds[i], n = (b.length - 1) >> 1;
   const store = mi >= 20; if (store) mi -= 20;
@@ -2333,7 +2411,13 @@ function finishCell(c) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
     { const cl = g.col; for (let q = 0; q < cl.length; q++) { const v = cl[q]; cl[q] = v * v * (0.31 + 0.69 * v); } } // 색은 sRGB로 적었으니 화면 계산용(선형)으로 — 안 바꾸면 다 하얗게 바래 보임
     geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
-    geo.computeBoundingSphere(); freeOnUpload(geo);
+    geo.computeBoundingSphere();
+    if (WARP.on) { // ⛰️ 건물은 통째로 (가장 낮은 모서리 땅에 맞춰) 올리고, 전봇대 · 세워 둔 차는 꼭짓점마다
+      geo.computeBoundingBox(); const P = geo.attributes.position.array, bk = g.bk || []; let r = 0;
+      for (let q = 0; q < P.length; q += 3) { while (r < bk.length && q >= bk[r + 1]) r += 3; P[q + 1] += r < bk.length && q >= bk[r] ? bk[r + 2] : warpHq(P[q], P[q + 2]); }
+      markBaked(geo);
+    }
+    freeOnUpload(geo);
     const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi !== 11 && mi !== 12 && mi !== 16 && (mi < 4 || mi >= 6); m.receiveShadow = mi !== 11; if (mi === 11) m.renderOrder = -1;
     m.matrixAutoUpdate = false; m.updateMatrix();
     BG.scene.add(m); (c.meshes || (c.meshes = [])).push(m);
@@ -2353,7 +2437,7 @@ export function streamBuildings(px, pz, budgetMs = 5, maxR = Infinity) {
     }
     const c = BG.cur, it = c.items;
     const end = Math.min(it.length, c.pos + 4 * 60);
-    for (; c.pos < end; c.pos += 4) addBuildingGeo(c.acc, it[c.pos], it[c.pos + 1], it[c.pos + 2], it[c.pos + 3]);
+    for (; c.pos < end; c.pos += 4) addBuildingGeoW(c.acc, it[c.pos], it[c.pos + 1], it[c.pos + 2], it[c.pos + 3]);
     if (c.pos >= it.length) { finishCell(c); BG.cur = null; }
   }
   return BG.done >= BG.cells.length;
@@ -2363,7 +2447,7 @@ export function buildBuildingsNear(px, pz, r = 1200) {
   for (const c of BG.cells) {
     if (c.done || Math.hypot(c.cx - px, c.cz - pz) > r) continue;
     if (BG.cur === c) BG.cur = null;
-    c.acc = c.acc || []; for (let k = c.pos; k < c.items.length; k += 4) addBuildingGeo(c.acc, c.items[k], c.items[k + 1], c.items[k + 2], c.items[k + 3]);
+    c.acc = c.acc || []; for (let k = c.pos; k < c.items.length; k += 4) addBuildingGeoW(c.acc, c.items[k], c.items[k + 1], c.items[k + 2], c.items[k + 3]);
     c.pos = c.items.length; finishCell(c);
   }
 }
@@ -2384,6 +2468,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   if (CM) { GJ = CM; GP = CM.gp || { routes: [], pois: [] }; GH = GD = GB = GG = GI = GB2 = null; W.custom = CM; }
   if (!GJ) { progress(0.02, '광주 실제 지도 자료를 받는 중...'); [GJ, GH, GD, GP, GB, GG, GI, GB2] = await Promise.all([loadData('gjmap'), loadData('gjhwy').catch(() => null), loadData('hw_daejeon').catch(() => null), loadData('rp_gwangju').catch(() => null), loadData('hw_busan').catch(() => null), loadData('hw_daegu').catch(() => null), loadData('hw_incheon').catch(() => null), loadData('gjbld2').catch(() => null)]); }
   if (!CM && !GL && !(globalThis.localStorage && localStorage.dbgLU === 'off')) GL = await loadData('gjland').catch(() => null); // 🌾 땅 쓰임새 (논밭 · 숲 · 공단 …)
+  // ⛰️ 땅 높낮이 (실제 고도): 광주 지도에서만. 설정에서 끄거나(opts.terrain === false) 자료를 못 받으면 예전처럼 평지
+  { let dem = null;
+    if (!CM && opts.terrain !== false && !(globalThis.localStorage && localStorage.dbgWarp === 'off')) dem = await loadData('gjdem').catch((e) => { console.warn('땅 높낮이 자료 없음', e); return null; });
+    try { setWarpData(dem); } catch (e) { console.warn('땅 높낮이 실패', e); setWarpData(null); }
+    const SK = (globalThis.localStorage && localStorage.dbgWarpSkip) || ''; WARP.skip = SK;
+    Merger.bake = WARP.on && !SK.includes('merger') ? mergerBake : null; }
   // 실제 지도(오픈스트리트맵) 데이터가 있으면 그걸로 도로망을 만듦
   // 태블릿 가벼운 모드: 짧은 골목길(전체 길의 60%)은 빼고 만듦 → 차선 · 표지 · 메모리가 크게 줄어요
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
@@ -2444,6 +2534,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   if (W.osm && opts.lite && W.liteC && !CM) { const b = W.bounds, C = W.liteC, R = 6400, K = corrBox || { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }; W.bounds = { x0: Math.max(b.x0, Math.min(C.x - R, K.x0)), x1: Math.min(b.x1, Math.max(C.x + R, K.x1)), z0: Math.max(b.z0, Math.min(C.z - R, K.z0)), z1: Math.min(b.z1, Math.max(C.z + R, K.z1)) }; }
   else if (!CM) { const c0 = toXZ(35.068, 127.035), c1 = toXZ(35.258, 126.722); W.bounds = { x0: Math.min(c0.x, c1.x), x1: Math.max(c0.x, c1.x), z0: Math.min(c0.z, c1.z), z1: Math.max(c0.z, c1.z) }; }
   const B = W.bounds;
+  if (WARP.on && opts.lite) warpRegion(B.x0 - 800, B.z0 - 800, B.x1 + 800, B.z1 + 800); // 태블릿: 높낮이 조회 격자를 불러온 동네만큼만
   ogInit(B);
   // 🌾 땅 쓰임새 칸 지도 (8m) — 바닥 색 · 주변 숲 · 비닐하우스 · 묘지
   W.LU = null;
@@ -2504,7 +2595,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     chamfer(dist, TG.nx, TG.nz, TG.step);
     TG.road = dist;
-    const MW = CM ? [] : MOUNTAINS.map((m) => ({ ...toXZ(m.lat, m.lon), h: m.h, r: m.r * SCALE }));
+    const MW = CM || WARP.on ? [] : MOUNTAINS.map((m) => ({ ...toXZ(m.lat, m.lon), h: m.h, r: m.r * SCALE }));
     // 산마다 자기 범위(√6·r)만 계산 — 전체 격자 × 산 개수로 돌면 몇 초씩 걸림
     const h = new Float32Array(n);
     for (const m of MW) {
@@ -2541,10 +2632,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         }
       }
     }
+    // ⛰️ 실제 산: 길이 타는 면보다 솟은 만큼 (터널 위 능선은 위에서 만든 것과 큰 쪽)
+    if (WARP.on && !WARP.skip.includes('mtn')) for (let j = 0; j < TG.nz; j++) for (let i = 0; i < TG.nx; i++) { const v = hillH(TG.x0 + i * TG.step, TG.z0 + j * TG.step), k = j * TG.nx + i; if (v > h[k]) h[k] = v; }
     for (let k = 0; k < n; k++) {
       let v = h[k]; if (v <= 0) continue;
-      if (v > 0.5) { const i = k % TG.nx, j = (k / TG.nx) | 0; v *= 0.75 + fbm((TG.x0 + i * TG.step) * 0.006 + 2.1, (TG.z0 + j * TG.step) * 0.006 - 1.3) * 0.55; }
-      v *= smooth(8, 70, dist[k]);
+      if (v > 0.5 && !WARP.on) { const i = k % TG.nx, j = (k / TG.nx) | 0; v *= 0.75 + fbm((TG.x0 + i * TG.step) * 0.006 + 2.1, (TG.z0 + j * TG.step) * 0.006 - 1.3) * 0.55; }
+      v *= smooth(8, WARP.on ? 44 : 70, dist[k]);
       h[k] = v < 0.6 ? 0 : v;
     }
     // 길 위는 언덕이 덮지 않게: 길 가장자리에서 14m까지는 평지, 그 밖은 기울기 0.6까지만 올라가요
@@ -2607,7 +2700,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   mats.lawn = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
   // 잔디 얼룩: 넓은 범위로 색이 조금씩 달라지게 (짙은 풀 · 마른 풀 · 흙)
   for (const gm of [mats.grass, mats.lawn]) {
-    gm.onBeforeCompile = (sh) => {
+    gm.onBeforeCompile = (sh, rd) => {
+      warpHook(sh, rd, gm);
       Object.assign(sh.uniforms, LU_UNI);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;\nattribute float urb;\nvarying float vUrb;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xz;\nvUrb = urb;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -2641,7 +2735,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   }
   // 산 · 언덕: 잔디 재질 + 높이별 꼭짓점 색 (도시 포장 효과는 빼고 얼룩만)
   mats.mountainG = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, vertexColors: true });
-  mats.mountainG.onBeforeCompile = (sh) => {
+  mats.mountainG.onBeforeCompile = (sh, rd) => {
+    warpHook(sh, rd, mats.mountainG);
     Object.assign(sh.uniforms, LU_UNI);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -2661,6 +2756,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   mats.curb = new THREE.MeshStandardMaterial({ color: 0xb8b8b2, roughness: 0.9 });
   mats.dirt = new THREE.MeshStandardMaterial({ map: T.dirt, roughness: 1 });
   mats.water = new THREE.MeshStandardMaterial({ color: 0x2a6080, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.93, polygonOffset: true, polygonOffsetFactor: -1 });
+  mats.asphalt.userData.warpTol = 0.015; mats.asphalt.userData.warpDrop = 0.02; for (const k of ['sidewalk', 'lawn', 'concrete', 'water', 'grass']) if (mats[k]) mats[k].userData.warpTol = 0.015; // ⛰️ 굽은 땅에서 얼마나 잘게 나눌지
   mats.white = new THREE.MeshStandardMaterial({ color: 0xf0f0ea, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   mats.yellow = new THREE.MeshStandardMaterial({ color: 0xf2b51a, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   mats.red = new THREE.MeshStandardMaterial({ color: 0xa8443a, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -2744,7 +2840,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 
   // ---------- 땅 (구역별 색) ----------
   {
-    const step = 64;
+    const step = WARP.on && !WARP.skip.includes('ground') ? 48 : 64; // 높낮이가 있으면 땅을 더 촘촘히 (굽은 땅을 따라가게)
     const nx = Math.ceil((B.x1 - B.x0) / step), nz = Math.ceil((B.z1 - B.z0) / step);
     const g = new THREE.PlaneGeometry(B.x1 - B.x0, B.z1 - B.z0, nx, nz);
     g.rotateX(-Math.PI / 2); g.translate((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2);
@@ -2775,29 +2871,48 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // ---------- 산 지형 (높이가 있는 타일만) ----------
   {
     const TILE = 32; // 격자 칸 수 (16m × 32 = 512m)
+    // ⛰️ 실제 산은 넓어서: 길에서 먼 산속 타일은 32m 간격(삼각형 1/4), 길 가까운 타일만 16m (길 옆 비탈을 정확히)
+    const coarse = new Set(), tkey = (ti, tj) => ti * 100000 + tj;
+    if (WARP.on && TG.road) for (let tj = 0; tj < TG.nz - 1; tj += TILE) for (let ti = 0; ti < TG.nx - 1; ti += TILE) {
+      const ni = Math.min(TILE, TG.nx - 1 - ti), nj = Math.min(TILE, TG.nz - 1 - tj);
+      if (ni % 2 || nj % 2) continue;
+      let far = true;
+      for (let j = tj; j <= tj + nj && far; j++) for (let i = ti; i <= ti + ni; i++) if (TG.road[j * TG.nx + i] < 72) { far = false; break; }
+      if (far) coarse.add(tkey(ti, tj));
+    }
     for (let tj = 0; tj < TG.nz - 1; tj += TILE) for (let ti = 0; ti < TG.nx - 1; ti += TILE) {
       const ni = Math.min(TILE, TG.nx - 1 - ti), nj = Math.min(TILE, TG.nz - 1 - tj);
       let mxh = 0;
       for (let j = tj; j <= tj + nj; j++) for (let i = ti; i <= ti + ni; i++) mxh = Math.max(mxh, TG.h[j * TG.nx + i]);
       if (mxh < 0.8) continue;
-      const g = new THREE.PlaneGeometry(ni * TG.step, nj * TG.step, ni, nj);
+      const cs = coarse.has(tkey(ti, tj)) ? 2 : 1, gi = ni / cs, gj = nj / cs;
+      const g = new THREE.PlaneGeometry(ni * TG.step, nj * TG.step, gi, gj);
       g.rotateX(-Math.PI / 2);
       g.translate(TG.x0 + (ti + ni / 2) * TG.step, 0, TG.z0 + (tj + nj / 2) * TG.step);
       const pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color(), uvA = g.attributes.uv;
+      // 촘촘한 타일이 성긴 타일과 맞닿는 가장자리: 사이 점을 양옆 평균으로 맞춰 틈이 안 생기게
+      const nb = cs === 1 ? [coarse.has(tkey(ti - TILE, tj)), coarse.has(tkey(ti + TILE, tj)), coarse.has(tkey(ti, tj - TILE)), coarse.has(tkey(ti, tj + TILE))] : null;
+      const HT = (i, j) => TG.h[Math.min(TG.nz - 1, j) * TG.nx + Math.min(TG.nx - 1, i)];
       for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i), z = pos.getZ(i), hh = terrainH(x, z);
-        pos.setY(i, hh > 0.05 ? hh : -0.08);
+        const x = pos.getX(i), z = pos.getZ(i);
+        let hh = terrainH(x, z);
+        if (nb) {
+          const li = i % (gi + 1), lj = (i / (gi + 1)) | 0, I = ti + li, J = tj + lj;
+          if (((li === 0 && nb[0]) || (li === gi && nb[1])) && lj % 2) hh = (HT(I, J - 1) + HT(I, J + 1)) / 2;
+          else if (((lj === 0 && nb[2]) || (lj === gj && nb[3])) && li % 2) hh = (HT(I - 1, J) + HT(I + 1, J)) / 2;
+        }
+        pos.setY(i, hh > 0.05 ? hh : WARP.on ? -0.6 : -0.08);
         const n = fbm(x * 0.03, z * 0.03);
         // 땅과 같은 잔디 재질로: 낮은 언덕은 들판 빛, 높을수록 숲 · 바위 (예전엔 옅은 민트색 판처럼 보였어요)
         const fo = clamp((hh - 6) / 40, 0, 1);
-        if (hh > 220) c.setRGB(0.62 + n * 0.1, 0.6 + n * 0.1, 0.52 + n * 0.1);
+        if (hh > (WARP.on ? 700 : 220)) c.setRGB(0.62 + n * 0.1, 0.6 + n * 0.1, 0.52 + n * 0.1);
         else c.setRGB(0.74 + n * 0.1 - fo * 0.36, 0.78 + n * 0.1 - fo * 0.22, 0.66 - fo * 0.3);
         col.set([c.r, c.g, c.b], i * 3);
         uvA.setXY(i, x / 10, z / 10);
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.computeVertexNormals();
-      g.computeBoundingSphere(); g.computeBoundingBox(); freeOnUpload(g);
+      g.computeBoundingSphere(); g.computeBoundingBox(); if (WARP.on) bakeGeo(g); freeOnUpload(g);
       const m = new THREE.Mesh(g, mats.mountainG || mats.mountain); m.receiveShadow = true; scene.add(m);
     }
     for (let k = 0; k < 9000; k++) {
@@ -2991,7 +3106,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         obox(stat, mats.sidewalk, c.x, c.z, e.heading, swOf(e), s1 - s0, 0, 0.15);
         if (!cell && e.kind !== 'alley') W.walks.push({ e, side: sg, s0, s1 });
         // 다른 지역 칸: 가로수 (광주는 따로 심음)
-        if (cell && e.kind === 'city' && e.osm <= 3 && s1 - s0 > 14) for (let ss = s0 + 6; ss < s1 - 6; ss += 10) { const q = EP(e, ss, sg * (e.hw + swOf(e) - 0.8)); out.trees.push(q.x, q.z); }
+        if (cell && e.kind === 'city' && e.osm <= 3 && s1 - s0 > 14 && !e.tunnel && !e.mtn && !e.bridge) for (let ss = s0 + 6; ss < s1 - 6; ss += 10) { const q = EP(e, ss, sg * (e.hw + swOf(e) - 0.8)); out.trees.push(q.x, q.z); }
       }
     }
     // 나들목이 붙은 고가 교차점 근처는 벽·분리대를 비움 (연결로로 드나들 수 있게)
@@ -3953,9 +4068,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const pos = g.attributes.position, rp = UG.ramp;
     for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i); if (x > rp.x0 - 64 && x < rp.x1 + 64 && z > rp.z0 - 64 && z < rp.z1 + 64) pos.setY(i, -6); }
     pos.needsUpdate = true;
+    if (WARP.on && !WARP.skip.includes('ground')) bakeGround(g);
     // 땅을 2km 칸으로 나눠 화면에 보이는 칸만 그림 (꼭짓점은 함께 써서 메모리는 그대로)
     {
-      const gx = g.parameters.widthSegments, gz = g.parameters.heightSegments, T = 32, row = gx + 1;
+      const gx = g.parameters.widthSegments, gz = g.parameters.heightSegments, T = WARP.on ? 42 : 32, row = gx + 1;
       for (let tz = 0; tz < gz; tz += T) for (let tx = 0; tx < gx; tx += T) {
         const ex = Math.min(gx, tx + T), ez = Math.min(gz, tz + T), idx = [];
         for (let iy = tz; iy < ez; iy++) for (let ix = tx; ix < ex; ix++) {
@@ -4298,6 +4414,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const e = wk.e;
     const zk = zoneOf((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2);
     if ((zk === 'rural' || zk === 'ind') && (e.n || 1) < 2) continue;
+    if (e.tunnel || e.mtn || e.bridge || e.elevated) continue; // 터널 안 · 다리 위에는 나무를 심지 않아요
     for (let s = wk.s0 + 8; s < wk.s1 - 6; s += (e.n || 1) >= 2 ? 10 : 19) {
       const q = EP(e, s, wk.side * (e.hw + 1.3));
       if (!onAnyRoad(q.x, q.z, e)) trees.push([q.x, 0.15, q.z, rr(0.75, 1.05)]);
