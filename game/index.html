@@ -37,21 +37,22 @@
     <button id="btn-auto" class="adbtn" title="자율주행 (U)">🤖 자율주행</button>
     <button id="camname" title="카메라 바꾸기 (C)"></button>
     <button class="ico hidden" id="btn-god" title="👑 관리자 마음대로">👑</button>
-    <button class="ico" id="btn-music" title="음악 플레이어">🎵</button>
-    <button class="ico" id="btn-sw" title="운전석 스위치판 (문 · 하차벨 · 행선지판)">🎛</button>
+    <button class="ico" id="btn-music" title="음악 플레이어">🎵<small>음악</small></button>
+    <button class="ico" id="btn-sw" title="운전석 스위치판 (문 · 하차벨 · 행선지판)">🎛<small>스위치판</small></button>
     <span id="tr-more" class="hidden">
     <button class="ico" id="btn-vmax" title="최고속도 · 브레이크 세기">🚀<small>속도·브레이크</small></button>
     <button class="ico" id="btn-clu" title="계기판 고르기 · 만들기">📟<small>계기판</small></button>
     <button class="ico" id="btn-sky" title="시간 · 날씨 바로 바꾸기 (4)">🌦️<small>날씨</small></button>
     <button class="ico" id="btn-cam360" title="후방 카메라 · 서라운드뷰 (5)">📹<small>카메라</small></button>
-    <button class="ico" id="btn-mute" title="소리 끄기/켜기 (0)">🔊</button>
-    <button class="ico" id="btn-xtra" title="나머지 버튼 (크루즈 · 방송 · 버스 위치 · 도움말)">＋</button>
+    <button class="ico" id="btn-mute" title="소리 끄기/켜기 (0)">🔊<small>소리</small></button>
+    <button class="ico" id="btn-xtra" title="나머지 버튼 (크루즈 · 방송 · 버스 위치 · 도움말)">＋<small>더 많이</small></button>
     <span id="tr-xtra" class="hidden">
     <button id="btn-scc" class="adbtn" title="스마트 크루즈 컨트롤 (O)">⟳ SCC</button>
     <button class="ico hidden" id="btn-gap" title="배차 간격 (앞차 · 뒷차) 보기">🚌<small>배차</small></button>
     <button class="ico" id="btn-bc" title="방송 · 라디오">📢<small>방송</small></button>
     <button class="ico" id="btn-bis" title="버스 위치 · 노선 BIS (3)">🚏<small>버스 위치</small></button>
-    <button class="ico" id="btn-help" title="도움말">?</button>
+    <button class="ico" id="btn-hud" title="화면 간단히 / 자세히 바꾸기">🧹<small>화면</small></button>
+    <button class="ico" id="btn-help" title="도움말">?<small>도움말</small></button>
     </span>
     </span>
     <button class="ico" id="btn-more" title="버튼 더 보기">⋯</button>
@@ -110,6 +111,7 @@
       <button data-act="garage" title="정비·차고"><svg viewBox="0 0 40 40"><path d="M27 6a8 8 0 0 0-8 10L7 28l5 5 12-12a8 8 0 0 0 10-8l-5 3-4-1-1-4z" fill="currentColor"/></svg></button>
       <button data-act="mirror" title="사이드미러 (M)"><svg viewBox="0 0 40 40"><path d="M14 12h18a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H14z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 19H6M6 15v8" stroke="currentColor" stroke-width="3"/></svg></button>
       <button id="tt-open" title="혼자 기록 도전 (타임어택 · 내 최고 기록 유령차)" style="font-size:20px">⏱️</button>
+      <button data-act="ret" class="retonly" title="리타더 (Q) — 발을 떼면 엔진 쪽에서 감속" style="font-size:11px;font-weight:800;letter-spacing:-.5px">리타더</button>
       <button data-act="hazard" title="비상등 (V)"><svg viewBox="0 0 40 40"><path d="M20 6 L35 33 H5 Z" fill="none" stroke="#d42a2a" stroke-width="4"/></svg></button>
       <button data-act="horn" title="경적 (H)">📯</button>
       <button data-act="scc" title="스마트 크루즈 (O)"><svg viewBox="0 0 40 40"><path d="M8 26 A13 13 0 1 1 32 26" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 26 L28 14" stroke="currentColor" stroke-width="3"/><circle cx="20" cy="26" r="3" fill="currentColor"/></svg><small>SCC</small></button>
@@ -411,18 +413,23 @@
     <header><h1>일시정지</h1><span class="money-chip">💰 <b class="money-now"></b></span></header>
     <div class="menu-list">
       <button id="p-resume" class="primary big">▶ 계속하기</button>
-      <button id="p-photo">📸 사진 모드 (F2)</button>
-      <button id="p-nav">🧭 내비게이션 · 목적지 설정</button>
-      <button data-go="admin">🏢 버스 운영 관리자</button>
-      <button data-go="career">🚌 내 버스회사 키우기</button>
-      <button data-go="map">🗺️ 맵 이동 · 시간 · 날씨</button>
-      <button data-go="shop">🏬 차량 구매</button>
-      <button data-go="garage">🚗 내 차고</button>
-      <button data-go="busgarage">🚌 버스 차고</button>
-      <button data-go="busbuild" id="p-bb">🛠️ 버스 만들기</button>
+      <button id="p-menu">🏠 메인 메뉴로</button>
       <button data-go="settings">⚙️ 설정</button>
       <button data-go="help">❓ 조작법</button>
-      <button id="p-menu">🏠 메인 메뉴로</button>
+      <details class="p-more">
+        <summary>✨ 그 밖의 것 <small>지도 · 날씨 · 차고 · 회사 · 사진</small></summary>
+        <div class="menu-list">
+          <button data-go="map">🗺️ 맵 이동 · 시간 · 날씨</button>
+          <button id="p-nav">🧭 내비게이션 · 목적지 설정</button>
+          <button id="p-photo">📸 사진 모드 (F2)</button>
+          <button data-go="garage">🚗 내 차고</button>
+          <button data-go="busgarage">🚌 버스 차고</button>
+          <button data-go="shop">🏬 차량 구매</button>
+          <button data-go="career">🚌 내 버스회사 키우기</button>
+          <button data-go="busbuild" id="p-bb">🛠️ 버스 만들기</button>
+          <button data-go="admin">🏢 버스 운영 관리자</button>
+        </div>
+      </details>
     </div>
   </div>
 </section>

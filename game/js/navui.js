@@ -85,7 +85,7 @@ function renderNav() {
     const v = mapView(cv, view.cx, view.cz, view.sc);
     drawCityMap(cv, v, { player: me2, names: true, stops: true, cams: true, pin: picked });
     const g = cv.getContext('2d');
-    if (plans) for (const p of [...plans].reverse()) nav.drawMap(g, v.X, v.Y, p.r, p.mode.id === mode ? '#39c6ff' : 'rgba(160,180,200,.65)', p.mode.id === mode ? 6 : 4);
+    if (plans) for (const p of [...plans].reverse()) nav.drawMap(g, v.X, v.Y, p.r, p.mode.id === mode ? '#2f8cff' : 'rgba(120,138,165,.8)', p.mode.id === mode ? 6 : 4);
     else if (nav.active) nav.drawMap(g, v.X, v.Y);
     raf = requestAnimationFrame(loop);
   };

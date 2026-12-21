@@ -436,7 +436,7 @@ export class BusRouteMission {
       <div class="m-route" style="background:${this.route.color}">${this.route.id}</div>
       <div class="m-body">
         <div class="m-title">${this.title} · ${this.route.name}</div>
-        <div class="m-main">다음 정류장 <b>${st.name}</b> <span class="m-dist">${this.state === 'stopped' ? '정차 중' : Math.max(0, Math.round(-along)) + 'm'}</span></div>
+        <div class="m-main">다음 정류장 <b>${st.name}</b> <span class="m-dist">${this.state === 'stopped' ? '정차 중' : Math.max(0, Math.round(-along)) + 'm'}</span>${this.bell ? ' <span class="bell bell-s">🔔 내려요</span>' : ''}</div>
         <div class="m-sub">${guide}</div>
         <div class="m-stats">💳 ${won(busFare())} · 🧍 대기 ${st.waiting} · 🚌 탑승 ${this.onboard.length} · 정류장 ${this.idx}/${this.maxStops}${this.bell ? ' · <span class="bell">🔔 하차벨</span>' : ''}${sched !== null ? ` · ⏱️ ${sched > 0 ? '+' : ''}${Math.round(sched)}초` : ''}${this.opts.schedule ? ` · 😊 ${Math.round(this.stats.sat)}%` : ''}</div>
         ${this.gap ? this.gap.html() : ''}

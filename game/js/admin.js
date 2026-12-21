@@ -1118,11 +1118,11 @@ function editorTab(body, A) {
     const g = cv.getContext('2d');
     const wx0 = view.toWorld(cv.width, 0).x, wx1 = view.toWorld(0, 0).x, wz1 = view.toWorld(0, 0).z, wz0 = view.toWorld(0, cv.height).z;
     if (E.view.sc > 0.08) {
-      g.fillStyle = 'rgba(255,255,255,.6)';
+      g.fillStyle = 'rgba(40,70,120,.55)';
       for (const n of W.nodes) { if (n.x < wx0 || n.x > wx1 || n.z < wz0 || n.z > wz1 || !pickable(n)) continue; g.beginPath(); g.arc(view.X(n.x), view.Y(n.z), 3.5, 0, Math.PI * 2); g.fill(); }
-    } else { g.fillStyle = '#fff'; g.font = '700 14px sans-serif'; g.fillText('🔍 확대하면 누를 수 있는 교차로가 보여요', 16, 28); }
+    } else { g.font = '700 14px sans-serif'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText('🔍 확대하면 누를 수 있는 교차로가 보여요', 16, 28); g.fillStyle = '#27323f'; g.fillText('🔍 확대하면 누를 수 있는 교차로가 보여요', 16, 28); }
     if (!v.ok && E.pts.length > 1) { // 아직 못 이은 곳만 점선으로
-      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.setLineDash([8, 6]); g.beginPath();
+      g.strokeStyle = 'rgba(40,70,120,.8)'; g.lineWidth = 2.5; g.setLineDash([8, 6]); g.beginPath();
       E.pts.forEach((p, i) => (i ? g.lineTo(view.X(p[0]), view.Y(p[1])) : g.moveTo(view.X(p[0]), view.Y(p[1]))));
       g.stroke(); g.setLineDash([]);
     }

@@ -15,7 +15,13 @@ function guLabels() {
 }
 const BIG_PLACE = { es: 1, ms: 1, hs: 1, univ: 1, mall: 1, bakery: 1, hospital: 1, museum: 1, attraction: 1, stadium: 1 };
 const PLACE_DOT = { es: '#ffd400', ms: '#ffd400', hs: '#ffd400', school: '#ffd400', univ: '#ffb000', mall: '#ff7ab6', mart: '#ff7ab6', bakery: '#ffa86b', cafe: '#c89a6b', food: '#ff9a5a', hospital: '#ff5a5a' };
-const roadColor = (kind, up) => (kind === 'highway' ? '#f0c04a' : up ? '#e9d48a' : kind === 'alley' ? '#c9ccd0' : kind === 'rural' || kind === 'mountain' || kind === 'coast' ? '#e8e2c8' : '#eef0f2');
+// 🗺️ 지도 색 (밝은 요즘 지도): 연한 땅 · 흰 길 · 큰길은 연노랑 · 고속도로는 주황 · 물은 하늘색 · 공원은 연두
+export const MAPC = { land: '#e9edf1', rural: '#dfead6', park: '#c9e6c1', ind: '#e6e2da', apt: '#eeebe4', cbd: '#e4e7ee', water: '#a8d4f5', rail: '#9aa3ae', text: '#27323f', halo: 'rgba(255,255,255,.92)', me: '#1f7ae0' };
+const isMajor = (e) => e.kind !== 'alley' && e.kind !== 'highway' && (e.hw >= 6.4 || e.kind === 'rural' || e.kind === 'coast');
+export const roadColor = (kind, up, e) => (kind === 'highway' ? '#ffb95e' : up ? '#ffd88a' : kind === 'alley' ? '#ffffff' : e && isMajor(e) ? '#ffeaa3' : '#ffffff');
+export const roadCase = (kind, up, e) => (kind === 'highway' ? '#e08a2a' : up ? '#e0a84a' : e && isMajor(e) ? '#dcb85a' : '#b3bcc8');
+// 글자: 흰 테두리 + 진한 글씨 (밝은 지도에서 잘 보이게)
+const label = (g, t, x, y, col) => { g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = MAPC.halo; g.strokeText(t, x, y); g.fillStyle = col || MAPC.text; g.fillText(t, x, y); };
 
 export function mapView(cv, cx, cz, scale, bounds) {
   const w = cv.width, h = cv.height;
@@ -55,32 +61,37 @@ export function basemap() {
   const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const g = cv.getContext('2d');
   // 픽셀 (i,j) = 월드 (x0 + i*res, z0 + j*res)
-  const cell = 8; // px
-  for (let j = 0; j < ch; j += cell) for (let i = 0; i < cw; i += cell) {
-    const x = B.x0 + (i + cell / 2) * res, z = B.z0 + (j + cell / 2) * res;
+  // 땅 색 (용도 · 높이): 작은 그림에 칸마다 한 점씩 찍고 부드럽게 늘려요 → 네모난 계단 없이 번지듯
+  const cell = 8, sw = Math.ceil(cw / cell), sh = Math.ceil(ch / cell);
+  const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh; const sg = sm.getContext('2d');
+  for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) {
+    const x = B.x0 + (i + 0.5) * cell * res, z = B.z0 + (j + 0.5) * cell * res;
     const k = W.zoneOf ? W.zoneOf(x, z) : 'mixed';
     const hh = terrainH(x, z);
-    let c = k === 'rural' ? '#3f5a34' : k === 'park' || k === 'campus' ? '#3e6b3a' : k === 'ind' ? '#55524a' : k === 'apt' ? '#566158' : k === 'cbd' ? '#5c5f66' : '#4f5a4d';
-    if (hh > 2) { const t = Math.min(1, hh / 260); c = `rgb(${Math.round(52 + t * 70)},${Math.round(84 + t * 50)},${Math.round(44 + t * 50)})`; }
-    g.fillStyle = c; g.fillRect(i, j, cell + 0.5, cell + 0.5);
+    let c = k === 'rural' ? MAPC.rural : k === 'park' || k === 'campus' ? MAPC.park : k === 'ind' ? MAPC.ind : k === 'apt' ? MAPC.apt : k === 'cbd' ? MAPC.cbd : MAPC.land;
+    if (hh > 2) { const t = Math.min(1, hh / 260); c = `rgb(${Math.round(212 - t * 46)},${Math.round(232 - t * 30)},${Math.round(200 - t * 50)})`; } // 산: 높을수록 짙은 연두
+    sg.fillStyle = c; sg.fillRect(i, j, 1, 1);
   }
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(sm, 0, 0, sw * cell, sh * cell);
   g.save();
   g.scale(1 / res, 1 / res); g.translate(-B.x0, -B.z0);
   // 물
   g.lineCap = 'round'; g.lineJoin = 'round';
   for (const r of W.rivers || []) {
-    g.strokeStyle = '#3e6b3a'; g.lineWidth = r.hw * 2; g.beginPath(); r.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
-    g.strokeStyle = '#2f73a0'; g.lineWidth = r.hw * 1.24; g.stroke();
+    g.strokeStyle = MAPC.park; g.lineWidth = r.hw * 2; g.beginPath(); r.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
+    g.strokeStyle = MAPC.water; g.lineWidth = r.hw * 1.24; g.stroke();
   }
-  for (const wp of W.waterPolys || []) { g.fillStyle = '#2f73a0'; g.beginPath(); wp.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); }
-  for (const l of W.lakes || []) { g.fillStyle = '#2f73a0'; g.beginPath(); g.ellipse(l.x, l.z, l.rx, l.rz, l.rot, 0, Math.PI * 2); g.fill(); }
+  for (const wp of W.waterPolys || []) { g.fillStyle = MAPC.water; g.beginPath(); wp.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); }
+  for (const l of W.lakes || []) { g.fillStyle = MAPC.water; g.beginPath(); g.ellipse(l.x, l.z, l.rx, l.rz, l.rot, 0, Math.PI * 2); g.fill(); }
   // 철도
-  if (W.rail) { g.strokeStyle = '#3a332c'; g.lineWidth = 8; g.beginPath(); W.rail.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.strokeStyle = '#ddd'; g.lineWidth = 3; g.setLineDash([20, 20]); g.stroke(); g.setLineDash([]); }
+  if (W.rail) { g.strokeStyle = MAPC.rail; g.lineWidth = 8; g.beginPath(); W.rail.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([20, 20]); g.stroke(); g.setLineDash([]); }
   // 도로 (지상 먼저, 고가는 위에)
-  for (const pass of [0, 1]) for (const e of W.edges) {
-    const up = e.elevated || e.ramp; if ((pass === 1) !== up) continue;
-    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = e.hw * 2 + 6; g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke();
-    g.strokeStyle = roadColor(e.kind, up); g.lineWidth = Math.max(4, e.hw * 2); g.stroke();
+  for (const pass of [0, 1, 2, 3]) for (const e of W.edges) { // 0·1: 땅 위 길 (테두리 → 속), 2·3: 고가 (테두리 → 속)
+    const up = e.elevated || e.ramp; if ((pass >= 2) !== !!up) continue;
+    g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z);
+    if (pass % 2 === 0) { g.strokeStyle = roadCase(e.kind, up, e); g.lineWidth = Math.max(4, e.hw * 2) + (e.kind === 'alley' ? 3 : 5); } else { g.strokeStyle = roadColor(e.kind, up, e); g.lineWidth = Math.max(4, e.hw * 2); }
+    g.stroke();
   }
   g.restore();
   W.basemap = { canvas: cv, res };
@@ -94,16 +105,17 @@ function regionBasemap(R) {
   const cw = Math.ceil((B.x1 - B.x0) / res), ch = Math.ceil((B.z1 - B.z0) / res);
   const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const g = cv.getContext('2d');
-  g.fillStyle = '#4f5a4d'; g.fillRect(0, 0, cw, ch);
+  g.fillStyle = MAPC.land; g.fillRect(0, 0, cw, ch);
   g.save(); g.scale(1 / res, 1 / res); g.translate(-B.x0, -B.z0);
-  g.fillStyle = '#2f73a0';
+  g.fillStyle = MAPC.water;
   for (const wp of R.D.water || []) { g.beginPath(); for (let q = 1; q < wp.length; q += 2) (q === 1 ? g.moveTo(wp[q], wp[q + 1]) : g.lineTo(wp[q], wp[q + 1])); g.closePath(); g.fill(); }
   g.lineCap = 'round';
-  for (const pass of [0, 1]) for (const e of W.edges) {
+  for (const pass of [0, 1, 2, 3]) for (const e of W.edges) {
     if (e.reg !== R.id) continue;
-    const up = e.elevated || e.ramp; if ((pass === 1) !== up) continue;
-    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = e.hw * 2 + 6; g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke();
-    g.strokeStyle = roadColor(e.kind, up); g.lineWidth = Math.max(4, e.hw * 2); g.stroke();
+    const up = e.elevated || e.ramp; if ((pass >= 2) !== !!up) continue;
+    g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z);
+    if (pass % 2 === 0) { g.strokeStyle = roadCase(e.kind, up, e); g.lineWidth = Math.max(4, e.hw * 2) + (e.kind === 'alley' ? 3 : 5); } else { g.strokeStyle = roadColor(e.kind, up, e); g.lineWidth = Math.max(4, e.hw * 2); }
+    g.stroke();
   }
   g.restore();
   R.basemap = { canvas: cv, res };
@@ -115,7 +127,7 @@ export function drawCityMap(cv, view, layers = {}) {
   const { w, h, sc, X, Y } = view;
   const B = W.bounds;
   g.save();
-  g.fillStyle = '#22372a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#dfe7ee'; g.fillRect(0, 0, w, h); // 지도 밖 (연한 회청색)
   if (B) {
     const bm = basemap();
     g.save();
@@ -130,7 +142,14 @@ export function drawCityMap(cv, view, layers = {}) {
       // 멀리서 볼 때: 고속도로 · 도시 간 도로만
       if (!W._hwyEdges || W._hwyEdges.n !== W.edges.length) { W._hwyEdges = W.edges.filter((e) => e.kind === 'highway' || e.corr || e.kind === 'ic'); W._hwyEdges.n = W.edges.length; }
       g.lineCap = 'round';
-      for (const e of W._hwyEdges) { g.strokeStyle = '#f2b63c'; g.lineWidth = Math.max(2.2 / sc, e.hw * 2); g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke(); }
+      // 멀리서도 도시 뼈대가 보이게: 작은 길(회색 실선) → 큰길(노랑, 테두리 있음) → 고속도로(주황)
+      if (!W._artEdges || W._artEdges.n !== W.edges.length) { W._artEdges = W.edges.filter((e) => isMajor(e) && !e.corr); W._minEdges = W.edges.filter((e) => e.kind === 'city' && !isMajor(e) && !e.corr); W._artEdges.n = W.edges.length; }
+      const inV = (e) => !(Math.max(e.a.x, e.b.x) < vx0 || Math.min(e.a.x, e.b.x) > vx1 || Math.max(e.a.z, e.b.z) < vz0 || Math.min(e.a.z, e.b.z) > vz1);
+      if (sc > 0.02) {
+        g.strokeStyle = '#b4bdc9'; g.lineWidth = 1 / sc; g.beginPath(); for (const e of W._minEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke();
+        for (const pass of [0, 1]) { g.strokeStyle = pass ? '#ffd766' : '#b98f25'; g.lineWidth = (pass ? 1.6 : 3) / sc; g.beginPath(); for (const e of W._artEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke(); }
+      }
+      for (const e of W._hwyEdges) { g.strokeStyle = '#f09a3a'; g.lineWidth = Math.max(2.2 / sc, e.hw * 2); g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke(); }
     }
     if (sc > 0.35) {
       g.lineCap = 'round';
@@ -138,15 +157,18 @@ export function drawCityMap(cv, view, layers = {}) {
       for (const pass of [0, 1]) for (const e of W.edges) {
         const up = e.elevated || e.ramp; if ((pass === 1) !== up) continue;
         if (Math.max(e.a.x, e.b.x) < wx0 - 50 || Math.min(e.a.x, e.b.x) > wx1 + 50 || Math.max(e.a.z, e.b.z) < wz0 - 50 || Math.min(e.a.z, e.b.z) > wz1 + 50) continue;
-        g.strokeStyle = roadColor(e.kind, up); g.lineWidth = Math.max(2 / sc, e.hw * 2); g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke();
+        g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z);
+        g.strokeStyle = roadCase(e.kind, up, e); g.lineWidth = Math.max(2 / sc, e.hw * 2) + 2.2 / sc; g.stroke();
+        g.strokeStyle = roadColor(e.kind, up, e); g.lineWidth = Math.max(2 / sc, e.hw * 2); g.stroke();
       }
     }
     // 노선
     if (layers.routes) for (const { route, color, width } of layers.routes) {
-      g.strokeStyle = color || route.color; g.lineWidth = (width || 3) / sc; g.lineJoin = 'round'; g.globalAlpha = 0.92;
+      g.lineJoin = 'round'; g.lineCap = 'round';
       g.beginPath();
       route.links.forEach((L, i) => { const o = L.median / 2 + L.n * 1.6; const ax = L.from.x + L.right.x * o, az = L.from.z + L.right.z * o, bx = L.to.x + L.right.x * o, bz = L.to.z + L.right.z * o; if (!i) g.moveTo(ax, az); else g.lineTo(ax, az); g.lineTo(bx, bz); });
-      g.stroke(); g.globalAlpha = 1;
+      g.strokeStyle = '#ffffff'; g.lineWidth = ((width || 3) + 2.4) / sc; g.stroke(); // 흰 테두리 → 밝은 지도에서 노선이 또렷
+      g.strokeStyle = color || route.color; g.lineWidth = (width || 3) / sc; g.stroke();
       if (layers.routeStops) for (const st of route.stops || []) { g.fillStyle = '#fff'; g.strokeStyle = color || route.color; g.lineWidth = 2 / sc; g.beginPath(); g.arc(st.door.x, st.door.z, 4 / sc, 0, Math.PI * 2); g.fill(); g.stroke(); }
     }
     g.restore();
@@ -155,13 +177,13 @@ export function drawCityMap(cv, view, layers = {}) {
   if (layers.gu !== false && view.cz < 60000) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = `900 ${Math.max(14, Math.min(44, 300 * sc))}px "Noto Sans KR", sans-serif`;
-    for (const [n, x, z] of guLabels()) { g.fillStyle = 'rgba(255,255,255,.26)'; g.fillText(n, X(x), Y(z)); }
+    for (const [n, x, z] of guLabels()) { g.fillStyle = 'rgba(70,95,130,.2)'; g.fillText(n, X(x), Y(z)); }
   }
   // 도로 이름 (같은 이름은 가장 긴 구간에 한 번)
   if (layers.names !== false && sc > 0.12) {
     if (!W._nameEdges) {
       const best = new Map();
-      for (const e of W.edges) { if (!e.name || e.ramp || e.gen) continue; const b = best.get(e.name); if (!b || e.len > b.len) best.set(e.name, e); }
+      for (const e of W.edges) { if (!e.name || e.ramp || e.gen || e.unnamed) continue; const b = best.get(e.name); if (!b || e.len > b.len) best.set(e.name, e); }
       W._nameEdges = [...best.values()];
     }
     g.font = `700 ${Math.round(Math.min(15, 10 + sc * 6))}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -172,13 +194,12 @@ export function drawCityMap(cv, view, layers = {}) {
       let ang = Math.atan2(Y(e.b.z) - Y(e.a.z), X(e.b.x) - X(e.a.x));
       if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
       g.save(); g.translate(px, py); g.rotate(ang);
-      g.lineWidth = 3; g.strokeStyle = 'rgba(20,30,40,.85)'; g.strokeText(e.name, 0, 0);
-      g.fillStyle = e.kind === 'highway' ? '#ffe08a' : '#fff'; g.fillText(e.name, 0, 0);
+      label(g, e.name, 0, 0, e.kind === 'highway' ? '#a85a08' : '#5b6675');
       g.restore();
     }
   }
   // 정류장
-  if (layers.stops && sc > 0.6) for (const st of W.stops) { g.fillStyle = '#4bb048'; g.fillRect(X(st.curb.x) - 2, Y(st.curb.z) - 2, 4, 4); }
+  if (layers.stops && sc > 0.6) for (const st of W.stops) { g.fillStyle = '#2f9a4a'; g.beginPath(); g.arc(X(st.curb.x), Y(st.curb.z), 2.6, 0, Math.PI * 2); g.fill(); }
   // 명소
   if (layers.pois !== false) {
     g.font = `700 ${sc > 0.5 ? 12 : 11}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
@@ -189,9 +210,9 @@ export function drawCityMap(cv, view, layers = {}) {
       if (l.place && (layers.places === false || sc < (layers.places ? 0.18 : 0.55) || (l.place === 'park' && sc < 0.8))) continue;
       const px = X(l.x), py = Y(l.z);
       if (px < -60 || px > w + 60 || py < -20 || py > h + 20) continue;
-      g.fillStyle = l.poi ? '#ffcf5a' : '#36d1c4'; g.beginPath(); g.arc(px, py, 3.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = l.poi ? '#f2a51c' : '#14a39a'; g.beginPath(); g.arc(px, py, 3.2, 0, Math.PI * 2); g.fill();
       if (l.place) { g.fillStyle = PLACE_DOT[l.place] || '#ffcf5a'; g.beginPath(); g.arc(px, py, 3.6, 0, Math.PI * 2); g.fill(); }
-      if ((sc > 0.16 && !l.place) || (l.place && sc > (BIG_PLACE[l.place] ? 0.42 : 0.8)) || /역$|시청|경기장|공항|전당/.test(l.name)) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(l.name, px + 1, py - 5); g.fillStyle = '#fff'; g.fillText(l.name, px, py - 6); }
+      if ((sc > 0.16 && !l.place) || (l.place && sc > (BIG_PLACE[l.place] ? 0.42 : 0.8)) || /역$|시청|경기장|공항|전당/.test(l.name)) label(g, l.name, px, py - 6);
     }
   }
   if (layers.subway) layers.trainCount = drawSubway(g, view, { city: layers.subway === true ? null : layers.subway });
@@ -202,18 +223,19 @@ export function drawCityMap(cv, view, layers = {}) {
   if (layers.player) {
     const p = layers.player, px = X(p.x), py = Y(p.z);
     g.save(); g.translate(px, py); if (p.heading !== undefined) g.rotate(-p.heading);
-    g.fillStyle = '#36d1c4'; g.strokeStyle = '#fff'; g.lineWidth = 2.5;
+    g.fillStyle = 'rgba(31,122,224,.18)'; g.beginPath(); g.arc(0, 0, 17, 0, Math.PI * 2); g.fill();
+    g.fillStyle = MAPC.me; g.strokeStyle = '#fff'; g.lineWidth = 2.5;
     g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke();
     g.restore();
   }
   // 나침반 · 축척
-  g.fillStyle = 'rgba(10,18,26,.75)'; g.beginPath(); g.arc(w - 26, 26, 18, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#ff4d3d'; g.beginPath(); g.moveTo(w - 26, 12); g.lineTo(w - 20, 26); g.lineTo(w - 32, 26); g.fill();
-  g.fillStyle = '#fff'; g.font = '800 10px sans-serif'; g.textAlign = 'center'; g.fillText('N', w - 26, 38);
+  g.fillStyle = 'rgba(255,255,255,.94)'; g.strokeStyle = 'rgba(40,55,75,.25)'; g.lineWidth = 1; g.beginPath(); g.arc(w - 26, 26, 18, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = '#e5483b'; g.beginPath(); g.moveTo(w - 26, 12); g.lineTo(w - 20, 26); g.lineTo(w - 32, 26); g.fill();
+  g.fillStyle = MAPC.text; g.font = '800 10px sans-serif'; g.textAlign = 'center'; g.fillText('N', w - 26, 38);
   // 축척 (게임 거리 → 실제 거리 표시)
   const m = sc > 0.6 ? 100 : sc > 0.3 ? 200 : sc > 0.1 ? 500 : 1000;
-  g.fillStyle = 'rgba(10,18,26,.75)'; g.fillRect(10, h - 28, m * sc + 54, 20);
-  g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, h - 14); g.lineTo(16 + m * sc, h - 14); g.stroke();
-  g.fillStyle = '#fff'; g.font = '700 11px "Noto Sans KR", sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? m / 1000 + 'km' : m + 'm', 22 + m * sc, h - 13);
+  g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(10, h - 28, m * sc + 54, 20);
+  g.strokeStyle = MAPC.text; g.lineWidth = 2; g.beginPath(); g.moveTo(16, h - 14); g.lineTo(16 + m * sc, h - 14); g.stroke();
+  g.fillStyle = MAPC.text; g.font = '700 11px "Noto Sans KR", sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? m / 1000 + 'km' : m + 'm', 22 + m * sc, h - 13);
   g.restore();
 }

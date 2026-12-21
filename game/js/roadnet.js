@@ -235,14 +235,38 @@ function pairGaps(map, base) {
   for (const [wi, a] of per) { a.sort((p, q) => p - q); gaps[wi] = a[Math.floor(a.length / 2)]; }
   return gaps;
 }
+// 🏷️ 지도 자료에 이름이 없는 길: 예전엔 '로' · '길' · '대로' 한 글자짜리 이름이 그대로 화면에 나왔어요.
+//  → 같은 방향으로 곧게 이어진 옆 조각의 이름을 물려받고 (여러 번 되풀이해 줄줄이), 끝까지 없으면 '큰길 · 도로 · 길'
+const DN_GEN = new Set(['대로', '로', '길']);
+function fillRoadNames(list) {
+  const dirFrom = (e, nd) => { const o = e.a === nd ? e.b : e.a; return Math.atan2(o.x - nd.x, o.z - nd.z); };
+  const turn = (p, q) => { let d = Math.abs(p - q) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d; return Math.abs(d - Math.PI); }; // 0 = 곧게 이어짐
+  let todo = list.filter((e) => DN_GEN.has(e.name));
+  for (const e of todo) e.unnamed = true;
+  for (let pass = 0; pass < 12 && todo.length; pass++) {
+    const next = [], got = [];
+    for (const e of todo) {
+      let best = null, bd = 0.6;
+      for (const nd of [e.a, e.b]) { const d0 = dirFrom(e, nd); for (const c of nd.edges) { if (c === e || c.unnamed || !c.name || c.ramp || c.kind === 'alley' || c.kind === 'highway' || c.kind === 'ic') continue; const d = turn(d0, dirFrom(c, nd)); if (d < bd) { bd = d; best = c; } } }
+      if (best) got.push([e, best.name]); else next.push(e);
+    }
+    if (!got.length) break;
+    for (const [e, nm] of got) { e.name = nm; e.unnamed = false; }
+    todo = next;
+  }
+  for (const e of todo) e.name = e.name === '대로' ? '큰길' : e.name === '로' ? '도로' : '길';
+  return todo.length;
+}
 // 다른 지역(서울 등) 실제 지도를 도로망에 덧붙임
 export function appendNetworkOSM(map, reg) {
   const r = ingestOSM(map, reg);
+  fillRoadNames(r.edges);
   for (const e of r.edges) addEdgeToGrid(e);
   return r;
 }
 export function buildNetworkOSM(map) {
   const hts = ingestOSM(map, 'gwangju');
+  W.noNameRoads = fillRoadNames(W.edges);
   W.mtnTunnels = hts.mtn; W.underpasses = hts.under; W.overpasses = hts.over;
   // 기준점(옛 지도 이름) → 가장 가까운 실제 교차로
   const pool = W.nodes.filter((nd) => nd.edges.length >= 3 && nd.edges.some((e) => e.osm <= 4 && e.kind === 'city' && !e.bridge && !e.tunnel) && !nd.edges.some((e) => e.kind === 'ic' || e.kind === 'highway'));

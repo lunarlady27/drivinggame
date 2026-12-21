@@ -80,7 +80,7 @@ export function makeHeadUnit(theme = 'ccnc_h', wide = false) {
     g.fillStyle = C.land; g.fillRect(x0, y0, w, h);
     g.setTransform(a, b, cc, d, ax - (a * px + cc * pz), ay - (b * px + d * pz));
     let bm = null; try { bm = W.bounds ? basemap() : null; } catch (e) { bm = null; }
-    if (bm && W.bounds) { g.globalAlpha = s.light ? 0.16 : 0.2; const B = W.bounds; g.drawImage(bm.canvas, B.x0, B.z0, bm.canvas.width * bm.res, bm.canvas.height * bm.res); g.globalAlpha = 1; }
+    if (bm && W.bounds) { g.globalAlpha = s.light ? 0.5 : 0.07; const B = W.bounds; g.drawImage(bm.canvas, B.x0, B.z0, bm.canvas.width * bm.res, bm.canvas.height * bm.res); g.globalAlpha = 1; }
     const R0 = Math.hypot(w, h) / k * 0.75;
     const list = [...edgesIn(px, pz, R0)].filter((e) => !(s.level !== 'hwy' && e.elevated && false));
     const minW = 2.2 / k;

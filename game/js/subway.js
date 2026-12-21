@@ -97,7 +97,7 @@ export function drawSubway(g, view, opts = {}) {
   g.save();
   g.lineCap = 'round'; g.lineJoin = 'round';
   for (const L of lines) {
-    g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 6.5; g.beginPath();
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 7; g.beginPath();
     L.pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.stroke();
     g.strokeStyle = L.color; g.lineWidth = 4; g.stroke();
   }
@@ -109,7 +109,7 @@ export function drawSubway(g, view, opts = {}) {
     const px = X(s.x), py = Y(s.z);
     if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
     g.fillStyle = '#fff'; g.strokeStyle = L.color; g.lineWidth = 2.2; g.beginPath(); g.arc(px, py, 4, 0, Math.PI * 2); g.fill(); g.stroke();
-    if (showName && !drawn.has(s.name)) { drawn.add(s.name); g.fillStyle = 'rgba(0,0,0,.65)'; g.fillText(s.name, px + 1, py - 7); g.fillStyle = '#fff'; g.fillText(s.name, px, py - 8); }
+    if (showName && !drawn.has(s.name)) { drawn.add(s.name); g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(255,255,255,.92)'; g.strokeText(s.name, px, py - 8); g.fillStyle = '#27323f'; g.fillText(s.name, px, py - 8); }
   }
   // 열차
   const trains = trainsNow(opts.t, city);

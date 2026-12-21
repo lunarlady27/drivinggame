@@ -602,7 +602,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a8';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a9';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -713,7 +713,7 @@ function linksFromStops(list0, step = 1, keep = []) {
     //    정류장 자료가 가는 길 · 오는 길 같은 자리로 찍힌 곳에서 오는 길이 그 일방통행을 타려고 큰 고리를 한 번 더 돌았어요)
     {
       const all = C, groups = []; C = [];
-      const generic = (nm) => !nm || nm.length <= 1 || nm === '골목길' || nm === '대로' || nm === '도로';
+      const generic = (nm) => !nm || nm.length <= 1 || nm === '골목길' || nm === '대로' || nm === '도로' || nm === '큰길';
       for (const c of all) {
         const g = groups.find((G) => Math.abs(angDiff(G[0].L.heading, c.L.heading)) < 0.7 && ((!generic(c.L.edge.name) && G[0].L.edge.name === c.L.edge.name) || G.some((m) => m.L.to === c.L.from || m.L.from === c.L.to || m.L.from === c.L.from || m.L.to === c.L.to)));
         if (g) { g.push(c); continue; }

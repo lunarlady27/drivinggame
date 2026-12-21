@@ -35,7 +35,7 @@ import { DuoMission } from './duo.js';
 import { stampTick, renderStampBook, stampCount, STAMPS } from './stamps.js';
 import { openDepot } from './depot.js';
 import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, customRoutesForRegion, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
-import { drawCityMap, mapView, basemap, cityAt, cityBox } from './mapdraw.js';
+import { drawCityMap, mapView, basemap, cityAt, cityBox, MAPC, roadColor, roadCase } from './mapdraw.js';
 import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Hazards } from './hazards.js';
@@ -89,6 +89,7 @@ addEventListener('pagehide', bootOk);
 const Q = S.settings.quality;
 // 태블릿 · 폰 + 낮음: 더 가볍게 (화면 해상도 1배 · 보이는 거리 짧게 · 거울 · 카메라 덜 자주)
 const LITE = Q === 'low' && (isTouch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+globalThis.__rkLite = LITE; // 태블릿: 계기판 그림을 작게 (자주 다시 그려도 가볍게)
 let ULTRA = false; try { const u = JSON.parse(localStorage.getItem('rk_ultra') || 'null'); ULTRA = LITE && !!u && Date.now() - u.t < 3 * 24 * 3600e3; } catch (e) { /* 무시 */ } // 화면이 한 번 사라졌으면 더 가볍게
 const QF = Q === 'high' ? 1 : Q === 'medium' ? 0.8 : ULTRA ? 0.32 : LITE ? 0.42 : 0.55; // 보이는 거리 비율
 
@@ -522,7 +523,12 @@ function setPlayer(own) {
     const wide = hasOpt(own, 'wide');
     const hu = makeHeadUnit(huTheme(spec), wide);
     obj.huMesh.material = hu.mat; obj.hu = hu;
-    if (wide) { obj.huMesh.scale.set(0.44, 0.154, 1); obj.huMesh.position.x -= 0.05; obj.huMesh.position.y -= 0.01; }
+    if (wide) {
+      obj.huMesh.scale.set(0.44, 0.154, 1); obj.huMesh.position.x -= 0.09; obj.huMesh.position.y -= 0.01; // 계기판 집과 겹치지 않게 조수석 쪽으로
+      // 넓은 화면에 맞는 받침판 (화면이 허공에 떠 보이지 않게)
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.5 }));
+      bp.scale.set(0.47, 0.225, 0.024); bp.position.copy(obj.huMesh.position); bp.quaternion.copy(obj.huMesh.quaternion); bp.translateZ(-0.0135); obj.body.add(bp);
+    }
     if (hasOpt(own, 'ambient') && obj.cockpit) {
       const k = obj.cockpit, am = new THREE.MeshBasicMaterial({ color: hu.accent });
       const strip = new THREE.Mesh(new THREE.BoxGeometry(k.W * 0.8, 0.008, 0.008), am);
@@ -703,7 +709,7 @@ function onSpeedCamera(c, kmh) {
   audio.beep && audio.beep();
   fine(amt, `📸 과속 단속 카메라! 제한 ${c.limit}km/h · ${Math.round(kmh)}km/h (+${over})`);
 }
-function toggleBigMap(on) { G.bigMap = on; $('#bigmap').classList.toggle('hidden', !on); }
+function toggleBigMap(on) { G.bigMap = on; G.bigMapNow = on; $('#bigmap').classList.toggle('hidden', !on); } // 열자마자 바로 그림 (느린 기기에서 빈 지도가 잠깐 보이지 않게)
 
 $('#btn-pause').onclick = () => pause();
 $('#btn-nav').onclick = () => openNav();
@@ -719,7 +725,7 @@ $('#btn-help').onclick = () => { pause(); show('help'); };
 function applyMute() {
   const m = !!S.settings.mute;
   audio.setMuted(m);
-  for (const id of ['#btn-mute', '#t-mute']) { const b = $(id); if (b) { b.textContent = m ? '🔇' : '🔊'; b.classList.toggle('off', m); } }
+  for (const id of ['#btn-mute', '#t-mute']) { const b = $(id); if (b) { b.innerHTML = (m ? '🔇' : '🔊') + (id === '#btn-mute' ? '<small>소리</small>' : ''); b.classList.toggle('off', m); } }
 }
 function toggleMute() { S.settings.mute = !S.settings.mute; applyMute(); saveSoon(); toast(S.settings.mute ? '🔇 소리를 껐어요' : '🔊 소리를 켰어요', 'info', 1200); }
 $('#btn-mute').onclick = (e) => { e.stopPropagation(); toggleMute(); };
@@ -891,9 +897,20 @@ $('#btn-music').onclick = () => { audio.init(); $('#musicp').classList.toggle('h
 $('#musicp').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'), sg = e.target.closest('[data-song]'); if (e.target.closest('.mp-x')) { $('#musicp').classList.add('hidden'); return; } if (b) mpCmd(b.dataset.mp); if (sg) { try { BC().stopMusic(); } catch (er) { /* */ } mp3.pausedAt = 0; mp3.play(+sg.dataset.song); } });
 $('#musicp .mp-vol').oninput = (e) => mp3.setVol(+e.target.value);
 $('#np-pill').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'); if (b) mpCmd(b.dataset.mp); else { $('#musicp').classList.remove('hidden'); mpRender(); } });
+// 🧹 간단 화면 (기본): 꼭 필요한 것만 — 길 이름 · 다음 정류장 · 지도 · 속도. 음악 · 스위치판은 ⋯ 안으로, 리타더는 아래 ▼ 안으로
+function applyHudSimple() {
+  const on = S.settings.hudSimple !== false, tr = $('#topRight'), more = $('#tr-more');
+  document.body.classList.toggle('hud-s', on);
+  for (const id of on ? ['btn-sw', 'btn-music'] : ['btn-music', 'btn-sw']) { const b = document.getElementById(id); if (!b) continue; if (on) more.prepend(b); else tr.insertBefore(b, more); }
+  const hb = $('#btn-hud'); if (hb) hb.classList.toggle('on', !on);
+}
+applyHudSimple();
+$('#btn-hud').onclick = () => { S.settings.hudSimple = S.settings.hudSimple === false; save(); applyHudSimple(); toast(S.settings.hudSimple ? '🧹 간단 화면 — 꼭 필요한 것만 보여요' : '🔎 자세한 화면 — 모든 정보를 보여요', 'info', 2200); };
 $('#btn-more').onclick = () => { const m = $('#tr-more'); m.classList.toggle('hidden'); $('#btn-more').classList.toggle('on', !m.classList.contains('hidden')); if (m.classList.contains('hidden')) { $('#tr-xtra').classList.add('hidden'); $('#btn-xtra').classList.remove('on'); } };
 // ＋: 덜 쓰는 버튼(크루즈 · 배차 · 방송 · 버스 위치 · 도움말)은 한 번 더 눌러야 나와요 — 평소엔 5개만
-$('#btn-xtra').onclick = () => { const m = $('#tr-xtra'); m.classList.toggle('hidden'); $('#btn-xtra').classList.toggle('on', !m.classList.contains('hidden')); $('#btn-xtra').textContent = m.classList.contains('hidden') ? '＋' : '－'; };
+$('#btn-xtra').onclick = () => { const m = $('#tr-xtra'); m.classList.toggle('hidden'); $('#btn-xtra').classList.toggle('on', !m.classList.contains('hidden')); $('#btn-xtra').innerHTML = m.classList.contains('hidden') ? '＋<small>더 많이</small>' : '－<small>접기</small>'; };
+// 간단 화면: ⋯ 상자에서 하나를 고르면 상자는 닫혀요 (고른 창을 가리지 않게)
+$('#tr-more').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !document.body.classList.contains('hud-s') || b.id === 'btn-xtra' || b.id === 'btn-mute' || b.id === 'btn-hud') return; setTimeout(() => { if (!$('#tr-more').classList.contains('hidden')) $('#btn-more').click(); }, 0); }, true); // 캡처 단계: 단추 쪽에서 전파를 막아도 닫히게
 $('#btn-gap').onclick = () => { G.gapOn = !G.gapOn; $('#btn-gap').classList.toggle('on', G.gapOn); if (!G.gapOn) $('#bisdock').classList.add('hidden'); };
 $('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hidden'); $('#btn-sw').classList.toggle('on', !el.classList.contains('hidden')); swRender(); };
 $('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
@@ -1015,27 +1032,20 @@ const _dc = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
 function dashOverlay() {
   const P = G.P, o = P && P.obj;
-  const on0 = () => !P.onFoot && !G.photo && G.state === 'play' && CAMS[G.camMode][0] === 'driver' && S.settings.dashHi !== false;
-  const on = o && o.dashMesh && o.dash && on0();
-  const huOk = o && o.hu && o.huMesh && on0();
+  const drv = !!o && !P.onFoot && !G.photo && G.state === 'play' && CAMS[G.camMode][0] === 'driver';
+  const huOk = drv && o.hu && o.huMesh;
   if (huOk) placeOverlay(huHi, o.huMesh, o.hu.canvas); else if (huHi.style.display !== 'none') huHi.style.display = 'none';
-  if (!on) { window.__dashWhy = 'off'; if (G.dashShrunk && o && o.dashMesh) { o.dashMesh.visible = true; if (o.dashHood) o.dashHood.visible = true; G.dashShrunk = false; } if (dashHi.style.display !== 'none') dashHi.style.display = 'none'; return; }
-  // 계기판은 운전석 3D 계기판 자리에 붙여요 → 고개를 돌리면 실제처럼 차 안에 그대로 있어요 (화면에 붙어 따라오지 않게)
-  const m = o.dashMesh;
-  m.visible = true; if (o.dashHood) o.dashHood.visible = P.spec.type === 'bus'; // 승용차는 계기판 갓이 바늘을 가려서 숨김
-  if (dashHi.style.maskImage) dashHi.style.webkitMaskImage = dashHi.style.maskImage = '';
-  // 화면 위 겹침 그림은 고개를 돌리면 원근이 어긋나서 쓰지 않고, 3D 계기판 그대로 (선명하게: 비등방 필터)
-  {
-    // 버스·승용차 모두: 계기판 그림을 3D 자리 위에 그대로 덮어 그림 (핸들 위로 보이고 선명, 고개 돌리면 차 안에 붙어서 같이 움직임)
-    m.visible = !placeOverlay(dashHi, m, o.dash.tex.userData.canvas);
-    window.__dashWhy = 'overlay';
-    G.dashLift = P.spec.type === 'bus' ? 0.03 : 0.04;
-    if (dashHi.style.display !== 'none') return;
+  // 계기판은 3D 그대로 — 대시보드 안에 박혀 있고 운전대 너머로 보여요.
+  //  (예전엔 같은 그림을 화면 위에 겹쳐 그려서, 운전대 · 계기판 갓보다 앞에 '떠 있는' 것처럼 보였어요)
+  const hi = drv && o.dashMesh && o.dash && S.settings.dashHi === true; // 겹쳐 그리기는 설정에서 켰을 때만
+  if (o && o.dashMesh) {
+    o.dashMesh.visible = hi ? !placeOverlay(dashHi, o.dashMesh, o.dash.tex.userData.canvas) : true;
+    if (o.dashHood) o.dashHood.visible = P.spec.type === 'bus' || !drv; // 승용차는 계기판 갓이 바늘을 가려서 운전석 시점에선 숨김
+    if (drv && o.dash) { const tx = o.dash.tex; if (tx.anisotropy !== MAXANI) { tx.anisotropy = MAXANI; tx.needsUpdate = true; } }
   }
-  if (dashHi.style.display !== 'none') dashHi.style.display = 'none';
-  const tx = o.dash.tex; if (tx.anisotropy !== MAXANI) { tx.anisotropy = MAXANI; tx.needsUpdate = true; }
-  window.__dashWhy = '3d';
-  G.dashLift = P.spec.type === 'bus' ? 0.03 : 0.04; // 앞 유리 너머 길이 주로 보이고, 계기판은 아래쪽에 살짝
+  if (!hi && dashHi.style.display !== 'none') dashHi.style.display = 'none';
+  window.__dashWhy = hi ? 'overlay' : drv ? '3d' : 'off';
+  if (drv) G.dashLift = P.spec.type === 'bus' ? 0.03 : 0.04; // 앞 유리 너머 길이 주로 보이고, 계기판은 아래쪽에 살짝
 }
 
 // 엔진 연기 · 사진 모드
@@ -1072,7 +1082,7 @@ cv.addEventListener('pointerup', () => { drag = null; });
 cv.addEventListener('wheel', (e) => { G.zoom = clamp(G.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.45, 3); }, { passive: true });
 
 // ===================== 운전석 버튼 · 기어 · 페달 · 핸들 =====================
-const ACT = { more: 'more', garage: 'garage', key: 'KeyI', park: 'KeyB', lights: 'KeyL', wiper: 'KeyK', cabin: 'KeyJ', door0: 'Digit1', door1: 'Digit2', blinkL: 'KeyZ', hazard: 'KeyV', blinkR: 'KeyX', mirror: 'KeyM', cam: 'KeyC', scc: 'KeyO', auto: 'KeyU', sccup: 'Equal', sccdn: 'Minus'};
+const ACT = { more: 'more', garage: 'garage', key: 'KeyI', park: 'KeyB', lights: 'KeyL', wiper: 'KeyK', cabin: 'KeyJ', door0: 'Digit1', door1: 'Digit2', blinkL: 'KeyZ', hazard: 'KeyV', blinkR: 'KeyX', mirror: 'KeyM', cam: 'KeyC', scc: 'KeyO', auto: 'KeyU', sccup: 'Equal', sccdn: 'Minus', ret: 'KeyQ' };
 document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => {
   const a = b.dataset.act;
   if (a === 'horn') {
@@ -1583,7 +1593,7 @@ function expressify(R) {
   if (stops.length < 2 || !pass.length) return R;
   return { ...R, stops, passStops: pass, express: true, stopLinks: new Set(stops.map((st) => st.link.id)) };
 }
-function pause() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); show('pause'); }
+function pause() { if (G.state !== 'play') return; G.state = 'pause'; audio.engine({ on: false }); audio.horn(false); { const d = document.querySelector('#s-pause .p-more'); if (d) d.open = false; } try { toggleSky(false); } catch (e) { /* 아직 준비 전 */ } show('pause'); }
 // 주행 중 🔧 → 구성(튜닝) 창: 지금 타는 차(회사 버스 포함)에 바로 적용
 function openCfg() {
   if (G.state !== 'play' || !G.P || G.P.onFoot) return;
@@ -1734,7 +1744,7 @@ const app = {
   navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
   stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
   inGame: () => G.state === 'play' || G.state === 'pause',
-  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
+  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); applyHudSimple(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
   env: () => env,
   isLite: () => !!LITE,
@@ -1771,7 +1781,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2446,7 +2456,8 @@ function syncPlayerModel(dt, blinkOn = false) {
   for (const sp of P.spots) sp.intensity = P.lights ? 260 : 0;
   for (const w of o.wipers) w.rotation.z = P.wiper ? -1.45 + (0.5 - 0.5 * Math.cos(P.wiperPh)) * 1.35 : lerp(w.rotation.z, -1.45, 0.2);
   const dashHiOn = dashHi.style.display === 'block';
-  if (o.dash && G.frame % (dashHiOn ? 2 : Q === 'low' ? 10 : 5) === 0) {
+  const dashDrv = CAMS[G.camMode][0] === 'driver'; // 운전석 시점: 바늘이 부드럽게 움직이게 자주 그림 (다른 시점은 가끔)
+  if (o.dash && G.frame % (dashHiOn ? 2 : dashDrv ? (Q === 'low' ? 4 : 2) : Q === 'low' ? 10 : 5) === 0) {
     o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
     if (G.sweepT > 0) G.sweepT -= dt;
   }
@@ -2457,7 +2468,7 @@ function syncPlayerModel(dt, blinkOn = false) {
     const short = innerHeight < 620, hasM = !!(mc && mc.innerHTML && mc.offsetParent);
     document.body.classList.toggle('shortmis', short && hasM);
     // 운전석 시점 + 미션: 앞유리를 가리지 않게 미션 카드는 왼쪽 정보판 아래로, 큰 내비 카드 · 안내 막대는 숨김 (미션 카드에 같은 정보)
-    const drvM = document.body.dataset.cam === 'driver' && hasM;
+    const drvM = document.body.dataset.cam === 'driver' && hasM && S.settings.hudSimple === false; // 간단 화면: 어느 시점이든 안내판 자리가 같아요 (위 가운데)
     document.body.classList.toggle('drvmis', drvM);
     // 내비 카드는 숨기지 않고 오른쪽으로 (BIS 단말기가 있으면 그 아래)
     const side = drvM || (short && hasM);
@@ -2475,7 +2486,13 @@ function syncPlayerModel(dt, blinkOn = false) {
       if (mR && mR.height && mR.top < innerHeight * 0.4 && mR.right > innerWidth - 12 - nW) bot = Math.max(bot, mR.bottom);
       const t = Math.round((bot + 8) / hz) + 'px';
       if (nv.style.top !== t) nv.style.top = t;
-    } else if (nv && nv.style.top) nv.style.top = '';
+    } else if (nv) {
+      // 간단 화면: 왼쪽 위 정보판이 작아졌으니 내비 카드 · 단속 알림을 그 바로 아래로 붙여요
+      let t = '';
+      if (document.body.classList.contains('hud-s')) { const tl = document.getElementById('topLeft'), r = tl && tl.offsetParent ? tl.getBoundingClientRect() : null, hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1; if (r && r.height) t = Math.round((r.bottom + 10) / hz) + 'px'; }
+      if (nv.style.top !== t) nv.style.top = t;
+      const cw = document.getElementById('camwarn'); if (cw && cw.style.top !== t) cw.style.top = t;
+    }
     // 패드(터치) 화면: 미니맵이 오른쪽 위라 BIS 단말기 · 내비 카드에 가려짐 → 단말기 왼쪽으로 비켜 줌
     const mmE = document.getElementById('minimap'), bdE = document.getElementById('bisdock');
     if (mmE) {
@@ -2513,7 +2530,7 @@ function syncPlayerModel(dt, blinkOn = false) {
     if (nb) {
       const drv = document.body.dataset.cam === 'driver', r = mc && mc.offsetParent && mc.innerHTML ? mc.getBoundingClientRect() : null;
       // 운전석 시점(미션 없음): 안내 막대를 앞유리 대신 오른쪽 지도 아래로
-      const mm = document.getElementById('minimap-wrap'), mr = mm && mm.offsetParent ? mm.getBoundingClientRect() : null;
+      const mm = document.getElementById('minimap'), mr = mm && mm.offsetParent ? mm.getBoundingClientRect() : null;
       const side = drv && !r && mr && mr.height;
       const top = side ? Math.round(mr.bottom + 10) + 'px' : drv && r && r.height ? Math.round(r.bottom + 8) + 'px' : '';
       if (nb.style.top !== top) nb.style.top = top;
@@ -2936,14 +2953,14 @@ function updateHud(dt) {
   const gear = !P.engine ? 'OFF' : sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : sim.mg + '단') : P.gearMode !== 'auto' ? P.gearMode : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? (key('Space') || P.park ? 'P' : 'N') : P.spec.ev ? 'D' : 'D' + sim.gearN;
   const camN = CAMS[G.camMode][0];
   // 운전석 시점엔 계기판이 보이니까 앞유리 가운데 큰 속도 글씨는 빼요 (앞을 가려서)
-  const hs = $('#hudspeed'), showHs = !P.onFoot && showPads && camN !== 'driver' && camN !== 'interior' && camN !== 'svm';
+  const hs = $('#hudspeed'), showHs = !P.onFoot && showPads && camN !== 'driver' && (camN !== 'interior' || S.settings.hudSimple !== false) && camN !== 'svm'; // 실내 시점: 계기판이 안 보이니 작은 속도 알약은 보여 줘요
   hs.classList.toggle('hidden', !showHs);
   if (showHs) { hs.firstChild.textContent = Math.round(kmh); $('#hudgear').textContent = gear; }
   if (G.frame % 10 === 0) {
     const bo = (G.simT % 0.75) < 0.4;
-    const on = { scc: autod.mode === 1, auto: autod.mode === 2, key: P.engine, park: P.park, lights: P.lights, wiper: P.wiper > 0, cabin: P.cabin, door0: P.obj.doors[0]?.target > 0, door1: P.obj.doors[1]?.target > 0, blinkL: (P.blink === -1 || P.hazard) && bo, hazard: P.hazard, blinkR: (P.blink === 1 || P.hazard) && bo, mirror: G.mirrorsOn };
+    const on = { scc: autod.mode === 1, auto: autod.mode === 2, key: P.engine, park: P.park, lights: P.lights, wiper: P.wiper > 0, cabin: P.cabin, door0: P.obj.doors[0]?.target > 0, door1: P.obj.doors[1]?.target > 0, blinkL: (P.blink === -1 || P.hazard) && bo, hazard: P.hazard, blinkR: (P.blink === 1 || P.hazard) && bo, mirror: G.mirrorsOn, ret: !!P.retarder };
     $('#btn-scc').classList.toggle('on', autod.mode === 1); $('#btn-auto').classList.toggle('on', autod.mode === 2);
-    document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => { b.classList.toggle('on', !!on[b.dataset.act]); if (b.classList.contains('busonly')) b.style.display = P.obj.doors.length ? '' : 'none'; });
+    document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => { b.classList.toggle('on', !!on[b.dataset.act]); if (b.classList.contains('busonly')) b.style.display = P.obj.doors.length ? '' : 'none'; else if (b.classList.contains('retonly')) b.style.display = P.spec.type === 'bus' && !P.spec.ev ? '' : 'none'; });
     const eff = P.gearMode !== 'auto' ? P.gearMode : (P.park || key('Space')) && sim.kmh < 0.5 ? 'P' : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? 'N' : 'D';
     document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.classList.toggle('sel', b.dataset.g === eff || (b.dataset.g === 'auto' && P.gearMode === 'auto')));
   }
@@ -2959,7 +2976,8 @@ function updateHud(dt) {
   sg.fillText(P.spec.ev ? '출력' : 'RPM', bx - 8, h - 24); sg.fillText(P.spec.ev ? '배터리' : '연료', bx - 8, h - 8);
   // 미니맵
   if (G.frame % 2 === 0) drawMinimap();
-  if (G.bigMap && G.frame % 10 === 0) {
+  if (G.bigMap && (G.bigMapNow || G.frame % 10 === 0)) {
+    G.bigMapNow = false;
     const bm = $('#bigmap-canvas');
     const pp = app.playerPose();
     const city = cityAt(pp.x, pp.z);
@@ -3024,7 +3042,7 @@ function updateHudProj(info) {
   const camName = CAMS[G.camMode][0];
   const isBusH = P.spec.type === 'bus' && !!(G.mission && G.mission.route);
   // 버스 운행 중엔 화면을 줄이고 필요한 것만 앞유리 HUD에 간단히 (다음 정류장 · 속도 · 제한속도 · 벨 · 배차)
-  const on = !P.onFoot && (isBusH || (P.spec.type !== 'bus' && hasOpt(P.own, 'hud'))) && camName === 'driver' && !(transit && transit.riding);
+  const on = !P.onFoot && ((isBusH && S.settings.hudSimple === false) || (P.spec.type !== 'bus' && hasOpt(P.own, 'hud'))) && camName === 'driver' && !(transit && transit.riding); // 간단 화면: 버스는 길 위에 글자를 띄우지 않고 위쪽 안내판 하나로
   document.body.classList.toggle('bushud', on && isBusH);
   const rec = !P.onFoot && P.spec.type !== 'bus' && hasOpt(P.own, 'bcam');
   const re = $('#recdot'); if (re.classList.contains('hidden') === rec) re.classList.toggle('hidden', !rec);
@@ -3034,7 +3052,7 @@ function updateHudProj(info) {
   // 앞유리에 붙은 것처럼: 운전석 눈 앞 (차 방향 기준) 지점을 화면에 투영
   {
     const sim = P.sim, s = Math.sin(sim.heading), c = Math.cos(sim.heading);
-    const ahead = P.spec.type === 'bus' ? 2.0 : 2.6, drop = P.spec.type === 'bus' ? 0.3 : 0.4; // AR 화살표와 겹치지 않게 보닛 바로 위
+    const ahead = P.spec.type === 'bus' ? 2.0 : 2.6, drop = P.spec.type === 'bus' ? 0.3 : 0.2; // AR 화살표와 겹치지 않게 보닛 바로 위
     _hp.set(camera.position.x + s * ahead, camera.position.y - drop, camera.position.z + c * ahead).project(camera);
     const inView = _hp.z < 1 && Math.abs(_hp.x) < 1.1 && Math.abs(_hp.y) < 1.1;
     el.style.left = ((_hp.x + 1) / 2 * 100).toFixed(2) + '%';
@@ -3110,8 +3128,9 @@ function laneIcon(k) {
   return `<svg viewBox="0 0 40 40">${parts.join('')}</svg>`;
 }
 function drawMinimap() {
+  // 🗺️ 요즘 내비 모양: 모서리가 둥근 네모 · 밝은 지도 · 가는 방향이 위 · 내 차는 아래쪽 (앞길이 더 많이 보이게)
   const P = G.P, sim = P.sim;
-  const w = mini.width, h = mini.height, cx = w / 2, cy = h / 2;
+  const w = mini.width, h = mini.height, cx = w / 2, cy = h * 0.64;
   const px = P.onFoot ? P.px : sim.x, pz = P.onFoot ? P.pz : sim.z;
   const th = CAMS[G.camMode][0] === 'free' ? G.free.yaw : P.onFoot ? G.camHeading + G.lookYaw : sim.heading;
   const s = w / 520 * (sim.kmh > 70 ? 0.7 : 1);
@@ -3119,74 +3138,93 @@ function drawMinimap() {
   const a = -s * c, b = -s * sn, cc = s * sn, d = -s * c;
   mg.setTransform(1, 0, 0, 1, 0, 0);
   mg.clearRect(0, 0, w, h);
+  mg.fillStyle = MAPC.land; mg.fillRect(0, 0, w, h);
   mg.save();
-  mg.beginPath(); mg.arc(cx, cy, w / 2 - 2, 0, Math.PI * 2); mg.clip();
-  mg.fillStyle = '#1d2b22'; mg.fillRect(0, 0, w, h);
   mg.setTransform(a, b, cc, d, cx - (a * px + cc * pz), cy - (b * px + d * pz));
+  mg.lineCap = 'round'; mg.lineJoin = 'round';
   {
     const bm = basemap(), B = W.bounds;
     mg.drawImage(bm.canvas, B.x0, B.z0, bm.canvas.width * bm.res, bm.canvas.height * bm.res);
-    mg.lineCap = 'round';
-    const R0 = 320 / s * (w / 520);
-    for (const pass of [0, 1]) for (const e of W.edges) {
-      const up = e.elevated || e.ramp; if ((pass === 1) !== up) continue;
+    // 가까운 길은 또렷하게 다시 (테두리 → 속)
+    const R0 = 380 / s * (w / 520), near = drawMinimap.near || (drawMinimap.near = []); near.length = 0;
+    for (const e of W.edges) {
       if (Math.min(e.a.x, e.b.x) > px + R0 || Math.max(e.a.x, e.b.x) < px - R0 || Math.min(e.a.z, e.b.z) > pz + R0 || Math.max(e.a.z, e.b.z) < pz - R0) continue;
-      mg.strokeStyle = e.kind === 'highway' ? '#c9a24a' : up ? '#b8a46a' : e.kind === 'alley' ? '#757a80' : '#8b9096';
-      mg.lineWidth = e.hw * 2; mg.beginPath(); mg.moveTo(e.a.x, e.a.z); mg.lineTo(e.b.x, e.b.z); mg.stroke();
+      near.push(e);
+    }
+    // 같은 색 · 같은 굵기끼리 한 번에 그려요 (길 조각마다 따로 그리면 느린 기기에서 버벅임)
+    const grp = drawMinimap.grp || (drawMinimap.grp = new Map());
+    for (const pass of [0, 1, 2, 3]) {
+      for (const a2 of grp.values()) a2.length = 0;
+      for (const e of near) {
+        const up = e.elevated || e.ramp; if ((pass >= 2) !== !!up) continue;
+        const key = pass % 2 === 0 ? (e._mk0 || (e._mk0 = roadCase(e.kind, up, e) + '|' + (e.hw * 2 + 3).toFixed(1))) : (e._mk1 || (e._mk1 = roadColor(e.kind, up, e) + '|' + (e.hw * 2).toFixed(1)));
+        let a2 = grp.get(key); if (!a2) grp.set(key, (a2 = [])); a2.push(e);
+      }
+      for (const [key, a2] of grp) {
+        if (!a2.length) continue;
+        const i = key.indexOf('|'); mg.strokeStyle = key.slice(0, i); mg.lineWidth = +key.slice(i + 1);
+        mg.beginPath(); for (const e of a2) { mg.moveTo(e.a.x, e.a.z); mg.lineTo(e.b.x, e.b.z); } mg.stroke();
+      }
     }
   }
   const mm = G.mission?.minimap?.() || {};
   if (mm.path) {
-    mg.strokeStyle = mm.color; mg.lineWidth = 5; mg.globalAlpha = 0.85; mg.beginPath();
+    mg.beginPath();
     mm.path.forEach((l, i) => { const o = l.median / 2 + (l.n - 0.5) * 3.3; const ax = l.from.x + l.right.x * o, az = l.from.z + l.right.z * o, bx = l.to.x + l.right.x * o, bz = l.to.z + l.right.z * o; if (!i) mg.moveTo(ax, az); else mg.lineTo(ax, az); mg.lineTo(bx, bz); });
-    mg.closePath(); mg.stroke(); mg.globalAlpha = 1;
-    for (const st of mm.stops) { mg.fillStyle = st === mm.current ? '#ffb21a' : '#fff'; mg.beginPath(); mg.arc(st.door.x, st.door.z, st === mm.current ? 9 : 5, 0, Math.PI * 2); mg.fill(); }
+    mg.closePath();
+    mg.strokeStyle = '#fff'; mg.lineWidth = 13 / s * 0.5; mg.stroke(); // 흰 테두리
+    mg.strokeStyle = mm.color; mg.lineWidth = 8 / s * 0.5; mg.stroke();
+    for (const st of mm.stops) { const cur = st === mm.current; mg.fillStyle = cur ? '#ff9d0a' : '#fff'; mg.strokeStyle = cur ? '#fff' : mm.color; mg.lineWidth = (cur ? 3 : 2.4) / s * 0.5; mg.beginPath(); mg.arc(st.door.x, st.door.z, (cur ? 12 : 7) / s * 0.5, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
   }
-  if (nav && nav.active) nav.drawWorld(mg, 6);
-  for (const c of W.cams || []) if (Math.abs(c.x - px) < 400 && Math.abs(c.z - pz) < 400) { mg.fillStyle = '#ff4d3d'; mg.fillRect(c.x - 4, c.z - 4, 8, 8); }
+  if (nav && nav.active) nav.drawWorld(mg, 9 / s * 0.5);
+  for (const c of W.cams || []) if (Math.abs(c.x - px) < 400 && Math.abs(c.z - pz) < 400) { mg.fillStyle = '#e5483b'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc(c.x, c.z, 5, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
   if (train.obj.group.visible) { mg.strokeStyle = '#1f6fc2'; mg.lineWidth = 6; mg.beginPath(); const tp = train.points(); tp.forEach((q, i) => (i ? mg.lineTo(q.x, q.z) : mg.moveTo(q.x, q.z))); mg.stroke(); }
-  for (const c of W.crossings) { mg.fillStyle = W.crossDown[c.id] ? '#ff4d3d' : '#f2c418'; mg.fillRect(c.x - 5, c.z - 5, 10, 10); }
-  if (mp.active) for (const a3 of mp.agents()) { mg.fillStyle = '#ff7ad9'; mg.beginPath(); mg.arc(a3.x, a3.z, 7, 0, Math.PI * 2); mg.fill(); }
-  for (const a2 of traffic.cars) if (a2.active) { mg.fillStyle = a2.isBus ? '#4bb048' : '#d9dde2'; mg.fillRect(a2.x - 2.5, a2.z - 2.5, 5, 5); }
+  for (const c of W.crossings) { mg.fillStyle = W.crossDown[c.id] ? '#e5483b' : '#f2b21a'; mg.fillRect(c.x - 5, c.z - 5, 10, 10); }
+  if (mp.active) for (const a3 of mp.agents()) { mg.fillStyle = '#ff5fc8'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc(a3.x, a3.z, 7, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
+  for (const a2 of traffic.cars) if (a2.active) { mg.fillStyle = a2.isBus ? '#2f9a4a' : '#8a95a5'; mg.beginPath(); mg.arc(a2.x, a2.z, a2.isBus ? 3.6 : 2.8, 0, Math.PI * 2); mg.fill(); }
   // 같은 노선 버스 위치 (앞차 주황 · 뒷차 보라 · 나머지 노선 색)
   if (G.mission && G.mission.gap && G.mission.gap.info) {
     const gp = G.mission.gap;
     for (const b of gp.fleet()) {
       const q = gp.pointAt(b.d); if (Math.abs(q.x - px) > 900 || Math.abs(q.z - pz) > 900) continue;
-      mg.fillStyle = b.rel === 'front' ? '#ff8a3d' : b.rel === 'rear' ? '#b07cff' : gp.R.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / s;
+      mg.fillStyle = b.rel === 'front' ? '#ff8a3d' : b.rel === 'rear' ? '#9a62f5' : gp.R.color; mg.strokeStyle = '#fff'; mg.lineWidth = 2 / s;
       mg.beginPath(); mg.arc(q.x, q.z, 7 / s, 0, Math.PI * 2); mg.fill(); mg.stroke();
     }
   }
-  for (const z of W.zones) if (z.type === 'fuel' || z.type === 'ev') { mg.fillStyle = z.type === 'ev' ? '#4aa3ff' : '#ff6b3d'; mg.fillRect((z.x0 + z.x1) / 2 - 6, (z.z0 + z.z1) / 2 - 6, 12, 12); }
+  for (const z of W.zones) if (z.type === 'fuel' || z.type === 'ev') { mg.fillStyle = z.type === 'ev' ? '#2f8ae6' : '#f2742b'; mg.strokeStyle = '#fff'; mg.lineWidth = 2.5; mg.beginPath(); mg.arc((z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 7, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
   mg.setTransform(1, 0, 0, 1, 0, 0);
+  // 화면 밖에 있는 것은 테두리에 화살표로 (네모 안쪽으로 당겨서)
+  const edge = (wx, wz, m) => {
+    let sx = a * (wx - px) + cc * (wz - pz), sy = b * (wx - px) + d * (wz - pz);
+    const k = Math.max(Math.abs(sx) / (sx > 0 ? w - cx - m : cx - m), Math.abs(sy) / (sy > 0 ? h - cy - m : cy - m));
+    const out = k > 1; if (out) { sx /= k; sy /= k; }
+    return { x: cx + sx, y: cy + sy, out, ang: Math.atan2(sy, sx) };
+  };
+  const tri = (q, r) => { mg.moveTo(q.x + Math.cos(q.ang) * r, q.y + Math.sin(q.ang) * r); mg.lineTo(q.x + Math.cos(q.ang + 2.4) * r, q.y + Math.sin(q.ang + 2.4) * r); mg.lineTo(q.x + Math.cos(q.ang - 2.4) * r, q.y + Math.sin(q.ang - 2.4) * r); };
   // 목표
   const tg = mm.target || (nav && nav.active && nav.route ? nav.route.goalPt : null);
   if (tg) {
-    const dx = tg.x - px, dz = tg.z - pz;
-    let sx = a * dx + cc * dz, sy = b * dx + d * dz;
-    const rr = w / 2 - 14, dd = Math.hypot(sx, sy);
-    const out = dd > rr;
-    if (out) { sx = (sx / dd) * rr; sy = (sy / dd) * rr; }
-    mg.fillStyle = '#ffb21a'; mg.strokeStyle = '#000'; mg.lineWidth = 2;
-    mg.beginPath();
-    if (out) { const ang = Math.atan2(sy, sx); mg.moveTo(cx + sx + Math.cos(ang) * 10, cy + sy + Math.sin(ang) * 10); mg.lineTo(cx + sx + Math.cos(ang + 2.4) * 10, cy + sy + Math.sin(ang + 2.4) * 10); mg.lineTo(cx + sx + Math.cos(ang - 2.4) * 10, cy + sy + Math.sin(ang - 2.4) * 10); }
-    else mg.arc(cx + sx, cy + sy, 8, 0, Math.PI * 2);
+    const q = edge(tg.x, tg.z, 16);
+    mg.fillStyle = '#ff9d0a'; mg.strokeStyle = '#fff'; mg.lineWidth = 2.5;
+    mg.beginPath(); if (q.out) tri(q, 11); else mg.arc(q.x, q.y, 8, 0, Math.PI * 2);
     mg.closePath(); mg.fill(); mg.stroke();
   }
-  // 👥 멀리 있는 친구: 미니맵 테두리에 분홍 화살표 (어느 쪽에 있는지)
+  // 👥 멀리 있는 친구: 테두리에 분홍 화살표 (어느 쪽에 있는지)
   if (mp.active) for (const f of mp.agents()) {
-    let sx = a * (f.x - px) + cc * (f.z - pz), sy = b * (f.x - px) + d * (f.z - pz); const rr2 = w / 2 - 12, dd2 = Math.hypot(sx, sy);
-    if (dd2 <= rr2) continue;
-    sx = (sx / dd2) * rr2; sy = (sy / dd2) * rr2; const an = Math.atan2(sy, sx);
-    mg.fillStyle = '#ff7ad9'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath();
-    mg.moveTo(cx + sx + Math.cos(an) * 9, cy + sy + Math.sin(an) * 9); mg.lineTo(cx + sx + Math.cos(an + 2.4) * 9, cy + sy + Math.sin(an + 2.4) * 9); mg.lineTo(cx + sx + Math.cos(an - 2.4) * 9, cy + sy + Math.sin(an - 2.4) * 9);
-    mg.closePath(); mg.fill(); mg.stroke();
+    const q = edge(f.x, f.z, 14); if (!q.out) continue;
+    mg.fillStyle = '#ff5fc8'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); tri(q, 9); mg.closePath(); mg.fill(); mg.stroke();
   }
-  // 내 차
-  mg.fillStyle = '#36d1c4'; mg.strokeStyle = '#fff'; mg.lineWidth = 2.5;
-  mg.beginPath(); mg.moveTo(cx, cy - 14); mg.lineTo(cx + 9, cy + 10); mg.lineTo(cx, cy + 5); mg.lineTo(cx - 9, cy + 10); mg.closePath(); mg.fill(); mg.stroke();
+  // 내 차 (파란 화살표 + 옅은 동그라미)
+  mg.fillStyle = 'rgba(31,122,224,.16)'; mg.beginPath(); mg.arc(cx, cy, 24, 0, Math.PI * 2); mg.fill();
+  mg.fillStyle = MAPC.me; mg.strokeStyle = '#fff'; mg.lineWidth = 3; mg.lineJoin = 'round';
+  mg.beginPath(); mg.moveTo(cx, cy - 15); mg.lineTo(cx + 10, cy + 11); mg.lineTo(cx, cy + 5); mg.lineTo(cx - 10, cy + 11); mg.closePath(); mg.fill(); mg.stroke();
+  // 북쪽 표시 (지도가 돌아가므로): 테두리 근처의 작은 N
+  {
+    const q = edge(px, pz + 1e5, 17);
+    mg.fillStyle = 'rgba(255,255,255,.95)'; mg.strokeStyle = 'rgba(40,55,75,.22)'; mg.lineWidth = 1; mg.beginPath(); mg.arc(q.x, q.y, 11, 0, Math.PI * 2); mg.fill(); mg.stroke();
+    mg.fillStyle = '#e5483b'; mg.font = '900 13px sans-serif'; mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText('N', q.x, q.y + 1);
+  }
   mg.restore();
-  mg.strokeStyle = 'rgba(255,255,255,0.5)'; mg.lineWidth = 3; mg.beginPath(); mg.arc(cx, cy, w / 2 - 2, 0, Math.PI * 2); mg.stroke();
 }
 
 // ===================== 채팅 =====================

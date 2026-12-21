@@ -993,6 +993,7 @@ function renderSettings() {
     <label>시간 흐름 ${sel('st-time', [['0', '멈춤'], ['1', '실제 시간'], ['30', '빠르게 (1초=30초)'], ['120', '아주 빠르게 (1초=2분)']], st.timeSpeed)}</label>
     <label>소리 크기 <input type="range" id="st-vol" min="0" max="1" step="0.05" value="${st.volume}"></label>
     <label>버스 안내 방송 (음성) ${sel('st-voice', [['true', '켜기'], ['false', '끄기']], st.voice)}</label>
+    <label>운전 화면 ${sel('st-hud', [['true', '간단히 — 꼭 필요한 것만 (기본)'], ['false', '자세히 — 모든 정보 보기']], st.hudSimple !== false)}</label>
     <label>화면 핸들·페달·버튼 ${sel('st-pads', [['true', '보이기 (기본)'], ['false', '숨기기 (터치 화면 제외)']], st.pads !== false)}</label>
     <label>🔍 화면 선명도 ${sel('st-sharp', [['false', '보통 (자동 조절)'], ['true', '아주 선명하게 (폰·태블릿 배터리 더 씀)']], !!st.sharp)}</label>
     <label>✨ 화면 효과 (빛 번짐 · 색감, 높음 품질) ${sel('st-fx', [['auto', '자동 (PC 켬 · 폰 끔)'], ['true', '켜기'], ['false', '끄기']], st.fx === undefined ? 'auto' : String(!!st.fx))}</label>
@@ -1030,7 +1031,7 @@ function renderSettings() {
   $$('#set-body [data-fare]').forEach((b) => b.onclick = () => { $('#st-fare').value = b.dataset.fare; });
   $('#set-save').onclick = () => {
     st.traffic = $('#st-traffic').value; st.peds = $('#st-peds').value === 'true'; st.quality = $('#st-quality').value;
-    st.mirrors = $('#st-mirrors').value === 'true'; st.timeSpeed = Number($('#st-time').value); st.volume = Number($('#st-vol').value); st.voice = $('#st-voice').value === 'true'; st.pads = $('#st-pads').value === 'true'; st.fps = $('#st-fps').value === 'true'; st.easy = $('#st-easy').value === 'true'; st.sharp = $('#st-sharp').value === 'true'; { const v = $('#st-fx').value; if (v === 'auto') delete st.fx; else st.fx = v === 'true'; } st.mute = $('#st-mute').value === 'true'; { const f = Math.round(Number($('#st-fare').value)); st.busFare = Number.isFinite(f) ? Math.max(0, Math.min(100000, f)) : 1250; };
+    st.mirrors = $('#st-mirrors').value === 'true'; st.timeSpeed = Number($('#st-time').value); st.volume = Number($('#st-vol').value); st.voice = $('#st-voice').value === 'true'; st.pads = $('#st-pads').value === 'true'; st.hudSimple = $('#st-hud').value === 'true'; st.fps = $('#st-fps').value === 'true'; st.easy = $('#st-easy').value === 'true'; st.sharp = $('#st-sharp').value === 'true'; { const v = $('#st-fx').value; if (v === 'auto') delete st.fx; else st.fx = v === 'true'; } st.mute = $('#st-mute').value === 'true'; { const f = Math.round(Number($('#st-fare').value)); st.busFare = Number.isFinite(f) ? Math.max(0, Math.min(100000, f)) : 1250; };
     save(); app.applySettings(); show(app.inGame() ? 'pause' : 'title');
   };
 }

@@ -180,7 +180,7 @@ export function makeLED(w, h, opts = {}) {
 // ===== 계기판 (실시간 캔버스) =====
 // acc: 계기판 포인트 색 (차마다 · 고른 디자인마다 달라요)
 export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
-  const W = 512, H = slim ? 88 : 256, SC = 3;
+  const W = 512, H = slim ? 88 : 256, SC = globalThis.__rkLite ? 2 : 3; // 태블릿: 그림을 조금 작게 (운전석에서 3D 계기판을 자주 다시 올리므로)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 });
@@ -397,7 +397,7 @@ export function makeBusCluster(ev, cfg = {}) {
   if (cfg.big == null && (cfg.sweep === 'half' || cfg.sweep === 'fan')) TH.big = true; // 반달 · 부채꼴은 아래가 비니까 큰 숫자
   // 뉴 슈퍼 에어로시티 저상 실제 계기판처럼: 검은 문자판 · 흰 눈금 · 주황 바늘 (빛나는 화면이 아니라 인쇄된 아날로그 게이지)
   // 왼쪽 큰 속도계(+연료 작은 게이지) · 오른쪽 큰 회전계(+수온 작은 게이지) · 가운데 위 공기압 게이지 2개 · 가운데 작은 LCD (D1~D6) · 아래 경고등 줄
-  const W = 1024, H = 400, SC = 2;
+  const W = 1024, H = 400, SC = globalThis.__rkLite ? 1.25 : 2; // 태블릿은 1280×500 (3D 계기판을 자주 다시 그려도 가볍게)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
   const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.3 });
@@ -1039,11 +1039,6 @@ export function buildCar(spec, opts = {}) {
     // 대시보드 윗판 (앞유리 아래를 가려 실제 차처럼)
     M.add(GEO.box, mTop, mx(0, cY + 0.12, dashZ + 0.06, -0.08, 0, 0, W * 0.9, 0.07, 0.5));
     const lay = CB ? CB.layout : 'std';
-    if (lay === 'std' || lay === 'float') {
-      // 계기판 차양 + 받침 (두 눈 계기판 차들)
-      M.add(GEO.box, mTop, mx(W * 0.22, cY + 0.31, dashZ - 0.1, -0.25, 0, 0, 0.46, 0.035, 0.2));
-      M.add(GEO.box, mTop, mx(W * 0.22, cY + 0.22, dashZ - 0.02, 0, 0, 0, 0.46, 0.18, 0.05));
-    }
     if (CB) {
       // 대시 앞면 띠 (나무 · 금속 · 카본 느낌) + 문짝 안쪽 판 + 무드등
       M.add(GEO.box, cabMat(CB.band), mx(0, cY + 0.035, dashZ - 0.215, 0, 0, 0, W * 0.8, 0.045, 0.012));
@@ -1057,12 +1052,7 @@ export function buildCar(spec, opts = {}) {
         M.add(GEO.box, am, mx(0, cY + 0.065, dashZ - 0.222, 0, 0, 0, W * 0.78, 0.008, 0.006));
         for (const sx of [1, -1]) M.add(GEO.box, am, mx(sx * (W / 2 - 0.108), topY - 0.15, (seatZ + dashZ) / 2 - 0.1, 0, 0, 0, 0.006, 0.008, dashZ - seatZ + 0.6));
       }
-      // 화면 받침 유리판 (휘어진 화면 · 긴 화면)
-      if (lay === 'curved') M.add(GEO.box, MAT.black, mx(W * 0.1, cY + 0.215, dashZ + 0.02, -0.22, 0, 0, 0.98, 0.2, 0.025));
-      if (lay === 'pano') M.add(GEO.box, MAT.black, mx(W * 0.09, cY + 0.215, dashZ - 0.02, -0.22, 0, 0, 1.02, 0.19, 0.02));
-      if (lay === 'float') M.add(GEO.box, MAT.black, mx(0, cY + 0.3, dashZ - 0.015, -0.18, 0, 0, 0.32, 0.18, 0.025));
-      if (lay === 'tablet') M.add(GEO.box, MAT.black, mx(0, cY + 0.27, dashZ - 0.13, -0.32, 0, 0, 0.4, 0.25, 0.02));
-      if (lay === 'slim') { M.add(GEO.box, MAT.black, mx(W * 0.22, cY + 0.175, dashZ + 0.03, 0.3, 0, 0, 0.4, 0.075, 0.02)); M.add(GEO.box, MAT.black, mx(0, cY + 0.21, dashZ - 0.035, -0.16, 0, 0, 0.46, 0.27, 0.02)); }
+      // (화면 받침판 · 계기판 집은 아래 '계기판'에서 화면 자리에 맞춰 붙여요)
     }
     for (const s of [1, -1]) {
       M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.33, seatZ, 0, 0, 0, 0.5, 0.12, 0.5));
@@ -1081,8 +1071,8 @@ export function buildCar(spec, opts = {}) {
     const sw = new THREE.Mesh(new THREE.TorusGeometry(0.19, wt === 'bay' ? 0.031 : 0.025, 10, 32), mRim);
     if (wt === 'pleos') sw.scale.set(1.05, 0.9, 1); // 아래위가 살짝 납작한 운전대
     const swg = new THREE.Group();
-    swg.position.set(W * 0.22, cY + 0.07, wheelZ);
-    swg.rotation.x = -0.45;
+    swg.position.set(W * 0.22, cY - 0.03, wheelZ - 0.02);
+    swg.rotation.x = 0.45; // 위쪽 테가 앞유리 쪽으로 (실제 운전대) · 계기판이 테 위로 다 보이게 낮게
     swg.add(sw);
     // 에어백 패드 + 스포크 (운전대와 같이 돌아요) — 차종마다 모양이 달라요
     const part = (m, sx, sy, sz, x, y, z = 0, rz = 0) => { const o = new THREE.Mesh(GEO.box, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.z = rz; sw.add(o); return o; };
@@ -1115,22 +1105,41 @@ export function buildCar(spec, opts = {}) {
     const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cAcc);
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
     const cs = new THREE.Mesh(GEO.plane, centerScreenMat());
-    dm.scale.set(0.42, 0.21, 1); dm.position.set(W * 0.22, cY + 0.215, dashZ - 0.05); dm.rotation.y = Math.PI; dm.rotation.x = 0.22;
-    cs.scale.set(0.3, 0.17, 1); cs.position.set(0, cY + 0.2, dashZ - 0.06); cs.rotation.y = Math.PI; cs.rotation.x = 0.18;
-    if (lay === 'curved') { // 계기판과 가운데 화면이 하나로 이어져 운전석 쪽으로 휘어 있음
-      dm.scale.set(0.4, 0.18, 1); dm.position.set(W * 0.24, cY + 0.215, dashZ - 0.055); dm.rotation.set(0.22, Math.PI + 0.12, 0, 'YXZ');
-      cs.scale.set(0.42, 0.17, 1); cs.position.set(-W * 0.05, cY + 0.215, dashZ - 0.07); cs.rotation.set(0.22, Math.PI + 0.3, 0, 'YXZ');
+    // 화면은 모두 운전자 눈 쪽으로 살짝 누워 있어요 ('YXZ' 에서 x 가 음수 = 위를 봄)
+    const put = (m, w, h, x, y, z, tilt, yaw = 0) => { m.scale.set(w, h, 1); m.position.set(x, y, z); m.rotation.set(-tilt, Math.PI + yaw, 0, 'YXZ'); };
+    // 실내는 허리선(cY+0.12쯤) 아래가 차체에 가려 안 보이므로, 화면 아래 끝이 그 위에 오게 놓아요
+    put(dm, 0.42, 0.21, W * 0.22, cY + 0.24, dashZ - 0.2, 0.22); // 대시 앞쪽 · 눈보다 한참 아래 → 앞길이 넓게 보이고, 운전대 테 위로 계기판이 다 보임
+    const csX = (w) => Math.min(0, W * 0.22 - 0.31 - w / 2); // 가운데 화면은 계기판 집과 겹치지 않게 조수석 쪽으로 살짝
+    put(cs, 0.3, 0.17, csX(0.3), cY + 0.21, dashZ - 0.06, 0.18);
+    if (lay === 'curved') { // 계기판과 가운데 화면이 한 장으로 이어지고, 가운데 화면은 운전석 쪽으로 꺾여 있음
+      put(dm, 0.4, 0.18, W * 0.24, cY + 0.23, dashZ - 0.125, 0.2);
+      put(cs, 0.42, 0.18, W * 0.24 - 0.2 - 0.207, cY + 0.23, dashZ - 0.183, 0.2, -0.28);
     } else if (lay === 'pano') { // 계기판~가운데까지 일자로 이어진 긴 화면
-      dm.scale.set(0.42, 0.17, 1); dm.position.set(W * 0.24, cY + 0.215, dashZ - 0.055); dm.rotation.set(0.22, Math.PI, 0, 'YXZ');
-      cs.scale.set(0.44, 0.17, 1); cs.position.set(-W * 0.06, cY + 0.215, dashZ - 0.055); cs.rotation.set(0.22, Math.PI, 0, 'YXZ');
+      put(dm, 0.42, 0.17, W * 0.24, cY + 0.225, dashZ - 0.125, 0.2);
+      put(cs, 0.44, 0.17, W * 0.24 - 0.21 - 0.225, cY + 0.225, dashZ - 0.125, 0.2);
     } else if (lay === 'float') { // 대시 위로 솟은 가운데 화면
-      cs.scale.set(0.3, 0.16, 1); cs.position.set(0, cY + 0.3, dashZ - 0.04); cs.rotation.set(0.18, Math.PI, 0, 'YXZ');
+      put(cs, 0.3, 0.16, csX(0.3), cY + 0.3, dashZ - 0.04, 0.18);
+    } else if (lay === 'tablet') { // 가운데 큰 태블릿 화면
+      put(cs, 0.38, 0.23, csX(0.38), cY + 0.27, dashZ - 0.13, 0.3);
     } else if (lay === 'slim') { // 운전대 앞 얇은 띠 화면 + 가운데 큰 태블릿 화면 (16:9)
-      dm.scale.set(0.38, 0.065, 1); dm.position.set(W * 0.22, cY + 0.175, dashZ + 0.0); dm.rotation.set(-0.3, Math.PI, 0, 'YXZ');
-      cs.scale.set(0.44, 0.25, 1); cs.position.set(0, cY + 0.21, dashZ - 0.07); cs.rotation.set(0.16, Math.PI, 0, 'YXZ');
+      put(dm, 0.38, 0.065, W * 0.22, cY + 0.19, dashZ - 0.02, 0.3);
+      put(cs, 0.44, 0.25, 0, cY + 0.268, dashZ - 0.07, 0.16);
     }
-    // 계기판은 대시보드 윗판보다 살짝 위 · 운전자 쪽으로 (3D 그대로 보여 줄 때 바늘이 가리지 않게)
-    if (lay !== 'slim') { dm.position.y += 0.05; dm.position.z -= 0.07; }
+    // 받침판 · 계기판 집 (화면이 허공에 떠 보이지 않게): 화면마다 뒤에 검은 판, 두 눈 계기판 차는 대시에서 솟은 집 + 챙
+    {
+      const M2 = new Merger(), mTop2 = CB ? cabMat(CB.top) : MAT.black;
+      const plate = (m, pad = 0.03) => behindScreen(M2, m, GEO.box, MAT.black, -0.013, m.scale.x + pad, m.scale.y + pad, 0.022);
+      if (lay === 'std' || lay === 'float' || lay === 'tablet') {
+        const pod = podGeo('round', 0.5, 0.27, 0.44, 0.228, 0.16, 0.047);
+        plate(dm, 0.016);
+        behindScreen(M2, dm, pod.body, mTop2, -0.012, 1, 1, 1, true);
+        behindScreen(M2, dm, pod.lip, mTop2, 0.035, 1, 1, 1, true);
+      } else plate(dm, lay === 'slim' ? 0.02 : 0.03);
+      plate(cs);
+      // 가운데 화면 목 (대시에 꽂힌 받침): 솟은 화면 · 태블릿
+      if (lay === 'float' || lay === 'tablet' || lay === 'std') M2.add(GEO.box, MAT.black, mx(cs.position.x, cY + 0.14, cs.position.z + 0.03, 0.2, 0, 0, 0.12, lay === 'std' ? 0.06 : 0.16, 0.03));
+      M2.build(body);
+    }
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
     body.add(cs);
@@ -1152,6 +1161,7 @@ export function buildCar(spec, opts = {}) {
 
   obj.wb = wb;
   obj.driverEye = new THREE.Vector3(W * 0.22, cY + 0.47, seatZ + 0.02);
+  obj.defaultPitch = 0; // 계기판이 화면 아래쪽에 오고 앞길 · 지평선이 화면 가운데쯤에 오게
   obj.interiorEye = new THREE.Vector3(-W * 0.2, cY + 0.48, seatZ - 0.95);
   obj.mirrorPos = [new THREE.Vector3(W / 2 + 0.1, myy, mz), new THREE.Vector3(-W / 2 - 0.1, myy, mz)];
   obj.headPos = [new THREE.Vector3(0.5, hy, L / 2), new THREE.Vector3(-0.5, hy, L / 2)];
@@ -1237,6 +1247,30 @@ function busMats(C) {
   return { ...MAT, seatBlue: sb, seatOrange: C.prio === false ? sb : bcol('prio', MAT.seatOrange, C.prioC), seatPink: C.prio === false ? sb : MAT.seatPink, seat: bcol('dseat', MAT.seat, C.dseat), pole: bcol('pole', MAT.pole, C.pole), handle: bcol('handle', MAT.handle, C.handle), strap: bcol('strap', MAT.strap, C.strap), busFloor: bcol('floor', MAT.busFloor, C.floor), busCeil: bcol('ceil', MAT.busCeil, C.ceil), cabinLight: bcol('light', MAT.cabinLight, C.light), interior: bcol('dash', MAT.interior, C.dash) };
 }
 let HOOD_ARCH = null, HOOD_MAT = null;
+// 🚌 계기판 집 (비너클): 계기판이 판때기처럼 떠 보이지 않게, 대시보드에서 솟은 두툼한 몸통 + 앞으로 나온 챙(테두리)
+const POD = {};
+function podGeo(kind, w = 0.83, h = 0.4, wi = 0.76, hi = 0.33, depth = 0.2, lipD = 0.075) {
+  const key = [kind, w, h, wi, hi, depth, lipD].join(':');
+  if (POD[key]) return POD[key];
+  // 모서리가 둥근 네모 (위쪽 모서리를 더 둥글게) — w × h, 가운데가 원점
+  const rr = (o, w2, h2, rt, rb) => { const x = w2 / 2, y = h2 / 2;
+    o.moveTo(-x + rb, -y); o.lineTo(x - rb, -y); o.quadraticCurveTo(x, -y, x, -y + rb); o.lineTo(x, y - rt); o.quadraticCurveTo(x, y, x - rt, y);
+    o.lineTo(-x + rt, y); o.quadraticCurveTo(-x, y, -x, y - rt); o.lineTo(-x, -y + rb); o.quadraticCurveTo(-x, -y, -x + rb, -y); return o; };
+  const sq = kind === 'box', k = h / 0.4, rt = sq ? 0.025 * k : 0.13 * k, ri = sq ? 0.012 * k : 0.095 * k;
+  const body = new THREE.ExtrudeGeometry(rr(new THREE.Shape(), w, h, rt, 0.02 * k), { depth, bevelEnabled: false, curveSegments: 6 });
+  const ring = rr(new THREE.Shape(), w, h, rt, 0.02 * k); ring.holes.push(rr(new THREE.Path(), wi, hi, ri, 0.012 * k));
+  const lip = new THREE.ExtrudeGeometry(ring, { depth: lipD, bevelEnabled: false, curveSegments: 6 });
+  return (POD[key] = { body, lip });
+}
+// 화면(계기판 · 가운데 화면) 뒤 받침판 · 계기판 집을, 화면 메시의 자리 · 기울기에 그대로 맞춰 붙여요
+const _m4a = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
+function behindScreen(M, mesh, geo, mat, dz, sx = 1, sy = 1, sz = 1, flip = false) {
+  mesh.updateMatrix();
+  const m = new THREE.Matrix4().compose(mesh.position, mesh.quaternion, _one).multiply(_m4a.makeTranslation(0, 0, dz));
+  if (flip) m.multiply(_m4a.makeRotationY(Math.PI));
+  m.multiply(_m4a.makeScale(sx, sy, sz));
+  M.add(geo, mat, m);
+}
 export function buildBus(spec, opts = {}) {
   const BC = opts.busCfg || null, MAT = busMats(BC);
   const L = spec.len, W = spec.wid, H = spec.hei, low = spec.low, lod = !!opts.lod;
@@ -1768,11 +1802,11 @@ export function buildBus(spec, opts = {}) {
     const hoodM = new Merger();
     // 계기판 테두리(검은 판) · 위쪽 갓은 계기판보다 앞(차 앞쪽) · 위로 — 운전석 눈높이에서 바늘이 가리지 않게
     hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.17, fz - 0.47, 0.42, 0, 0, 0.74, 0.31, 0.03));
-    // 둥근 갓 (반원 아치) — 각진 상자 대신
-    if (!HOOD_ARCH) { HOOD_ARCH = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, true, -Math.PI / 2, Math.PI); HOOD_ARCH.rotateX(-Math.PI / 2); HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.8, side: THREE.DoubleSide }); }
-    const hoodK = BC && BC.hood;
-    if (hoodK === 'box') { hoodM.add(GEO.box, dashM, mx(dx, dFloor + 1.35, fz - 0.4, -0.25, 0, 0, 0.78, 0.03, 0.16)); for (const sx of [0.38, -0.38]) hoodM.add(GEO.box, dashM, mx(dx + sx, dFloor + 1.19, fz - 0.45, -0.35, 0, 0, 0.04, 0.33, 0.17)); }
-    else if (hoodK !== 'none') hoodM.add(HOOD_ARCH, BC && BC.dash ? bcol('hood', HOOD_MAT, BC.dash) : HOOD_MAT, mx(dx, dFloor + 1.12, fz - 0.43, 0.42, 0, 0, 0.84, 0.5, 0.2));
+    // 계기판 집: 대시보드에서 솟은 두툼한 몸통(뒤가 막힘) + 앞으로 나온 챙 — 계기판이 그 안에 쏙 들어가 보이게
+    if (!HOOD_MAT) HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.8, side: THREE.DoubleSide });
+    const hoodK = BC && BC.hood, pod = podGeo(hoodK === 'box' ? 'box' : 'round'), podMat = BC && BC.dash ? bcol('hood', HOOD_MAT, BC.dash) : HOOD_MAT;
+    hoodM.add(pod.body, podMat, mx(dx, dFloor + 1.1618, fz - 0.4817, 0.42, 0, 0, 1, 1, 1)); // 앞면이 계기판 바로 뒤 2cm
+    if (hoodK !== 'none') hoodM.add(pod.lip, podMat, mx(dx, dFloor + 1.1924, fz - 0.5502, 0.42, 0, 0, 1, 1, 1)); // 챙: 계기판 앞으로 5.5cm
     const hoodG = new THREE.Group(); hoodM.build(hoodG); body.add(hoodG); obj.dashHood = hoodG;
     // 운전석 오른쪽 스위치 판 (비스듬히)
     cockpit.add(GEO.box, dashM, mx(dx - 0.78, dFloor + 1.0, fz - 0.78, -1.0 + Math.PI / 2, 0.45, 0, 0.5, 0.42, 0.06));
@@ -1815,11 +1849,12 @@ export function buildBus(spec, opts = {}) {
     const sw = new THREE.Group();
     const rimM = bcol('wheel', MAT.black, BC && BC.wheelc);
     sw.add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.03, 12, 40), rimM));
-    const hub = new THREE.Mesh(GEO.cyl, MAT.trim); hub.scale.set(0.1, 0.05, 0.1); hub.rotation.x = Math.PI / 2; sw.add(hub);
-    for (const ang of (BC && BC.spokes === 2 ? [Math.PI / 2, -Math.PI / 2] : BC && BC.spokes === 3 ? [Math.PI / 2, -Math.PI / 2, Math.PI] : [Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, Math.PI + 0.45, Math.PI - 0.45])) { const sp = new THREE.Mesh(GEO.box, MAT.black); sp.scale.set(0.045, 0.2, 0.028); sp.position.set(Math.sin(ang) * 0.13, -Math.cos(ang) * 0.13, 0); sp.rotation.z = -ang; sw.add(sp); }
+    const hub = new THREE.Mesh(GEO.cyl, MAT.interior); hub.scale.set(0.085, 0.045, 0.085); hub.rotation.x = Math.PI / 2; sw.add(hub); // 가운데 뭉치 (어두운 색 — 밝으면 눈에 거슬려요)
+    { const em = new THREE.Mesh(GEO.cyl, MAT.trim); em.scale.set(0.028, 0.05, 0.028); em.rotation.x = Math.PI / 2; sw.add(em); }
+    for (const ang of (BC && BC.spokes === 2 ? [Math.PI / 2, -Math.PI / 2] : BC && BC.spokes === 3 ? [Math.PI / 2, -Math.PI / 2, Math.PI] : [Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, Math.PI + 0.45, Math.PI - 0.45])) { const sp = new THREE.Mesh(GEO.box, MAT.black); sp.scale.set(0.045, 0.2, 0.028); sp.position.set(Math.sin(ang) * 0.13, Math.cos(ang) * 0.13, 0); sp.rotation.z = -ang; sw.add(sp); }
     const swg = new THREE.Group();
     swg.position.set(dx, dFloor + 1.05, fz - 1.0);
-    swg.rotation.x = -0.95;
+    swg.rotation.x = 0.95; // 기둥과 직각 — 앞유리 쪽 테가 높고 운전자 쪽 테가 낮게 (실제 버스 운전대)
     swg.add(sw);
     body.add(swg);
     obj.steeringWheel = sw;

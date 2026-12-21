@@ -186,7 +186,7 @@ table.cmp th { color: var(--muted); font-weight: 600; }
 @keyframes tin { from { opacity: 0; transform: translateY(8px); } }
 #hint { position: absolute; left: 50%; bottom: 168px; transform: translateX(-50%); background: rgba(54, 209, 196, .18); border: 1px solid var(--mint); padding: 10px 18px; border-radius: 12px; font-weight: 700; }
 #prompt { position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); background: rgba(10, 18, 26, .9); padding: 10px 18px; border-radius: 12px; font-weight: 700; border: 1px solid var(--warn); color: #ffe2a0; }
-#minimap { position: absolute; left: 14px; bottom: 14px; width: 220px; height: 220px; border-radius: 50%; box-shadow: 0 6px 24px #0007; }
+#minimap { position: absolute; left: 14px; bottom: 14px; width: 220px; height: 220px; border-radius: 22px; border: 3px solid #fff; background: #eef1f4; box-shadow: 0 6px 22px rgba(10,20,40,.38); box-sizing: border-box; }
 #speedo { position: absolute; right: 10px; bottom: 34px; width: 260px; height: 200px; }
 #status { position: absolute; right: 14px; bottom: 4px; display: flex; gap: 4px; }
 #status i { font-style: normal; font-size: 12px; font-weight: 800; padding: 4px 7px; border-radius: 6px; background: rgba(10, 18, 26, .7); color: #4b5a66; }
@@ -1834,3 +1834,47 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .me-chips.sm { display: flex; flex-wrap: wrap; gap: 4px; } .me-chips.sm button { padding: 5px 8px; font-size: 12.5px; border-radius: 8px; }
 .me-cols { display: flex; flex-wrap: wrap; gap: 5px; } .me-cols button { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 2px solid rgba(0,0,0,.25); } .me-cols button.sel { outline: 3px solid #ff3d7f; }
 .me-bx input { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px; font-size: 14px; }
+
+/* ===== 🧹 간단 화면 (기본): 꼭 필요한 것만 ===== */
+.bell-s { display: none; margin-left: 6px; }
+body.hud-s .bell-s { display: inline; }
+body.hud-s #topLeft { display: grid; grid-template-columns: auto auto; column-gap: 12px; row-gap: 3px; align-items: center; padding: 8px 12px; min-width: 0; }
+body.hud-s #road { grid-column: 1 / 3; grid-row: 1; margin-top: 0; gap: 8px; }
+body.hud-s #clock { grid-column: 1; grid-row: 2; margin: 0; font-size: 12px; white-space: nowrap; }
+body.hud-s #money { grid-column: 2; grid-row: 2; font-size: 13px; justify-self: end; white-space: nowrap; }
+body.hud-s #evchip { grid-column: 1 / 3; }
+body.hud-s #roadName small { display: none; }
+body.hud-s #roadName b { font-size: 16px; white-space: nowrap; }
+body.hud-s #limit { width: 36px; height: 36px; border-width: 5px; font-size: 13px; }
+body.hud-s #camname { display: none; }
+body.hud-s #mission .m-title, body.hud-s #mission .m-stats, body.hud-s #mission .m-gap .gsm { display: none; }
+body.hud-s #mission:not(:empty) { padding: 8px 12px; gap: 10px; }
+body.hud-s #retlever { display: none !important; }
+/* 속도: 화면 한가운데 큰 숫자 대신, 아래 버튼 줄 위의 작은 알약 */
+body.hud-s #hudspeed { top: auto; bottom: 78px; transform: translateX(-50%); display: flex; align-items: baseline; gap: 8px; padding: 2px 18px 4px; border-radius: 999px; background: rgba(12,18,26,.62); border: 1px solid rgba(255,255,255,.14); text-shadow: none; }
+body.hud-s #hudspeed.hidden { display: none; }
+body.hud-s #hudspeed b { font-size: 40px; font-weight: 800; letter-spacing: -1px; display: inline; line-height: 1.1; }
+body.hud-s #hudspeed b::after { content: 'km/h'; font-size: 12px; font-weight: 700; letter-spacing: 0; margin-left: 4px; color: rgba(255,255,255,.6); }
+body.hud-s #hudspeed span { font-size: 20px; }
+#bigmap { z-index: 30; }
+
+/* 자세한 화면: 위 줄에 그대로 있는 단추는 그림만 (글자는 간단 화면의 ⋯ 상자 안에서만) */
+body:not(.hud-s) #btn-music small, body:not(.hud-s) #btn-sw small, body:not(.hud-s) #btn-mute small, body:not(.hud-s) #btn-xtra small, body:not(.hud-s) #btn-help small { display: none; }
+body:not(.hud-s) #btn-music, body:not(.hud-s) #btn-sw, body:not(.hud-s) #btn-mute, body:not(.hud-s) #btn-xtra, body:not(.hud-s) #btn-help { width: 40px; min-width: 0; padding: 0; display: inline-block; }
+/* 간단 화면: ⋯ 을 누르면 위 줄이 옆으로 길어지는 대신, 바로 아래에 가지런한 상자 하나로 펼쳐져요 (안내판을 가리지 않게) */
+body.hud-s #topRight { flex-wrap: nowrap; }
+body.hud-s #tr-more:not(.hidden) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; position: absolute; right: 0; top: 50px; width: 336px; padding: 10px; border-radius: 16px; background: rgba(14,20,28,.94); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.45); z-index: 40; }
+body.hud-s #tr-more:not(.hidden) #tr-xtra:not(.hidden) { display: contents; }
+body.hud-s #tr-more button { width: 100%; min-width: 0; height: 58px; padding: 4px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 20px; border-radius: 12px; background: rgba(255,255,255,.07); }
+body.hud-s #tr-more button small { font-size: 11.5px; font-weight: 800; }
+body.hud-s #tr-more button.hidden { display: none; }
+body.hud-s #tr-more #btn-scc { font-size: 13px; font-weight: 800; }
+
+/* 일시정지: 자주 쓰는 네 가지만 먼저, 나머지는 '그 밖의 것' 안에 */
+.p-more { border-radius: 12px; }
+.p-more summary { list-style: none; cursor: pointer; text-align: left; font-size: 17px; font-weight: 700; padding: 13px 18px; border-radius: 12px; background: rgba(18, 30, 41, .82); border: 1px solid var(--line); display: flex; align-items: baseline; gap: 10px; }
+.p-more summary::-webkit-details-marker { display: none; }
+.p-more summary::after { content: '▾'; margin-left: auto; opacity: .7; }
+.p-more[open] summary::after { content: '▴'; }
+.p-more summary small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.p-more .menu-list { margin-top: 9px; padding-left: 10px; border-left: 2px solid var(--line); }

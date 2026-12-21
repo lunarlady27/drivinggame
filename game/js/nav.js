@@ -409,11 +409,11 @@ export class Nav {
     for (let i = 0; i < links.length - 1; i++) {
       const A = links[i], B = links[i + 1];
       let t = turnOf(A, B);
-      const roadChange = A.edge.name !== B.edge.name;
+      const roadChange = A.edge.name !== B.edge.name && !B.edge.unnamed; // 이름 없는 길로 곧게 들어가는 건 안내하지 않아요
       const toHwy = isUp(B) && !isUp(A);
       const offHwy = isUp(A) && !isUp(B);
       if (t === 'S' && !roadChange) continue;
-      man.push({ i, t, at: cum[i + 1], node: A.to, road: B.edge.name, roadType: B.edge.type, toHwy, offHwy, said: new Set(), lanes: A.n, bus: A.bus });
+      man.push({ i, t, at: cum[i + 1], node: A.to, road: B.edge.unnamed ? '' : B.edge.name, roadType: B.edge.type, toHwy, offHwy, said: new Set(), lanes: A.n, bus: A.bus });
     }
     man.push({ i: links.length - 1, t: 'G', at: total, node: null, road: dest.name, said: new Set() });
     // 시간 추정 (평균 제한속도의 70% + 신호 대기)
@@ -427,7 +427,7 @@ export class Nav {
       if (tl && tl.kind === 'closed') { if (!closedIn) closedIn = tl; else if (closedIn.name !== tl.name) { toll += Math.round((900 + Math.abs((tl.km || 0) - (closedIn.km || 0)) * 44.3) / 100) * 100; closedIn = null; } }
     });
     const roads = [];
-    for (const L of links) if (L.edge.name && roads[roads.length - 1] !== L.edge.name) roads.push(L.edge.name);
+    for (const L of links) if (L.edge.name && !L.edge.unnamed && roads[roads.length - 1] !== L.edge.name) roads.push(L.edge.name);
     const gl = links[links.length - 1];
     const gp = { x: gl.from.x + gl.dir.x * goalS + gl.right.x * (gl.median / 2 + gl.n * LANE_W), z: gl.from.z + gl.dir.z * goalS + gl.right.z * (gl.median / 2 + gl.n * LANE_W) };
     return { links, startS, goalS, cum, total, man, time, toll, signals, roads, mode, dest, goalPt: gp };
@@ -590,7 +590,7 @@ export class Nav {
         if (m.t === 'G') msg = near ? '잠시 후 목적지에 도착합니다.' : `${spokenDist(dNext)} 앞 목적지입니다.`;
         else {
           const w = m.toHwy ? '고속도로 진입' : m.offHwy ? '고속도로 출구' : TURN_WORD[m.t];
-          msg = (near ? '잠시 후 ' : spokenDist(dNext) + ' 앞에서 ') + w + '입니다.' + (m.road && m.t !== 'S' ? ` ${m.road} 방면입니다.` : m.t === 'S' ? ` ${m.road} 방면으로 직진하세요.` : '');
+          msg = (near ? '잠시 후 ' : spokenDist(dNext) + ' 앞에서 ') + w + '입니다.' + (m.road && m.t !== 'S' ? ` ${m.road} 방면입니다.` : m.t === 'S' && m.road ? ` ${m.road} 방면으로 직진하세요.` : '');
           if (near && m2 && m2.at - m.at < 150) msg += ` 이어서 ${m2.t === 'G' ? '목적지입니다' : TURN_WORD[m2.t] + '입니다'}.`;
           if (!near && (m.t === 'L' || m.t === 'U') && r.links[this.ci].n > 1) msg += ' 1차로로 이동하세요.';
           if (!near && m.t === 'R' && r.links[this.ci].n > 1) msg += ' 오른쪽 차로로 이동하세요.';
@@ -667,21 +667,21 @@ export class Nav {
   }
 
   // ---------- 지도 그리기 ----------
-  drawWorld(g, width = 6, color = '#39c6ff') {
+  drawWorld(g, width = 6, color = '#2f8cff') {
     if (!this.route || !this.pts) return;
     const pts = this.pts;
-    g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = width + 4; g.lineJoin = 'round'; g.lineCap = 'round';
+    g.strokeStyle = color === '#2f8cff' ? '#1657b8' : 'rgba(0,0,0,.45)'; g.lineWidth = width * 1.6; g.lineJoin = 'round'; g.lineCap = 'round'; // 기본: 진한 파랑 테두리 + 밝은 파랑 (밝은 지도용) · 차 화면 테마 색일 땐 어두운 테두리
     g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
     g.strokeStyle = color; g.lineWidth = width; g.stroke();
     const gp = this.route.goalPt;
-    g.fillStyle = '#ff3d6e'; g.beginPath(); g.arc(gp.x, gp.z, width * 1.6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ff3d6e'; g.strokeStyle = '#fff'; g.lineWidth = width * 0.4; g.beginPath(); g.arc(gp.x, gp.z, width * 1.5, 0, Math.PI * 2); g.fill(); g.stroke();
   }
-  drawMap(g, X, Y, route = this.route, color = '#39c6ff', w = 5) {
+  drawMap(g, X, Y, route = this.route, color = '#2f8cff', w = 5) {
     if (!route) return;
     const pts = route === this.route ? this.pts : (route._pts || (route._pts = this.pathPoints(12, route)));
     if (!pts || !pts.length) return;
     g.lineJoin = 'round'; g.lineCap = 'round';
-    g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = w + 3; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.z)) : g.moveTo(X(p.x), Y(p.z)))); g.stroke();
+    g.strokeStyle = color === '#2f8cff' ? '#1657b8' : 'rgba(255,255,255,.9)'; g.lineWidth = w + 3; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.z)) : g.moveTo(X(p.x), Y(p.z)))); g.stroke();
     g.strokeStyle = color; g.lineWidth = w; g.stroke();
     const gp = route.goalPt;
     g.fillStyle = '#ff3d6e'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X(gp.x), Y(gp.z), 7, 0, Math.PI * 2); g.fill(); g.stroke();
