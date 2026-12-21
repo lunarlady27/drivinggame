@@ -30,6 +30,7 @@ import { Broadcast } from './broadcast.js';
 import { MusicPlayer, SONGS } from './musicplayer.js';
 import { initNavUI } from './navui.js';
 import { openAdmin, evOn, evList, ADMIN_EVENTS } from './admin.js';
+import { carcoSync, carcoTick } from './carco.js';
 import { DuoMission } from './duo.js';
 import { stampTick, renderStampBook, stampCount, STAMPS } from './stamps.js';
 import { openDepot } from './depot.js';
@@ -943,9 +944,9 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   // 더보기: 자주 쓰는 8개만 크게, 나머지는 '그 밖의 것'을 눌러야 나와요 (예전엔 17개가 한꺼번에 나와 복잡했음)
   const MORE = [
     ['🏢', '내 버스회사', '버스 사고 노선 늘리기', '#t3-co', 1], ['🏭', '자동차 회사', '내 차 직접 만들어 팔기', '#t-carco', 1],
-    ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', 1], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', 1],
+    ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', 1], ['🚏', '노선 만들기', '지도에서 콕콕 눌러요', '#t-routenew', 1], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', 1],
     ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', 1], ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', 1],
-    ['🎮', '다른 게임', '택시 · 구급차 · 소방 · 경찰', '#s-title [data-go="modes"]', 1], ['🗺️', '도시 고르기', '서울 · 대전 · 부산', '#s-title [data-go="map"]', 1],
+    ['🎮', '다른 게임', '택시 · 구급차 · 소방 · 경찰', '#s-title [data-go="modes"]', 1], ['🗺️', '도시 고르기', '서울 · 대전 · 부산', '#s-title [data-go="map"]', 0],
     ['🗂️', '버스 관리자', '노선 · 배차', '#s-title [data-go="admin"]', 0], ['🧒', '쉬운 운전', '어린이용', '#t-easy', 0], ['👨‍👦', '둘이서 달리기', '화면 나눠 같이', '#t3-duo', 0],
     ['📮', '명소 도장', '명소 찾아가기', '#t3-stamp', 0], ['🏁', '퀘스트', '할 일', '#s-title [data-go="quest"]', 0], ['🏅', '업적', '모은 배지', '#t-ach', 0],
     ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]', 0], ['🎤', '무대 시연', '자동 데모', '#t-stage', 0], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]', 0],
@@ -983,6 +984,8 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   }, 500);
 }
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
+try { carcoSync(); } catch (e) { /* 무시 */ } // 🏭 내 자동차 회사 차를 상점 · 길 위 차 목록에
+$('#t-routenew').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('editor'); }); openAdmin('editor'); };
 $('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
 $('#t-easy').onclick = () => { S.settings.easy = !S.settings.easy; applyEasy(); save(); toast(S.settings.easy ? '🧒 쉬운 운전 모드 켜짐 — 최고 60km/h · 자동 긴급 제동 · 벌금·경찰 없음' : '쉬운 운전 모드 꺼짐', S.settings.easy ? 'good' : 'info', 3500); };
 applyEasy();
@@ -1766,7 +1769,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, setClu: (c) => setClu(c), WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2178,7 +2181,7 @@ function updatePlay(dt) {
   if (G.frame % 6 === 0) { updateNavHud(ni); updateAssistHud(); }
   if (G.frame % 3 === 0) updateHudProj(ni);
   { const cn = CAMS[G.camMode][0]; nav.updateAR({ x: pose.x, z: pose.z }, !P.onFoot && nav.show3D && (cn === 'driver' || cn === 'interior')); }
-  adminTick(env.hour); careerTick(env.hour);
+  adminTick(env.hour); careerTick(env.hour); carcoTick(env.hour, toast);
   if (G.frame % 6 === 0) BC().tick(dt * 6, !!(G.mission && G.mission.gap), env);
   G.hintT -= dt; if (G.hintT <= 0) $('#hint').classList.add('hidden');
   // 진행 중인 관리자 이벤트 표시 (왼쪽 위 정보판 아래 작게)

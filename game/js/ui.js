@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { drawCityMap, mapView, cityBox } from './mapdraw.js';
 import { SUBWAY, nextArrivals } from './subway.js';
-import { DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf , designSpec, designPrice, BODY_STYLES, BODY_POWER, BODY_FLOOR } from './data.js';
+import { CUSTOM_BODIES, customCarSpec, customSpecOf, DISTRICTS, BRANDS, ALL, BY_ID, PAINTS, WHEELS, LIVERIES, LIVERY_BY_ID, COMPANIES, COMPANY_INFO, ROUTES, ROUTE_COLORS, BUS_TYPES, OPTIONS, OPT_BY_ID, trimStd, PT_NAME, optFits, optPrice, optName, SEATS, SEAT_BY_ID, SEAT_COLORS, seatChoices, seatColors, seatPrice, ptPerf , designSpec, designPrice, BODY_STYLES, BODY_POWER, BODY_FLOOR } from './data.js';
 import { huTheme, huName } from './headunit.js';
 import { S, save, newOwned, ownedBy, hasOpt, trimName, exportCode, importCode, cloudStatus } from './state.js';
 import { buildVehicle, buildAvatar, AVATAR_OPTS, BUS_CLUSTERS, CL_OPTS } from './models.js';
 import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
+import { carcoSync, carcoRate, carcoProfit } from './carco.js';
 import { MODES } from './missions.js';
 import { VehicleSim } from './physics.js';
 import { renderStampBook, stampCount, STAMPS } from './stamps.js';
@@ -115,7 +116,7 @@ let preview = null;
 export function show(id) {
   current = id;
   $$('.screen').forEach((s) => s.classList.toggle('show', s.id === 's-' + id));
-  if (preview && !['shop', 'garage', 'busgarage', 'char', 'busbuild'].includes(id)) preview.stop();
+  if (preview && !['shop', 'garage', 'busgarage', 'char', 'busbuild', 'carco'].includes(id)) preview.stop();
   if (preview && id !== 'busbuild') { preview.view = 'orbit'; }
   const fn = RENDER[id]; if (fn) fn();
 }
@@ -352,6 +353,7 @@ const RENDER = {
   acct() { renderAcct(); },
   stamps() { renderStampBook($('#stamp-body'), { onGo: (st) => app.stampGo(st) }); },
   char() { renderChar(); },
+  carco() { renderCarCo(); },
   quest() { renderQuest(); },
   help() {},
 };
@@ -1025,6 +1027,109 @@ function renderSettings() {
     st.mirrors = $('#st-mirrors').value === 'true'; st.timeSpeed = Number($('#st-time').value); st.volume = Number($('#st-vol').value); st.voice = $('#st-voice').value === 'true'; st.pads = $('#st-pads').value === 'true'; st.fps = $('#st-fps').value === 'true'; st.easy = $('#st-easy').value === 'true'; st.sharp = $('#st-sharp').value === 'true'; { const v = $('#st-fx').value; if (v === 'auto') delete st.fx; else st.fx = v === 'true'; } st.mute = $('#st-mute').value === 'true'; { const f = Math.round(Number($('#st-fare').value)); st.busFare = Number.isFinite(f) ? Math.max(0, Math.min(100000, f)) : 1250; };
     save(); app.applySettings(); show(app.inGame() ? 'pause' : 'title');
   };
+}
+
+// ===== 🏭 내 자동차 회사 =====
+// ① 회사 세우기 (이름 · 상징) → ② 차 설계 (모양 · 크기 · 엔진 · 힘 · 색 · 값) → ③ 출시: 상점 · 길 위에 내 차가 나오고 팔린 만큼 벌어요
+const CC_SHAPES = { circle: '<circle cx="32" cy="32" r="28"/>', shield: '<path d="M32 4 58 12v20c0 14-11 24-26 28C17 56 6 46 6 32V12z"/>', diamond: '<path d="M32 3 61 32 32 61 3 32z"/>', hex: '<path d="M32 3 57 17.5v29L32 61 7 46.5v-29z"/>', wing: '<path d="M2 24c12-6 20-6 30 0 10-6 18-6 30 0-6 14-18 22-30 26C20 46 8 38 2 24z"/>', square: '<rect x="6" y="6" width="52" height="52" rx="11"/>' };
+const CC_COLORS = ['#e0483c', '#f08a1c', '#e3bd2f', '#2fa36b', '#1f8fd6', '#2a4fb8', '#7a4cc8', '#d6408f', '#1c1f24', '#8d959c'];
+const ccEmblem = (co, size = 56) => `<svg class="cc-emb" width="${size}" height="${size}" viewBox="0 0 64 64"><g fill="${co.color || '#e0483c'}" stroke="rgba(255,255,255,.85)" stroke-width="2.5">${CC_SHAPES[co.shape] || CC_SHAPES.circle}</g><text x="32" y="${co.shape === 'wing' ? 37 : 41}" text-anchor="middle" font-size="${String(co.letter || '').length > 1 ? 21 : 27}" font-weight="900" fill="#fff" font-family="sans-serif">${escH(String(co.letter || 'M').slice(0, 2).toUpperCase())}</text></svg>`;
+const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let ccEdit = null, ccFound = null;
+function renderCarCo() {
+  const el = $('#cc-body'); if (!el) return;
+  const co = S.carco;
+  if (preview) preview.stop();
+  // ① 회사 세우기 · 고치기
+  if (!co || ccFound) {
+    const F = ccFound || (ccFound = { name: '', letter: '', color: CC_COLORS[0], shape: 'circle' });
+    el.innerHTML = `<div class="cc-found"><div class="cc-prev" id="cc-fprev"></div>
+      <h3>① 회사 이름</h3><input id="cc-name" maxlength="14" placeholder="예: 번개 모터스" value="${escH(F.name)}">
+      <h3>② 상징 글자 <small>(한두 글자)</small></h3><input id="cc-letter" maxlength="2" placeholder="예: B" value="${escH(F.letter)}" style="width:90px;text-align:center;font-weight:900">
+      <h3>③ 상징 모양</h3><div class="cc-row">${Object.keys(CC_SHAPES).map((k) => `<button class="cc-shape ${F.shape === k ? 'sel' : ''}" data-sh="${k}">${ccEmblem({ ...F, shape: k, letter: F.letter || '?' }, 44)}</button>`).join('')}</div>
+      <h3>④ 회사 색</h3><div class="cc-row">${CC_COLORS.map((c) => `<button class="cc-col ${F.color === c ? 'sel' : ''}" data-col="${c}" style="background:${c}"></button>`).join('')}</div>
+      <div class="cc-row" style="margin-top:14px">${co ? '<button id="cc-cancel">취소</button>' : ''}<button id="cc-make" class="primary big">${co ? '💾 저장' : '🏭 회사 세우기'}</button></div>
+      <p class="muted">진짜 회사 이름 · 상표는 쓰지 말고, 나만의 이름을 지어 주세요.</p></div>`;
+    const prev = () => { $('#cc-fprev').innerHTML = ccEmblem({ ...F, letter: F.letter || (F.name || 'M')[0] }, 96) + `<b>${escH(F.name || '우리 회사')}</b>`; };
+    prev();
+    $('#cc-name').oninput = (e) => { F.name = e.target.value; prev(); };
+    $('#cc-letter').oninput = (e) => { F.letter = e.target.value; prev(); };
+    $$('#cc-body [data-sh]').forEach((b) => b.onclick = () => { F.shape = b.dataset.sh; renderCarCo(); });
+    $$('#cc-body [data-col]').forEach((b) => b.onclick = () => { F.color = b.dataset.col; renderCarCo(); });
+    if ($('#cc-cancel')) $('#cc-cancel').onclick = () => { ccFound = null; renderCarCo(); };
+    $('#cc-make').onclick = () => {
+      const name = F.name.trim() || '우리 모터스';
+      S.carco = { ...(co || { models: [], sold: 0, income: 0, seq: 1 }), name, letter: (F.letter.trim() || name[0]).slice(0, 2), color: F.color, shape: F.shape };
+      ccFound = null; carcoSync(); save(); app.toast && app.toast(co ? '💾 회사 정보를 바꿨어요' : `🏭 <b>${escH(name)}</b> 설립! 이제 첫 차를 만들어 보세요`, 'good', 3000); renderCarCo();
+    };
+    return;
+  }
+  // ② 차 설계
+  if (ccEdit) {
+    const M = ccEdit, q = customCarSpec(M), B = CUSTOM_BODIES;
+    if (M.priceAuto) M.price = q.fair;
+    const rate = carcoRate(M), lo = Math.round(q.fair * 0.6 / 100000) * 100000, hi = Math.round(q.fair * 1.7 / 100000) * 100000;
+    el.innerHTML = `<div class="garage cc-design"><div class="cc-left"><div class="pv" id="cc-pv" style="height:300px"></div><div class="cc-stat" id="cc-stat"></div>
+      <div class="cc-row cc-act"><button id="cc-ecancel">취소</button><button id="cc-launch" class="primary big">${M.isNew ? '🚀 출시하기' : '💾 고친 대로 저장'}</button></div></div><div class="cc-opts">
+      <h3>이름</h3><input id="cc-mname" maxlength="12" value="${escH(M.name)}" placeholder="예: 번개 1호">
+      <h3>모양</h3><div class="cc-row">${Object.entries(B).map(([k, b]) => `<button class="${M.body === k ? 'sel' : ''}" data-body="${k}">${b.ko}</button>`).join('')}</div>
+      <h3>크기 · 엔진</h3><div class="cc-row">${[[0, '작게'], [0.5, '보통'], [1, '크게']].map(([v, n]) => `<button class="${M.size === v ? 'sel' : ''}" data-size="${v}">${n}</button>`).join('')}<span class="cc-gap"></span>${[[0, '⛽ 가솔린'], [1, '⚡ 전기']].map(([v, n]) => `<button class="${(M.ev ? 1 : 0) === v ? 'sel' : ''}" data-ev="${v}">${n}</button>`).join('')}</div>
+      <h3>힘 <b id="cc-hpv">${M.hp}</b>마력</h3><input type="range" id="cc-hp" min="60" max="800" step="10" value="${M.hp}">
+      <h3>대표 색</h3><div class="cc-row">${PAINTS.map((c) => `<button class="cc-col ${M.color === c.hex ? 'sel' : ''}" data-pc="${c.hex}" style="background:${c.hex}" title="${c.name}"></button>`).join('')}</div>
+      <h3>값 <b id="cc-prv">${won(M.price)}</b></h3><input type="range" id="cc-price" min="${lo}" max="${hi}" step="100000" value="${clamp(M.price, lo, hi)}">
+      <p class="muted" id="cc-phint"></p>
+    </div></div>`;
+    const stat = () => {
+      const z = customCarSpec(M), r2 = carcoRate(M);
+      $('#cc-stat').innerHTML = `<span>🏁 최고 <b>${z.vmax}</b>km/h</span><span>⏱ 0→100 <b>${z.acc}</b>초</span><span>⚖️ <b>${z.mass.toLocaleString()}</b>kg</span><span>📏 <b>${z.len}</b>m</span>`;
+      $('#cc-phint').innerHTML = `알맞은 값은 <b>${won(z.fair)}</b>쯤이에요. 지금 값이면 한 시간에 약 <b>${r2.toFixed(1)}</b>대 팔리고, 한 대에 <b>${won(carcoProfit(M))}</b> 남아요. <small>(싸면 많이 팔리고, 비싸면 한 대당 많이 남아요)</small>`;
+      $('#cc-prv').textContent = won(M.price);
+    };
+    stat(); void rate;
+    const pv = () => { try { if (!preview) preview = new Preview(); preview.mount($('#cc-pv')); preview.show(customSpecOf({ ...M, id: M.id || 'my_preview' }), { color: M.color }); } catch (e) { /* 미리보기 없이도 계속 */ } };
+    pv();
+    $('#cc-mname').oninput = (e) => { M.name = e.target.value; };
+    $$('#cc-body [data-body]').forEach((b) => b.onclick = () => { M.body = b.dataset.body; renderCarCo(); });
+    $$('#cc-body [data-size]').forEach((b) => b.onclick = () => { M.size = +b.dataset.size; renderCarCo(); });
+    $$('#cc-body [data-ev]').forEach((b) => b.onclick = () => { M.ev = b.dataset.ev === '1'; renderCarCo(); });
+    $$('#cc-body [data-pc]').forEach((b) => b.onclick = () => { M.color = b.dataset.pc; renderCarCo(); });
+    $('#cc-hp').oninput = (e) => { M.hp = +e.target.value; $('#cc-hpv').textContent = M.hp; if (M.priceAuto) { M.price = customCarSpec(M).fair; } stat(); };
+    $('#cc-hp').onchange = () => renderCarCo();
+    $('#cc-price').oninput = (e) => { M.price = +e.target.value; M.priceAuto = false; stat(); };
+    $('#cc-ecancel').onclick = () => { ccEdit = null; renderCarCo(); };
+    $('#cc-launch').onclick = () => {
+      const name = (M.name || '').trim() || `${co.name} ${co.seq || 1}호`;
+      const rec = { id: M.id || `my_${Date.now().toString(36)}`, name, body: M.body, size: M.size, ev: !!M.ev, hp: M.hp, color: M.color, price: M.price, sold: M.sold || 0 };
+      const i = co.models.findIndex((x) => x.id === rec.id); if (i >= 0) co.models[i] = rec; else { co.models.push(rec); co.seq = (co.seq || 1) + 1; }
+      carcoSync(); save(); const isNew = M.isNew; ccEdit = null; renderCarCo();
+      if (isNew) app.toast && app.toast(`🚀 <b>${escH(name)}</b> 출시! 상점에도 나오고, 다음에 게임을 켜면 길에서도 볼 수 있어요`, 'good', 4200);
+    };
+    return;
+  }
+  // ③ 회사 화면
+  const rows = co.models.map((m) => { const q = customCarSpec(m), own = S.owned.some((o) => o.id === m.id); return `<div class="cc-car"><i style="background:${m.color}"></i><div><b>${escH(m.name)}</b><small>${CUSTOM_BODIES[m.body] ? CUSTOM_BODIES[m.body].ko : ''}${m.ev ? ' · ⚡전기' : ''} · ${m.hp}마력 · 최고 ${q.vmax}km/h · ${won(m.price)}</small><small>지금까지 <b>${(m.sold || 0).toLocaleString()}</b>대 판매 · 한 시간에 약 ${carcoRate(m).toFixed(1)}대</small></div>
+    <span class="cc-btns"><button data-drive="${m.id}" class="primary">🚗 ${own ? '타기' : '타 보기'}</button><button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></span></div>`; }).join('');
+  el.innerHTML = `<div class="cc-head">${ccEmblem(co, 72)}<div><h2>${escH(co.name)}</h2><small>지금까지 <b>${(co.sold || 0).toLocaleString()}</b>대 팔아서 <b>${won(co.income || 0)}</b> 벌었어요</small></div><button id="cc-rename">✏️ 이름 · 상징</button></div>
+    <button id="cc-new" class="primary big">＋ 새 차 만들기</button>
+    <div class="cc-list">${rows || '<p class="muted" style="padding:14px">아직 만든 차가 없어요. <b>＋ 새 차 만들기</b>를 눌러 첫 차를 설계해 보세요!</p>'}</div>
+    <p class="muted">만든 차는 <b>자동차 상점</b>에도 나오고, 게임 시간이 흐르면 저절로 팔려서 돈이 들어와요. 많이 팔릴수록 길에서도 자주 보여요.</p>`;
+  $('#cc-rename').onclick = () => { ccFound = { name: co.name, letter: co.letter || '', color: co.color, shape: co.shape || 'circle' }; renderCarCo(); };
+  $('#cc-new').onclick = () => { if (co.models.length >= 12) return modal('<p>차는 12종까지 만들 수 있어요. 안 쓰는 차를 🗑 단종하고 만들어 주세요.</p>'); ccEdit = { isNew: true, name: '', body: 'sedan', size: 0.5, ev: false, hp: 180, color: co.color && PAINTS.some((c) => c.hex === co.color) ? co.color : '#b01d24', price: 0, priceAuto: true }; renderCarCo(); };
+  $$('#cc-body [data-edit]').forEach((b) => b.onclick = () => { const m = co.models.find((x) => x.id === b.dataset.edit); if (m) { ccEdit = { ...m, isNew: false, priceAuto: false }; renderCarCo(); } });
+  $$('#cc-body [data-del]').forEach((b) => b.onclick = async () => {
+    const m = co.models.find((x) => x.id === b.dataset.del); if (!m) return;
+    const ok = await modal(`<p><b>${escH(m.name)}</b>을(를) 단종할까요?<br><small>내 차고에 있는 이 차도 함께 사라져요.</small></p>`, [{ label: '취소' }, { label: '단종', primary: true }]);
+    if (ok !== 1) return;
+    co.models = co.models.filter((x) => x.id !== m.id); S.owned = S.owned.filter((o) => o.id !== m.id); if (!S.owned.find((o) => o.uid === S.current) && S.owned[0]) S.current = S.owned[0].uid;
+    carcoSync(); save(); renderCarCo();
+  });
+  $$('#cc-body [data-drive]').forEach((b) => b.onclick = () => {
+    const m = co.models.find((x) => x.id === b.dataset.drive); if (!m || !BY_ID[m.id]) return;
+    let o = S.owned.find((x) => x.id === m.id);
+    if (!o) { o = newOwned(m.id, { color: m.color, opts: ['hud', 'hda2'], gift: '내 회사 시승차' }); o.color = m.color; S.owned.push(o); }
+    S.current = o.uid; save(); app.onVehicleChanged?.();
+    app.toast && app.toast(`🚗 <b>${escH(m.name)}</b>을(를) 내 차로 골랐어요 — 🚗 자유 운전으로 달려 보세요`, 'good', 3600); show('title');
+  });
 }
 
 // ===== 버튼 바인딩 =====

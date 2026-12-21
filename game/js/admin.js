@@ -947,23 +947,58 @@ function liveTab(body, A) {
 
 // ---------- 노선 만들기 (지도에서 교차로를 순서대로 클릭) ----------
 function editorTab(body, A) {
-  if (!editor) editor = { pts: [], type: 'branch', id: '', name: '', dest: '', company: S.admin.myCo || S.admin.companies[0]?.id || null, view: null, loop: false, city: 'gwangju', loading: false };
+  if (!editor) editor = { pts: [], type: 'branch', id: '', name: '', dest: '', company: S.admin.myCo || S.admin.companies[0]?.id || null, view: null, loop: false, city: 'gwangju', loading: false, idAuto: true, destAuto: true };
   const E = editor; window.__ed = E;
+  // 쉬운 노선 만들기: 번호 · 이름은 알아서 지어 줘요 (고치고 싶으면 직접 적기)
+  const taken = (id) => W.routes.some((R) => R.id === id) || (W.pendingRoutes || []).some((R) => R.id === id) || (W.gjPending || []).some((R) => R.id === id) || (A.custom || []).some((R) => R.id === id);
+  const nextId = () => { for (let i = 1; i < 500; i++) if (!taken('내' + i)) return '내' + i; return '내' + Date.now() % 10000; };
+  const nameAt = (p) => { // 그 자리에서 가장 가까운 정류장 이름 → 없으면 길 이름
+    let b = null, bd = 450; for (const st of W.stops) { if (!st.name || !st.curb) continue; const d = Math.hypot(st.curb.x - p[0], st.curb.z - p[1]); if (d < bd) { bd = d; b = st.name; } }
+    if (b) return b.replace(/\(.*\)$/, '');
+    const n = W.nodes.find((q) => q.x === p[0] && q.z === p[1]), e = n && n.edges.find((q) => q.name && q.name.length > 1 && q.name !== '골목길');
+    return e ? e.name : '우리 동네';
+  };
+  const autoFill = () => {
+    if (E.idAuto && (!E.id || taken(E.id))) E.id = nextId();
+    if (E.destAuto && E.pts.length >= 2) { const a = nameAt(E.pts[0]), b = nameAt(E.pts[E.pts.length - 1]); E.dest = E.loop || a === b ? `${a} 순환` : `${a} ↔ ${b}`; }
+    const i1 = $('#ed-id'), i2 = $('#ed-dest'); if (i1 && document.activeElement !== i1) i1.value = E.id; if (i2 && document.activeElement !== i2) i2.value = E.dest;
+  };
+  // 📋 실제 노선을 불러와 고치기: 그 노선이 꺾이는 곳 · 900m마다 점을 찍어 줌 (가는 방향 절반)
+  const loadBase = (id) => {
+    let R = W.routes.find((r) => r.id === id); if (!R && W.gjRegister) { try { R = W.gjRegister(id); } catch (e) { R = null; } }
+    if (!R || !R.links || R.links.length < 4) return false;
+    const end = R.inLink > 4 ? R.inLink : Math.floor(R.links.length / 2), pts = []; let acc = 1e9;
+    for (let k = 0; k < end; k++) {
+      const L = R.links[k], n = L.from, nx = R.links[k + 1]; acc += k ? R.links[k - 1].len : 0;
+      let d = nx ? nx.heading - L.heading : 0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      if (!pickable(n)) continue;
+      if (k === 0 || acc > 900 || (Math.abs(d) > 0.6 && acc > 150)) { pts.push([n.x, n.z]); acc = 0; }
+    }
+    const last = R.links[end].from; if (pickable(last) && pts.length && Math.hypot(pts[pts.length - 1][0] - last.x, pts[pts.length - 1][1] - last.z) > 60) pts.push([last.x, last.z]);
+    if (pts.length < 2) return false;
+    E.pts = pts.slice(0, 60); E.loop = false; E.type = R.type in BUS_TYPES ? R.type : 'branch'; E.cache = null; E.view = null; E.city = 'gwangju';
+    return true;
+  };
   const defs = W.regionDefs || [];
   const cities = [['gwangju', '광주'], ...defs.map((d) => [d.id, d.name])];
+  const srt = (a2) => a2.filter((v, i) => a2.indexOf(v) === i).sort((x, y) => String(x).localeCompare(String(y), 'ko', { numeric: true }));
+  const hereIds = srt(W.routes.filter((R) => R.gj).map((R) => R.id)), restIds = srt((W.gjPending || []).map((R) => R.id)).filter((id) => !hereIds.includes(id)), realIds = [...hereIds, ...restIds];
+  const baseOpts = hereIds.map((id) => `<option value="${esc(id)}">${esc(id)}번</option>`).join('') + (restIds.length ? `<option disabled>── 다른 동네 노선 ──</option>` + restIds.map((id) => `<option value="${esc(id)}">${esc(id)}번</option>`).join('') : '');
   body.innerHTML = `<div class="live ed"><div class="live-side form">
-      <h3>새 노선 만들기</h3>
+      <h3>✏️ 노선 만들기</h3>
+      <p class="ed-how">지도에서 <b>① 출발할 곳</b> → <b>② 지나갈 곳</b> → <b>③ 끝낼 곳</b>을 차례로 콕콕 누르세요.<br>길은 <b>알아서 이어지고</b>, 번호 · 이름도 알아서 지어져요.</p>
+      <div id="ed-status" class="tip"></div>
+      <div class="row"><button id="ed-undo">↶ 하나 지우기</button><button id="ed-reset">🗑 처음부터</button></div>
+      <button id="ed-save" class="primary big">🚌 노선 개통 (1억)</button>
+      ${E.city === 'gwangju' && realIds.length ? `<label>📋 실제 노선을 불러와 고치기 <select id="ed-base"><option value="">— 노선 번호 고르기 —</option>${baseOpts}</select></label>` : ''}
+      <div class="row ed-two"><label>번호 <input id="ed-id" maxlength="8" value="${esc(E.id)}" placeholder="내1"></label><label>이름 <input id="ed-dest" maxlength="30" value="${esc(E.dest)}" placeholder="알아서 지어져요"></label></div>
+      <details class="ed-adv"${E.adv ? ' open' : ''}><summary>자세히 (도시 · 순환 · 버스 종류 · 회사)</summary>
       <label>도시 <select id="ed-city">${cities.map(([k, n]) => `<option value="${k}" ${E.city === k ? 'selected' : ''}>${esc(n)}${k !== 'gwangju' && !(defs.find((d) => d.id === k) || {}).loaded ? ' (지도 불러오기)' : ''}</option>`).join('')}</select></label>
-      <p class="muted">지도에서 <b>교차로(흰 점)</b>를 차례로 눌러요. 점과 점 사이는 <b>도로를 따라 자동으로</b> 이어져요. 지도는 끌어서 옮기고, 휠·＋－로 확대해요.</p>
       <label>운행 방식 <select id="ed-loop"><option value="0" ${!E.loop ? 'selected' : ''}>↔ 왕복 (끝에서 되돌아와요)</option><option value="1" ${E.loop ? 'selected' : ''}>🔁 순환 (마지막 점 → 첫 점)</option></select></label>
       <label>유형 <select id="ed-type">${Object.entries(BUS_TYPES).map(([k, v]) => `<option value="${k}" ${E.type === k ? 'selected' : ''}>${v.ko}</option>`).join('')}</select></label>
-      <label>노선 번호 <input id="ed-id" maxlength="8" value="${esc(E.id)}" placeholder="예: 777, 급행09"></label>
-      <label>노선 설명 <input id="ed-dest" maxlength="30" value="${esc(E.dest)}" placeholder="예: 우리동네 ↔ 시청"></label>
       <label>운수사 <select id="ed-co">${A.companies.map((c) => `<option value="${c.id}" ${E.company === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      <div id="ed-status" class="tip"></div>
-      <div class="row"><button id="ed-undo">↶ 되돌리기</button><button id="ed-rev">⇄ 방향 뒤집기</button><button id="ed-reset">전체 지우기</button></div>
-      <button id="ed-save" class="primary big">노선 개통 (1억)</button>
-      <p class="muted">개통하면 바로 <b>시운전</b>할 수 있고, 버스 운전 모드에서도 고를 수 있어요.</p>
+      <div class="row"><button id="ed-rev">⇄ 방향 뒤집기</button></div></details>
+      <p class="muted">개통하면 바로 <b>시운전</b>할 수 있고, 버스 운행에서도 고를 수 있어요.</p>
     </div><div class="live-main" style="position:relative"><canvas id="ed-map" width="900" height="700" style="touch-action:none;cursor:grab"></canvas>
       <div class="ed-zoom"><button id="ed-zin">＋</button><button id="ed-zout">－</button><button id="ed-fit" title="노선 전체 보기">⤢</button></div>
       <div id="ed-load" class="ed-load ${E.loading ? '' : 'hidden'}">🗺️ 지도를 불러오는 중…</div></div></div>`;
@@ -974,8 +1009,15 @@ function editorTab(body, A) {
     const v0 = mapView(cv, undefined, undefined, undefined, B); return { cx: v0.cx, cz: v0.cz, sc: v0.sc * 1.3 };
   };
   if (!E.view) E.view = cityView(E.city);
-  const bind = (id, k) => { $(id).oninput = (e) => { E[k] = e.target.value; status(); }; };
+  const bind = (id, k) => { $(id).oninput = (e) => { E[k] = e.target.value; E[k + 'Auto'] = !e.target.value.trim(); status(); }; };
   bind('#ed-id', 'id'); bind('#ed-dest', 'dest');
+  $('.ed-adv').ontoggle = (e) => { E.adv = e.target.open; };
+  if ($('#ed-base')) $('#ed-base').onchange = (e) => {
+    const id = e.target.value; if (!id) return;
+    if (!loadBase(id)) { app.toast && app.toast('이 노선은 지금 불러온 동네 밖을 달려서 못 불러와요 — 목록 위쪽(이 동네) 노선을 골라 주세요', 'warn', 3600); e.target.value = ''; return; }
+    E.destAuto = true; E.view = cityView(E.city); renderAdmin(); setTimeout(() => $('#ed-fit') && $('#ed-fit').click(), 60);
+    app.toast && app.toast(`📋 ${id}번을 불러왔어요 — 점을 지우거나 더 찍어서 고쳐 보세요`, 'good', 3200);
+  };
   $('#ed-type').onchange = (e) => { E.type = e.target.value; E.cache = null; status(); };
   $('#ed-loop').onchange = (e) => { E.loop = e.target.value === '1'; E.cache = null; status(); };
   $('#ed-co').onchange = (e) => { E.company = e.target.value; };
@@ -1003,7 +1045,7 @@ function editorTab(body, A) {
   // 일반 도로의 교차로만 (고속도로 · 나들목 · 일방통행만 있는 곳은 빼서 안 이어지는 일을 줄여요)
   const pickable = (n) => n.edges.length >= 3 && n.y < 1 && n.out && n.out.length >= 2 && n.edges.every((e) => e.kind !== 'ic' && e.kind !== 'highway' && !e.ramp && !e.elevated && !(e.osm <= 1 && e.oneway)); // 도시고속화도로(올림픽대로 등) 위 교차로도 빼요
   function valid() {
-    if (E.pts.length < 2) return { ok: false, msg: `점을 2개 이상 찍어 주세요 (지금 ${E.pts.length}개) — 출발점과 도착점만 찍어도 돼요` };
+    if (E.pts.length < 2) return { ok: false, msg: E.pts.length ? '👍 출발점 완료! 이제 <b>지나갈 곳</b>이나 <b>끝낼 곳</b>을 누르세요' : '👆 지도에서 <b>출발할 곳</b>을 누르세요' };
     if (E.loop && E.pts.length < 3) return { ok: false, msg: '순환 노선은 점이 3개 이상 필요해요' };
     const key = E.pts.map((p) => p.join(',')).join('|') + E.loop + E.type;
     if (!E.cache || E.cache.key !== key) E.cache = { key, links: linksFromPts(E.pts, { loop: E.loop, hwy: E.type === 'seat', near: 45 }) };
@@ -1015,6 +1057,7 @@ function editorTab(body, A) {
     return { ok: true, links, msg: `✅ ${E.loop ? '순환' : '왕복'} ${km.toFixed(1)}km · 한 바퀴 약 ${min}분 · 정류장 약 ${Math.max(2, Math.round(km * 1000 / gap))}곳` };
   }
   function status() {
+    autoFill();
     const v = valid();
     const idOk = E.id.trim() && !W.routes.some((R) => R.id === E.id.trim()) && !(W.pendingRoutes || []).some((R) => R.id === E.id.trim());
     $('#ed-status').innerHTML = v.msg + (E.id && !idOk ? '<br>⚠️ 이미 있는 노선 번호예요' : '') + (v.ok && !E.id.trim() ? '<br>👉 노선 번호를 적어 주세요' : '') + (v.ok && E.id.trim() && !E.dest.trim() ? '<br>👉 노선 설명을 적어 주세요' : '');

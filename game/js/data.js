@@ -349,6 +349,48 @@ export const ALL = [...CARS, ...BUSES];
 export const BY_ID = Object.fromEntries(ALL.map((v) => [v.id, v]));
 BY_ID.hb_ionix3 = BY_ID.hb_adel; // 잠깐 있던 차 (사진 6번은 디 올 뉴 아반떼) → 산 사람은 아델로
 
+// ===== 🏭 내 자동차 회사 (내가 설계한 차) =====
+// 차 모양마다 기본 크기 · 무게 · 값(만원). 크기 · 힘 · 전기 여부 · 값은 설계할 때 정해요.
+export const CUSTOM_BODIES = {
+  hatch: { ko: '해치백', cls: '소형 해치백', len: 3.95, wid: 1.72, hei: 1.5, mass: 1050, turnR: 4.9, base: 1500 },
+  boxy: { ko: '박스카', cls: '박스카', len: 3.6, wid: 1.6, hei: 1.72, mass: 1000, turnR: 4.6, base: 1500 },
+  sedan: { ko: '세단', cls: '중형 세단', len: 4.8, wid: 1.85, hei: 1.45, mass: 1450, turnR: 5.4, base: 2600 },
+  sedan_l: { ko: '큰 세단', cls: '대형 세단', len: 5.15, wid: 1.93, hei: 1.49, mass: 1900, turnR: 5.9, base: 5200 },
+  coupe: { ko: '스포츠 쿠페', cls: '스포츠 쿠페', len: 4.55, wid: 1.87, hei: 1.33, mass: 1500, turnR: 5.5, base: 4200 },
+  roadster: { ko: '오픈카', cls: '로드스터', len: 4.3, wid: 1.85, hei: 1.28, mass: 1400, turnR: 5.3, base: 4800 },
+  suv: { ko: 'SUV', cls: '중형 SUV', len: 4.65, wid: 1.88, hei: 1.68, mass: 1700, turnR: 5.6, base: 3100 },
+  suv_l: { ko: '큰 SUV', cls: '대형 SUV', len: 5.0, wid: 1.98, hei: 1.76, mass: 2100, turnR: 5.9, base: 4600 },
+  mpv: { ko: '미니밴', cls: '미니밴', len: 5.15, wid: 1.99, hei: 1.78, mass: 2100, turnR: 5.9, base: 3600 },
+  pickup: { ko: '픽업트럭', cls: '픽업트럭', len: 5.3, wid: 1.95, hei: 1.85, mass: 2150, turnR: 6.2, base: 3900 },
+};
+// 설계한 차의 성능 · 알맞은 값 (힘이 세고 크고 전기차면 비쌈)
+export function customCarSpec(m) {
+  const b = CUSTOM_BODIES[m.body] || CUSTOM_BODIES.sedan, k = 0.92 + 0.16 * (m.size ?? 0.5), hp = Math.max(40, Math.min(1200, +m.hp || 150));
+  const mass = Math.round(b.mass * k * k * (m.ev ? 1.2 : 1));
+  const acc = +Math.max(2.4, Math.min(22, (mass / hp) * 0.82 + (m.ev ? 0.6 : 1.6))).toFixed(1);
+  const tall = b.hei > 1.6 ? 0.9 : b.hei < 1.36 ? 1.08 : 1;
+  const vmax = Math.round(Math.min(340, (95 + Math.pow(hp, 0.6) * 4.6) * tall) / 5) * 5;
+  const fair = Math.round(b.base * k * (0.55 + hp / 260) * (m.ev ? 1.25 : 1)) * 10000;
+  return { b, len: +(b.len * k).toFixed(2), wid: +(b.wid * (0.96 + 0.08 * (m.size ?? 0.5))).toFixed(2), hei: +(b.hei * (0.97 + 0.06 * (m.size ?? 0.5))).toFixed(2), mass, hp, acc, vmax, fair };
+}
+export function customSpecOf(m) {
+  const q = customCarSpec(m), r = (x) => Math.round(m.price * x / 10000) * 10000, kind = m.ev ? 'ev' : 'gas';
+  const c = { id: m.id, brand: 'myco', name: m.name, ref: '', cls: q.b.cls, body: m.body in CUSTOM_BODIES ? m.body : 'sedan', price: m.price, len: q.len, wid: q.wid, hei: q.hei, mass: q.mass, hp: q.hp, vmax: q.vmax, acc: q.acc, turnR: q.b.turnR, ev: !!m.ev, type: 'car', custom: true, paint: m.color || '#e0483c' };
+  c.trims = P(m.ev ? '전기' : '가솔린', kind, [['베이직', m.price], ['프리미엄', r(1.1)], ['시그니처', r(1.22)]]); c.kinds = [kind];
+  return c;
+}
+// 내 회사와 차를 목록에 넣기 (상점 · 차 고르기 · 길 위 차에 같이 나옴). 저장을 불러올 때 · 차를 만들 때마다 다시 부름
+export function setCustomBrand(co) {
+  for (const L of [CARS, ALL]) for (let i = L.length - 1; i >= 0; i--) if (L[i].custom) { delete BY_ID[L[i].id]; L.splice(i, 1); }
+  const bi = BRANDS.findIndex((b) => b.id === 'myco'); if (bi >= 0) BRANDS.splice(bi, 1);
+  if (!co || !co.name) return;
+  BRANDS.unshift({ id: 'myco', name: co.name, en: String(co.letter || co.name[0] || 'M').toUpperCase(), color: co.color || '#e0483c', note: '내가 세운 자동차 회사', kind: 'car', custom: true });
+  for (const m of co.models || []) {
+    const c = customSpecOf(m);
+    CARS.push(c); ALL.push(c); BY_ID[c.id] = c;
+  }
+}
+
 export const PAINTS = [
   { name: '스노우 화이트', hex: '#eeeeec' }, { name: '팬텀 블랙', hex: '#121315' },
   { name: '실버', hex: '#b5bac0' }, { name: '그라파이트', hex: '#555b63' },

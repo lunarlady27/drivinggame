@@ -15,8 +15,16 @@ export const ME_ROADS = [
   [5, '골목길', '좁은 길 · 30', 3.7],
 ];
 const HW = { 0: 12, 1: 11.9, 2: 11.3, 3: 7.5, 4: 4.3, 5: 3.7, 6: 3.4 };
-export const ME_BLD = [['house', '🏠 집', 7, '#d9b38c'], ['villa', '🏘️ 빌라', 13, '#c98f6c'], ['shop', '🏪 상가', 16, '#e7c45a'], ['apt', '🏢 아파트', 48, '#9fb6d6'], ['office', '🏙️ 빌딩', 62, '#8fd0e0'], ['factory', '🏭 공장', 11, '#b4b8bc']];
+export const ME_BLD = [['house', '🏠 집', 7, '#d9b38c'], ['villa', '🏘️ 빌라', 13, '#c98f6c'], ['shop', '🏪 상가', 16, '#e7c45a'], ['apt', '🏢 아파트', 48, '#9fb6d6'], ['office', '🏙️ 빌딩', 62, '#8fd0e0'], ['factory', '🏭 공장', 11, '#b4b8bc'],
+  ['school', '🏫 학교', 15, '#e8d7a8'], ['hospital', '🏥 병원', 26, '#cfe6ee'], ['mart', '🛒 마트', 12, '#f0b05a'], ['cvs', '🏬 편의점', 4, '#7fd0a8']];
 const BT = Object.fromEntries(ME_BLD.map((b) => [b[0], b]));
+// 🏗️ 건물 꾸미기: 종류~벽~색~간판 을 한 줄로 저장 (예: 'shop~brick~b0503c~무지개 분식') — 예전 지도는 종류만 있어요
+const bP = (v) => { const a = String(v || 'house').split('~'); return { t: a[0], w: a[1] || '', c: a[2] || '', n: a[3] || '' }; };
+const bF = (o) => (o.w || o.c || o.n ? [o.t, o.w, o.c, String(o.n).replace(/~/g, ' ').slice(0, 14)].join('~') : o.t);
+const ME_WALL = [['', '자동'], ['brick', '🧱 벽돌'], ['tile', '타일 띠창'], ['stone', '돌'], ['glass', '유리'], ['curtain', '통유리'], ['apt', '아파트 창'], ['metal', '공장 판']];
+const ME_BCOL = ['', 'ffffff', 'f2e6d0', 'e0b48c', 'c9785a', 'b0503c', 'e9c84a', '8fc98a', '8fb8e0', 'b9a0d8', '9aa3a8', '4a5058'];
+const BSUF = { school: '초등학교', hospital: '병원', mart: '마트', cvs: '편의점' };
+const newBld = (t) => (BSUF[t] ? bF({ t, w: '', c: '', n: NAMES[Math.floor(Math.random() * NAMES.length)] + BSUF[t] }) : t); // 학교 · 병원 · 마트 · 편의점은 (가짜) 이름 간판을 달고 나와요
 const NAMES = ['해님', '달빛', '별빛', '무지개', '햇살', '구름', '바람', '은하', '꿈나무', '새싹', '푸른', '하늘', '빛고을', '솔빛', '사랑'];
 const SUF = { 0: '고속도로', 1: '대로', 2: '대로', 3: '로', 4: '길', 5: '골목', 6: '골목' };
 const RT = [['trunk', '간선'], ['branch', '지선'], ['village', '마을'], ['express', '급행']];
@@ -24,6 +32,7 @@ const SIG0 = [1, 30, 3, 10, 25, 8, 0];
 
 const ED = { m: null, tool: 'road', cls: 3, one: false, bt: 'house', sel: null, draw: [], route: null, undo: [], view: { cx: 0, cz: 0, sc: 1.2 }, ptr: new Map(), hover: null, dirty: false };
 let cv = null, g = null, raf = 0, app = null;
+try { window.__me = ED; } catch (e) { /* 검사용 */ }
 
 // ---------- 지도 자료 ----------
 function blank(name) { return { id: 'm' + Date.now().toString(36), name: name || '내 지도', n: [], e: [], b: [], w: [], p: [], f: [], rail: [], t: [], s: [], r: [], sig: {}, start: null }; }
@@ -596,9 +605,14 @@ function panel() {
     } else h = `<h4>🚦 신호등</h4><p class="muted">교차로(점)를 누르면 신호를 켜고 끄고, 초록 · 노랑 · 좌회전 시간을 정할 수 있어요.</p><p>🟢 켜짐 · ⚪ 자동 · 🔴 없음</p><button id="me-sigreset">모든 신호 자동으로</button>`;
   } else if (t === 'bld') {
     const b = sel && sel.k === 'bld' ? ED.m.b[sel.i] : null;
-    h = !b ? '' : `<h4>${(BT[b[0]] || [0, '🏢 건물'])[1]}</h4>
-      ${b ? `<label class="me-sl"><span>높이 <b>${b[1]}m</b> (${Math.max(1, Math.round(b[1] / 3))}층)</span><input type="range" id="me-bh" min="3" max="200" value="${b[1]}"></label><div class="me-row"><button id="me-brot">↻ 돌리기</button><button id="me-bdel" class="ghost">🗑️ 지우기</button></div>` : ''}
-      `;
+    const o = b ? bP(b[0]) : null;
+    h = !b ? '' : `<h4>${(BT[o.t] || [0, '🏢 건물'])[1]} 꾸미기</h4>
+      <label class="me-sl"><span>높이 <b>${b[1]}m</b> (${Math.max(1, Math.round(b[1] / 3))}층)</span><input type="range" id="me-bh" min="3" max="200" value="${b[1]}"></label>
+      <div class="me-bx"><b>벽</b><div class="me-chips sm">${ME_WALL.map(([k, n]) => `<button data-bw="${k}" class="${o.w === k ? 'sel' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="me-bx"><b>색</b><div class="me-cols">${ME_BCOL.map((c) => `<button data-bc="${c}" class="${o.c === c ? 'sel' : ''}" style="background:${c ? '#' + c : 'conic-gradient(#e0b48c,#8fb8e0,#8fc98a,#e0b48c)'}" title="${c ? '' : '자동'}"></button>`).join('')}</div></div>
+      <div class="me-bx"><b>간판</b><input id="me-bn" maxlength="14" placeholder="간판에 쓸 이름 (없어도 돼요)" value="${o.n.replace(/"/g, '&quot;')}"></div>
+      <div class="me-row"><button id="me-brot">↻ 돌리기</button><button id="me-bdel" class="ghost">🗑️ 지우기</button></div>
+      <p class="muted">진짜 가게 · 회사 이름 대신 내가 지은 이름을 써 주세요.</p>`;
   } else if (t === 'fac') {
     const f = sel && sel.k === 'fac' ? (ED.m.f || [])[sel.i] : null;
     h = !f ? '' : `<h4>${(FACB[f[0]] || ['', '🏗️'])[1]} 시설</h4>
@@ -645,7 +659,11 @@ function panel() {
   P.querySelectorAll('[data-sg]').forEach((inp) => inp.oninput = () => { const q = ED.m.sig[ED.sel.i]; if (!q) return; q[+inp.dataset.sg] = +inp.value; ED.dirty = true; inp.previousElementSibling.querySelector('b').textContent = inp.value + '초'; const c = P.querySelector('p.muted'); if (c) c.textContent = `한 바퀴 ${cycle(q)}초`; });
   if ($('#me-sigall')) $('#me-sigall').onclick = () => { snapshot(); const q = ED.m.sig[ED.sel.i]; let k = 0; ED.m.n.forEach((p, i) => { if (p && deg(i) >= 3 && sigOn(i)) { ED.m.sig[i] = [...q]; k++; } }); hint(`🚦 신호등 ${k}곳에 똑같이 넣었어요`); redraw(); };
   if ($('#me-sigreset')) $('#me-sigreset').onclick = () => { snapshot(); ED.m.sig = {}; redraw(); hint('모든 신호를 자동으로 돌렸어요'); };
-  P.querySelectorAll('[data-bt]').forEach((b) => b.onclick = () => { ED.bt = b.dataset.bt; if (ED.sel && ED.sel.k === 'bld') { snapshot(); const B = ED.m.b[ED.sel.i]; B[0] = ED.bt; B[1] = BT[ED.bt][2]; } panel(); redraw(); });
+  P.querySelectorAll('[data-bt]').forEach((b) => b.onclick = () => { ED.bt = b.dataset.bt; if (ED.sel && ED.sel.k === 'bld') { snapshot(); const B = ED.m.b[ED.sel.i], o = bP(B[0]); o.t = ED.bt; B[0] = bF(o); B[1] = BT[ED.bt][2]; } panel(); redraw(); });
+  const bSet = (k, v) => { const B = ED.m.b[ED.sel.i], o = bP(B[0]); o[k] = v; B[0] = bF(o); ED.dirty = true; };
+  P.querySelectorAll('[data-bw]').forEach((b) => b.onclick = () => { snapshot(); bSet('w', b.dataset.bw); panel(); redraw(); });
+  P.querySelectorAll('[data-bc]').forEach((b) => b.onclick = () => { snapshot(); bSet('c', b.dataset.bc); panel(); redraw(); });
+  if ($('#me-bn')) { $('#me-bn').onfocus = () => snapshot(); $('#me-bn').oninput = (e) => { bSet('n', e.target.value); redraw(); }; }
   if ($('#me-bh')) $('#me-bh').oninput = (e) => { const B = ED.m.b[ED.sel.i]; B[1] = +e.target.value; ED.dirty = true; e.target.previousElementSibling.querySelector('b').textContent = B[1] + 'm'; };
   if ($('#me-brot')) $('#me-brot').onclick = () => { snapshot(); const B = ED.m.b[ED.sel.i], [cx, cz] = bCenter(B), a = Math.PI / 12; for (let k = 2; k < B.length; k += 2) { const x = B[k] - cx, z = B[k + 1] - cz; B[k] = Math.round((cx + x * Math.cos(a) + z * Math.sin(a)) * 10) / 10; B[k + 1] = Math.round((cz - x * Math.sin(a) + z * Math.cos(a)) * 10) / 10; } redraw(); };
   if ($('#me-bdel')) $('#me-bdel').onclick = () => { snapshot(); ED.m.b.splice(ED.sel.i, 1); ED.sel = null; panel(); redraw(); };
@@ -741,7 +759,9 @@ function draw() {
   for (let k = 0; k < m.b.length; k++) {
     const b = m.b[k]; g.beginPath();
     for (let i = 2; i < b.length; i += 2) { const [x, y] = S2(b[i], b[i + 1]); if (i === 2) g.moveTo(x, y); else g.lineTo(x, y); }
-    g.closePath(); g.fillStyle = (BT[b[0]] || [0, 0, 0, b[1] >= 30 ? '#9fb6d6' : '#cdb9a0'])[3]; g.fill();
+    const bo = bP(b[0]);
+    g.closePath(); g.fillStyle = bo.c ? '#' + bo.c : (BT[bo.t] || [0, 0, 0, b[1] >= 30 ? '#9fb6d6' : '#cdb9a0'])[3]; g.fill();
+    if (bo.n && ED.view.sc > 0.9) { let sx = 0, sy = 0, nn = 0; for (let i = 2; i < b.length; i += 2) { const [x, y] = S2(b[i], b[i + 1]); sx += x; sy += y; nn++; } g.fillStyle = '#1b1f24'; g.font = '700 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(bo.n, sx / nn, sy / nn); }
     const sel = ED.sel && ED.sel.k === 'bld' && ED.sel.i === k; g.strokeStyle = sel ? '#ff3d7f' : 'rgba(0,0,0,.35)'; g.lineWidth = sel ? 3 : 1; g.stroke();
   }
   // 교차로 점 · 신호등
@@ -858,7 +878,7 @@ function rectDone(a, b) {
   snapshot();
   if (ED.tool === 'water') { ED.m.w.push([x0, z0, x1, z1].map((v) => Math.round(v))); hint('🌊 물을 그렸어요'); }
   else if (ED.tool === 'park') { (ED.m.p = ED.m.p || []).push([x0, z0, x1, z1].map((v) => Math.round(v))); hint('🌳 공원을 만들었어요'); }
-  else { ED.m.b.push([ED.bt, BT[ED.bt][2], ...rectPoly((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, Math.PI / 2)]); ED.sel = { k: 'bld', i: ED.m.b.length - 1 }; panel(); }
+  else { ED.m.b.push([newBld(ED.bt), BT[ED.bt][2], ...rectPoly((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, Math.PI / 2)]); ED.sel = { k: 'bld', i: ED.m.b.length - 1 }; panel(); }
   redraw();
 }
 // 🌲 나무 한 그루 (길 위는 피해서)
@@ -940,10 +960,10 @@ function tap(x, z) {
     const k = m.b.findIndex((b) => inPoly(b, x, z));
     if (k >= 0) { ED.sel = { k: 'bld', i: k }; panel(); redraw(); return; }
     const pe = nearEdge(x, z, 80), bt = BT[ED.bt];
-    const w = ED.bt === 'apt' ? 26 : ED.bt === 'office' ? 22 : ED.bt === 'factory' ? 30 : ED.bt === 'house' ? 11 : 14, d = ED.bt === 'apt' ? 15 : ED.bt === 'office' ? 20 : ED.bt === 'factory' ? 22 : ED.bt === 'house' ? 10 : 13;
+    const w = ED.bt === 'apt' ? 26 : ED.bt === 'office' ? 22 : ED.bt === 'factory' ? 30 : ED.bt === 'house' ? 11 : ED.bt === 'school' ? 46 : ED.bt === 'mart' ? 40 : ED.bt === 'hospital' ? 30 : ED.bt === 'cvs' ? 9 : 14, d = ED.bt === 'apt' ? 15 : ED.bt === 'office' ? 20 : ED.bt === 'factory' ? 22 : ED.bt === 'house' ? 10 : ED.bt === 'school' ? 14 : ED.bt === 'mart' ? 28 : ED.bt === 'hospital' ? 18 : ED.bt === 'cvs' ? 7 : 13;
     let cx = x, cz = z, ang = Math.PI / 2;
     if (pe) { ang = pe.dir; const side = Math.sign((x - pe.x) * Math.cos(pe.dir) - (z - pe.z) * Math.sin(pe.dir)) || 1, off = HW[m.e[pe.k][2]] + 4.5 + d / 2 + 1; if (pe.d < off) { cx = pe.x + Math.cos(ang) * off * side; cz = pe.z - Math.sin(ang) * off * side; } }
-    snapshot(); m.b.push([ED.bt, bt[2], ...rectPoly(cx, cz, w, d, ang)]); ED.sel = { k: 'bld', i: m.b.length - 1 }; panel(); redraw(); return;
+    snapshot(); m.b.push([newBld(ED.bt), bt[2], ...rectPoly(cx, cz, w, d, ang)]); ED.sel = { k: 'bld', i: m.b.length - 1 }; panel(); redraw(); return;
   }
   if (t === 'stop') {
     const k = m.s.findIndex((s) => Math.hypot(s[1] - x, s[2] - z) < r); if (k >= 0) { ED.sel = { k: 'stop', i: k }; panel(); redraw(); return; }

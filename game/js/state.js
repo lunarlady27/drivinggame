@@ -1,4 +1,4 @@
-import { BY_ID, trimStd } from './data.js';
+import { BY_ID, trimStd, setCustomBrand } from './data.js';
 import { randomPlate } from './models.js';
 
 const KEY = 'hanbit_drive_save_v1';
@@ -42,6 +42,7 @@ export const trimName = (own) => { const spec = BY_ID[own.id]; const t = spec?.t
 // 저장 내용 S 에 덮기 (기본값과 합치기)
 function applySave(d) {
   Object.assign(S, d, { settings: { ...S.settings, ...(d.settings || {}) }, world: { ...S.world, ...(d.world || {}) } });
+  try { setCustomBrand(S.carco); } catch (e) { /* 무시 */ } // 🏭 내 자동차 회사 차를 먼저 목록에 (아래에서 '없는 차'로 지워지지 않게)
   S.owned = (S.owned || []).filter((o) => BY_ID[o.id]);
 }
 let localFresh = true;

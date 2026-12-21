@@ -1645,8 +1645,9 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     const unk = h === 5 || (!(h % 1) && OVSET.has(b)); // 높이를 모르는 건물 (위성 자료와도 못 맞춘 것)
     const est = h % 1 !== 0; if (est) h = Math.floor(h); // …​.5로 적힌 높이 = 위성 추정 높이(보정) → 모양으로 어림짐작하지 않고 그대로 써요
     const aptLike = (slab || tower) && (!APT_OK || i >= APT_OK.length || APT_OK[i]); // 혼자 떨어진 길쭉한 건물은 아파트가 아니라 상가 · 오피스
-    const ut = GJ.bt ? GJ.bt[i] : null; // 내가 만든 지도: 건물 종류를 직접 정함
-    if (ut) mi = ut === 'apt' ? 1 : ut === 'office' ? 2 : ut === 'factory' ? 3 : 0;
+    // 내가 만든 지도: 건물 종류 · 벽 · 색 · 간판을 직접 정함 ('종류~벽~색~간판')
+    const ua = GJ.bt && GJ.bt[i] ? String(GJ.bt[i]).split('~') : null, ut = ua ? ua[0] : null, uw = ua ? ua[1] || '' : '', uc = ua && /^[0-9a-f]{6}$/i.test(ua[2] || '') ? parseInt(ua[2], 16) : null, un = ua ? (ua[3] || '').trim() : '';
+    if (ut) mi = ut === 'apt' ? 1 : ut === 'office' ? 2 : ut === 'factory' || ut === 'mart' ? 3 : 0;
     else if (est) {
       if (h >= 30) { mi = (zk === 'cbd' || area > 3000) && !aptLike ? 2 : (zk === 'ind' ? 2 : 1); if (mi === 1) APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
       else if (h >= 20 && aptLike && zk !== 'cbd' && zk !== 'ind') { mi = 1; APTG.add(Math.floor(cx / 60) * 100003 + Math.floor(cz / 60)); }
@@ -1665,12 +1666,24 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     col = mi === 1 ? pk(aptColors) : mi === 2 ? pk(officeC) : mi === 3 ? pk(factC) : pk(shopColors);
     if ((i >= GJ.nOsm || OVSET.has(b)) && mi === 0 && h < 16) col = pk(VILLA_C); // 골목 다세대 · 빌라: 붉은 벽돌 · 베이지 · 회색 타일
     // 동네 작은 건물(16m 밑): 벽 모양 4가지 중 하나 — 집집마다 다르게 (벽돌 다가구 · 베란다 빌라 · 방범창 단독 · 석재 상가주택)
-    if (mi === 0 && h < 16 && zk !== 'cbd' && zk !== 'ind' && ut !== 'shop') {
+    if (mi === 0 && h < 16 && zk !== 'cbd' && zk !== 'ind' && ut !== 'shop' && !uw && !['school', 'hospital', 'mart', 'cvs'].includes(ut)) {
       const st = Math.floor(hrand(i, 41) * 100);
       const sty = h < 7.6 ? (st < 55 ? 2 : st < 85 ? 0 : 3) : (st < 40 ? 0 : st < 75 ? 1 : st < 88 ? 2 : 3);
       mi = 7 + sty;
       const TINT = [[0xffffff, 0xf1e4dc, 0xe6d8cf, 0xfff4ea], [0xffffff, 0xf3ead8, 0xe8eef2, 0xf6efe0], [0xffffff, 0xf2efe2, 0xe9f0e6, 0xf8ece0, 0xe6ecf2], [0xffffff, 0xeeeeea, 0xf2ece2]][sty];
       col = TINT[Math.floor(hrand(i, 43) * TINT.length)];
+    }
+    // 🏗️ 내가 꾸민 건물: 학교 · 병원 · 마트 · 편의점 겉모습, 고른 벽 · 색
+    let wallFix = false;
+    if (ut === 'school') { mi = 13; col = 0xf2e6d0; wallFix = true; } else if (ut === 'hospital' || ut === 'cvs') { mi = 14; col = 0xffffff; wallFix = true; } else if (ut === 'mart') { mi = 3; col = 0xf2efe6; wallFix = true; }
+    { const WM = { brick: 15, tile: 13, stone: 0, glass: 14, curtain: 2, apt: 1, metal: 3 }; if (uw && WM[uw] != null) { mi = WM[uw]; wallFix = true; } }
+    if (uc != null) col = uc;
+    if (un) { // 간판: 가장 긴 벽과 그 맞은편 벽 위쪽에 이름판
+      const nk = (k) => { const k2 = (k + 1) % n, ax = b[1 + k * 2], az = b[2 + k * 2], bx = b[1 + k2 * 2], bz = b[2 + k2 * 2], l = Math.hypot(bx - ax, bz - az); let nx = (bz - az) / (l || 1), nz = -(bx - ax) / (l || 1); const mx2 = (ax + bx) / 2, mz2 = (az + bz) / 2; if ((mx2 - cx) * nx + (mz2 - cz) * nz < 0) { nx = -nx; nz = -nz; } return { l, nx, nz, x: mx2, z: mz2 }; };
+      let e1 = null, e2 = null;
+      for (let k = 0; k < n; k++) { const e = nk(k); if (!e1 || e.l > e1.l) e1 = e; }
+      for (let k = 0; k < n; k++) { const e = nk(k); if (e.nx * e1.nx + e.nz * e1.nz < -0.7 && (!e2 || e.l > e2.l)) e2 = e; }
+      for (const e of [e1, e2]) if (e && e.l > 3) (W.cSigns = W.cSigns || []).push({ n: un, t: ut, x: e.x + e.nx * 0.22, z: e.z + e.nz * 0.22, nx: e.nx, nz: e.nz, w: Math.min(e.l * 0.82, Math.max(3.2, un.length * 1.25 + 1.2)), y: h < 8 ? h - 0.75 : Math.min(h - 1.5, 6.4), hh: h < 8 ? 1.1 : 1.6 }); // 높은 건물도 길에서 읽히게 2층 높이에
     }
     // 위성사진 건물 중 작은 집: 옥상 난간 · 물탱크 · (2층 이하) 경사 지붕
     if (OVSET.has(b) && (mi === 0 || (mi >= 7 && mi <= 10)) && h < 16 && area < 450 && n <= 6 && fill > 0.75 && !HOUSE.has(i)) {
@@ -1696,7 +1709,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
     ogMark(ocx, ocz, (l1 - l0) / 2, (a1 - a0) / 2, ang, 4);
     // 1층 상가 간판: 시내 · 동네 길가 상가건물 (3층 이상, 아파트 · 공장 제외)
     if ((mi === 0 || mi === 10) && h >= 7 && area > 60 && area < 9000 && (!HOUSE.has(i) || (HOUSE.get(i).t === 2 && r2 < 0.18)) && zk !== 'rural' && zk !== 'ind' && zk !== 'park' && zk !== 'campus' && hrand(i, 7) < (zk === 'cbd' ? 0.95 : 0.88)) mi += 20;
-    if (mi === 0 || mi === 20) { const q = hrand(i, 9); if (q < 0.3) mi += 13; else if (q < 0.5) mi += 14; else if (q < 0.68) mi += 15; } // 상가 겉모습 4가지 (돌 · 타일 띠창 · 유리 · 벽돌)
+    if ((mi === 0 || mi === 20) && !wallFix) { const q = hrand(i, 9); if (q < 0.3) mi += 13; else if (q < 0.5) mi += 14; else if (q < 0.68) mi += 15; } // 상가 겉모습 4가지 (돌 · 타일 띠창 · 유리 · 벽돌)
     const key = Math.floor(cx / 1000) * 100000 + Math.floor(cz / 1000);
     let c = cellMap.get(key);
     if (!c) { c = { cx: (Math.floor(cx / 1000) + 0.5) * 1000, cz: (Math.floor(cz / 1000) + 0.5) * 1000, items: [], pos: 0, acc: null, done: false }; cellMap.set(key, c); BG.cells.push(c); }
@@ -1727,8 +1740,35 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
       if (m >= 3) APT_OK[c.i] = 1;
     }
   }
+  W.cSigns = null;
   for (let i = 0; i < blds.length; i++) addOne(i);
   W.osmBuildings = made; W.tBld = Math.round(performance.now() - tb0);
+  // 🏗️ 내가 단 간판: 이름마다 글자판을 한 장의 그림에 모아 그리고, 건물 벽에 네모판으로 붙임 (그리기 1번)
+  if (W.cSigns && W.cSigns.length) {
+    const names = [...new Set(W.cSigns.map((q) => q.n + '|' + (q.t || '')))].slice(0, 48), rows = Math.ceil(names.length / 2), CW = 512, CH = 128;
+    const BG2 = { school: '#1f3a7a', hospital: '#1c8a5a', mart: '#d2342a', cvs: '#16806e' }, PAL = ['#2a4fb8', '#b0503c', '#2f7d4f', '#7a4cc8', '#1c1f24', '#c77a12', '#0e7a8a'];
+    const tex = canvasTex(CW * 2, Math.max(CH, rows * CH), (g) => {
+      names.forEach((nm, k) => {
+        const [txt, t] = nm.split('|'), x = (k % 2) * CW, y = Math.floor(k / 2) * CH; let hs = 0; for (let q = 0; q < txt.length; q++) hs = (hs * 31 + txt.charCodeAt(q)) >>> 0;
+        g.fillStyle = '#f4f4f0'; g.fillRect(x, y, CW, CH); g.fillStyle = BG2[t] || PAL[hs % PAL.length]; g.fillRect(x + 8, y + 8, CW - 16, CH - 16);
+        g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 78; g.font = `900 ${fs}px "Noto Sans KR", sans-serif`;
+        while (fs > 26 && g.measureText(txt).width > CW - 44) { fs -= 4; g.font = `900 ${fs}px "Noto Sans KR", sans-serif`; }
+        g.fillText(txt, x + CW / 2, y + CH / 2 + 3);
+      });
+    });
+    const pos = [], uv = [], idx = [], H = Math.max(CH, rows * CH);
+    for (const q of W.cSigns) {
+      const k = names.indexOf(q.n + '|' + (q.t || '')); if (k < 0) continue;
+      const tx = -q.nz, tz = q.nx, hw = q.w / 2, y0 = q.y - q.hh / 2, y1 = q.y + q.hh / 2, base = pos.length / 3; // tx,tz: 벽을 따라가는 방향
+      const u0 = (k % 2) * 0.5, u1 = u0 + 0.5, v1 = 1 - (Math.floor(k / 2) * CH) / H, v0 = v1 - CH / H;
+      // 바깥에서 봤을 때 글자가 바로 읽히게 (왼쪽 → 오른쪽)
+      pos.push(q.x + tx * hw, y0, q.z + tz * hw, q.x - tx * hw, y0, q.z - tz * hw, q.x - tx * hw, y1, q.z - tz * hw, q.x + tx * hw, y1, q.z + tz * hw);
+      uv.push(u0, v0, u1, v0, u1, v1, u0, v1); idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.6, side: THREE.DoubleSide }));
+    mesh.name = 'customSigns'; scene.add(mesh);
+  }
   // ---------- 오픈스트리트맵에 건물이 빠진 동네 채우기 ----------
   // 한국 지도 자료는 건물이 비어 있는 블록이 많아요 → 실제 길(골목 하나하나)을 따라, 빈 땅에만 길가 건물을 세워요
   // (실제 건물이 있는 자리 · 도로 · 강 · 공원 · 학교 자리는 건드리지 않음)

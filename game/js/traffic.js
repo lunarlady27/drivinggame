@@ -27,12 +27,12 @@ export function jamOf(edge, h, dow) {
   return Math.max(0, Math.min(1, rushCurve(h, dow) * c.w * c.r));
 }
 const CELL = 40;
-const BRAND_W = { hanbit: 34, sora: 30, zenith: 10, bayern: 12, stern: 14 };
+export const BRAND_W = { hanbit: 34, sora: 30, zenith: 10, bayern: 12, stern: 14 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
 function randomCarSpec() {
   const tot = Object.values(BRAND_W).reduce((a, b) => a + b, 0);
   let r = Math.random() * tot, brand = 'hanbit';
   for (const k in BRAND_W) { r -= BRAND_W[k]; if (r <= 0) { brand = k; break; } }
-  return pick(CARS.filter((c) => c.brand === brand));
+  return pick(CARS.filter((c) => c.brand === brand)) || pick(CARS.filter((c) => c.brand === 'hanbit'));
 }
 function bez(c, u, out) {
   const m = 1 - u, a = m * m * m, b = 3 * m * m * u, d = 3 * m * u * u, e = u * u * u;
@@ -78,7 +78,7 @@ export class Traffic {
         opts = spec.type === 'bus' ? { livery: 'school', route: '', dest: '어린이 통학', lod: true, school: true } : { color: '#f5c400', lod: true, school: true };
       } else {
         spec = randomCarSpec();
-        opts = { color: pick(TRAFFIC_PAINTS), lod: true };
+        opts = { color: spec.custom && Math.random() < 0.6 ? spec.paint : pick(TRAFFIC_PAINTS), lod: true }; // 내 회사 차는 대표 색으로 자주
       }
       const obj = buildVehicle(spec, opts);
       obj.group.visible = false;
