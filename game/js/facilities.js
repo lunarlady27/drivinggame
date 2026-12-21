@@ -149,6 +149,76 @@ function buildDepot(scene, e, s, side, name, color) {
   return { C, zone: { type: 'depot', name, spawn, x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
 }
 
+// ---------- 노선 기점 차고지 (작은 차고지) ----------
+// 노선마다 첫 정류장 근처 길가 빈 땅에 세워요: 마당 48×30m · 버스 5칸 · 작은 사무실 · 울타리 · 간판 (모든 버스는 차고지에서 출발)
+function buildMiniDepot(scene, e, s, side, name, color) {
+  const M = mats(), g = new THREE.Group();
+  const F = frame(e, s, side), ang = e.heading;
+  const off = e.hw + 3 + 15, C = F.at(0, off);
+  flat(g, M.asphalt, C, 0.03, 30, 48, ang);
+  flat(g, M.concrete, F.at(-18, e.hw + 1.6), 0.025, 4.4, 9, ang); // 출입구 (보도를 가로질러 찻길까지)
+  const pbl = [];
+  for (let i = 0; i < 5; i++) {
+    const u = -8 + i * 6.5;
+    flat(g, M.line, F.at(u - 3.25, off + 8), 0.05, 13, 0.15, ang);
+    if (i !== 1) parkedBus(pbl, F.at(u, off + 8), ang + Math.PI / 2); // 한 칸은 비워 둠 (내 버스 자리)
+  }
+  flat(g, M.line, F.at(-8 + 5 * 6.5 - 3.25, off + 8), 0.05, 13, 0.15, ang);
+  buildParkedBuses(g, pbl, color);
+  const of = F.at(-18.5, off + 9); put(g, M.white, of, 0, 4.2, 9, 8, ang); put(g, M.glass, F.at(-18.5, off + 4.45), 1, 3.3, 0.1, 6, ang);
+  addOBox(of.x, of.z, 4.5, 4, ang, 'bld');
+  // 울타리 (도로 쪽은 출입구만 비움)
+  put(g, M.fence, F.at(0, off + 15), 0, 1.8, 0.12, 48, ang);
+  put(g, M.fence, F.at(5.5, off - 15), 0, 1.8, 0.12, 37, ang); put(g, M.fence, F.at(-23.2, off - 15), 0, 1.8, 0.12, 1.6, ang);
+  for (const u of [-24, 24]) put(g, M.fence, F.at(u, off), 0, 1.8, 30, 0.12, ang);
+  const sp = F.at(-12.6, e.hw + 3.4); put(g, M.dark, sp, 0, 5.2, 0.35, 0.35, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
+  const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 기점 · 회차지', 0.18]], color, 512, 150));
+  sm.position.set(sp.x, 4.5, sp.z); sm.scale.set(4.6, 1.35, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
+  scene.add(g);
+  const pts = [F.at(-24, off - 15), F.at(24, off + 15)];
+  // 출발 자리: 주차 칸 앞 통로에서 출입구 쪽을 보고
+  const sp0 = F.at(10, off - 6), sp1 = F.at(-18, off - 6);
+  const spawn = { x: sp0.x, z: sp0.z, h: Math.atan2(sp1.x - sp0.x, sp1.z - sp0.z) };
+  return { C, group: g, zone: { type: 'depot', name, spawn, mini: true, x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+}
+/**
+ * 운행을 시작할 때 부름: near(첫 정류장) 가까운 길가 빈 땅에 작은 차고지를 세우고 zone 을 돌려줌 (자리가 없으면 null)
+ * o: { scene, near:{x,z}, name, color, edges, free(x,z), mark(cx,cz,hx,hz,ang), stops:[{x,z}], maxD, pref:[[edge, side]] }
+ *    pref: 첫 정류장으로 들어오는 노선 길(가는 방향 오른쪽) — 여기부터 찾아서, 차고지를 나오면 바로 노선 위
+ */
+export function placeTermDepot(o) {
+  const P = o.near, maxD = o.maxD || 420;
+  // 노선이 실제로 지나는 길(pref)과 멀리까지 찾을 때는 시골 좁은 길가도 괜찮아요
+  const cand = [], okE = (e, loose) => !(e.elevated || e.ramp || e.tunnel || e.bridge || e.corr || e.len < 64 || !(e.kind === 'city' || (loose && e.kind === 'alley')));
+  for (const [e, side] of o.pref || []) if (okE(e, true)) cand.push([-1, e, side]);
+  const gen = [];
+  for (const e of o.edges) {
+    if (!okE(e, maxD > 1000)) continue;
+    const mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2, d = Math.hypot(mx - P.x, mz - P.z);
+    if (d < maxD + e.len / 2) gen.push([d, e, 0]);
+  }
+  gen.sort((p, q) => p[0] - q[0]); cand.push(...gen);
+  const dbg = { pos: 0, far: 0, rect: 0, gate: 0 };
+  for (const [d0, e, sd] of cand) {
+    for (const side of sd ? [sd] : [1, -1]) {
+      if (e.oneway && side === -1) continue;
+      for (const s of e.len > 150 && d0 < 0 ? [e.len * 0.5, e.len * 0.75, e.len * 0.25, e.len * 0.88, e.len * 0.12] : [e.len / 2, e.len * 0.32, e.len * 0.68]) {
+        if (s < (e.ca || 0) + 28 || s > e.len - (e.cb || 0) - 28) { dbg.pos++; continue; }
+        const F = frame(e, s, side), c = F.at(0, e.hw + 3 + 15);
+        if (Math.hypot(c.x - P.x, c.z - P.z) > (d0 < 0 ? 800 : maxD)) { dbg.far++; continue; }
+        if (!rectFree(o.free, c, e.heading, 15, 25)) { dbg.rect++; continue; }
+        if (!o.free(...Object.values(F.at(-18, e.hw + 2.5)))) { dbg.gate++; continue; }
+        // 정류장 바로 앞에는 세우지 않아요 (정류장 지붕 · 손님 자리와 겹침)
+        if ((o.stops || []).some((q) => { const du = (q.x - c.x) * e.dir.x + (q.z - c.z) * e.dir.z, dv = (q.x - c.x) * F.rx + (q.z - c.z) * F.rz; return Math.abs(du) < 31 && Math.abs(dv) < 21; })) continue;
+        const b = buildMiniDepot(o.scene, e, s, side, o.name, o.color);
+        if (o.mark) o.mark(c.x, c.z, 16, 25, e.heading);
+        return b.zone;
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * opts: { edges, scene, free(x,z), mark(cx,cz,hx,hz,ang), gasEvery, maxGas, depots: [{name,color}], avoid: [{x,z}], landmark(name,x,z,r,extra) }
  */

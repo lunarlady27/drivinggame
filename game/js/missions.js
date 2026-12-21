@@ -29,6 +29,7 @@ export const MODES = [
   { id: 'passenger', name: '단체 손님 전세버스', icon: '👥', desc: '유치원 소풍 · 야구 응원단 · 어르신 나들이... 단체 손님을 태워 목적지까지! 정류장 없이 손님 기분과 부탁이 점수예요.', veh: 'bus' },
   { id: 'treasure', name: '골목 보물찾기', icon: '🎁', desc: '주택가 골목에 숨은 선물 상자 10개를 찾아요! 지도엔 안 나오고 따뜻해요 · 뜨거워요로만 알려 줘요. 황금 상자는 500만원!', veh: 'any' },
   { id: 'metro', name: '지하철 타기', icon: '🚇', desc: '광주 도시철도 1호선! 역 입구에서 표를 사고 타서 다른 역에 내려 걸어 다녀요. 버스 정류장에서 시내버스도 탈 수 있어요.', veh: 'any' },
+  { id: 'xbus', name: '고속버스 광주 → 서울', icon: '🚌', desc: '진짜 고속도로(호남 · 논산천안 · 경부)를 직접 달려요! 광주요금소 → 나들목 44곳 · 터널 · 휴게소 → 서울요금소 → 양재. 얼마나 달릴지 고를 수 있어요.', veh: 'bus' },
   { id: 'express', name: '직행 광주 → 서울', icon: '🛣️', desc: '광천 종합버스터미널에서 손님을 다 태우고 중간 정류장 없이 서울 고속버스터미널까지 바로 가요.', veh: 'bus' },
 ];
 
@@ -99,7 +100,16 @@ export class BusRouteMission {
     let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)
     // 버스 운행은 언제나 차고지에서 출발 → 마지막 정류장 뒤 차고지로 입고 (정차 연습만 노선 위에서)
-    const dep = this.opts.precision || this.opts.noDepot ? null : (findDepot(R, p, false, 4000) || termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6));
+    // 모든 버스는 차고지에서 출발: ① 첫 정류장 가까이(600m) 있는 차고지 → ② 없으면 첫 정류장 근처 빈 땅에 기점 차고지를 세움 → ③ 그래도 자리가 없으면 4km 안 회사 차고지 → ④ 길가 회차지
+    const s0 = R.stops[0], sp0 = s0 ? s0.curb : p, tname = `${String((s0 && s0.name) || R.from || '기점').replace(/\s*\(.*\)$/, '')} 차고지`;
+    //    (기점 차고지는 첫 정류장으로 들어오는 노선 길 오른쪽부터 찾아요 → 나오면 바로 노선 위)
+    const pre = []; for (let k = R.links.length - 1, acc = 0; k >= 0 && acc < 800 && pre.length < 12; k--) { const Lk = R.links[k]; if (Lk.edge) pre.push([Lk.edge, Lk === Lk.edge.fwd ? 1 : -1]); acc += Lk.len; }
+    const dep = this.opts.precision || this.opts.noDepot ? null : (findDepot(R, sp0, false, 600)
+      || (!R.region && W.makeTermDepot && W.makeTermDepot(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
+      || findDepot(R, p, false, 4000)
+      || (!R.region && W.makeTermDepot && W.makeTermDepot(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}:w`, tname, sp0, R.color, pre, 1600)) // 가까이에 빈 땅이 없으면 조금 멀리(1.6km)까지
+      || findDepot(R, p, false, 9000) // 그래도 없으면 9km 안에서 가장 가까운 차고지
+      || termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6));
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
     else ctx.placePlayer(p.x, p.z, L.heading);
     const obj = ctx.P.obj;
@@ -590,7 +600,12 @@ export class BusRouteMission {
     const ctx = this.ctx, R = this.route, last = R.stops[Math.min(R.stops.length - 1, this.maxStops - 1)];
     const at = last ? last.door : { x: ctx.P.sim.x, z: ctx.P.sim.z };
     // 가까운(4km) 회사 차고지 → 없으면 처음 출발한 차고지가 가까우면 거기 → 아니면 종점 차고지(종점 정류장 조금 앞)
-    let dep = findDepot(R, at, false, 4000);
+    // 종점 가까이(600m) 차고지 → 출발한 차고지가 가까우면 거기 → 종점 근처에 기점 차고지를 세움 → 4km 안 회사 차고지
+    let dep = findDepot(R, at, false, 600);
+    if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 1500) dep = this.depot;
+    if (!dep && last && !R.region && W.makeTermDepot) dep = W.makeTermDepot(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color);
+    if (!dep) dep = findDepot(R, at, false, 4000);
+    if (!dep && last && !R.region && W.makeTermDepot) dep = W.makeTermDepot(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600);
     if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = this.depot;
     if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
     if (!dep) return false;

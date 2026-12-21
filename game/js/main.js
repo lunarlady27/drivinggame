@@ -42,7 +42,7 @@ import { Hazards } from './hazards.js';
 import { AutoDrive } from './autodrive.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
-import { TaxiMission, DeliveryMission, LicenseMission, CharterMission, ExpressMission, TreasureMission } from './jobs.js';
+import { TaxiMission, DeliveryMission, LicenseMission, CharterMission, ExpressMission, TreasureMission, HighwayBusMission } from './jobs.js';
 import { EmergencyMission } from './emergency.js';
 import { makeHeadUnit, huTheme } from './headunit.js';
 import { Stage } from './stage.js';
@@ -944,8 +944,8 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   // 더보기: 자주 쓰는 8개만 크게, 나머지는 '그 밖의 것'을 눌러야 나와요 (예전엔 17개가 한꺼번에 나와 복잡했음)
   const MORE = [
     ['🏢', '내 버스회사', '버스 사고 노선 늘리기', '#t3-co', 1], ['🏭', '자동차 회사', '내 차 직접 만들어 팔기', '#t-carco', 1],
-    ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', 1], ['🚏', '노선 만들기', '지도에서 콕콕 눌러요', '#t-routenew', 1], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', 1],
-    ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', 1], ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', 1],
+    ['🚌', '고속버스', '광주 → 서울 고속도로', '#t-xbus', 1], ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', 1], ['🚏', '노선 만들기', '지도에서 콕콕 눌러요', '#t-routenew', 1], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', 1],
+    ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', 1], ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', 0],
     ['🎮', '다른 게임', '택시 · 구급차 · 소방 · 경찰', '#s-title [data-go="modes"]', 1], ['🗺️', '도시 고르기', '서울 · 대전 · 부산', '#s-title [data-go="map"]', 0],
     ['🗂️', '버스 관리자', '노선 · 배차', '#s-title [data-go="admin"]', 0], ['🧒', '쉬운 운전', '어린이용', '#t-easy', 0], ['👨‍👦', '둘이서 달리기', '화면 나눠 같이', '#t3-duo', 0],
     ['📮', '명소 도장', '명소 찾아가기', '#t3-stamp', 0], ['🏁', '퀘스트', '할 일', '#s-title [data-go="quest"]', 0], ['🏅', '업적', '모은 배지', '#t-ach', 0],
@@ -985,6 +985,7 @@ $('#t-mymap button').onclick = () => playMyMap(null);
 }
 $('#t3-co').onclick = () => { audio.init(); if (app.ready === false) return toast('지도를 준비하는 중이에요…', 'info', 1500); show('career'); };
 try { carcoSync(); } catch (e) { /* 무시 */ } // 🏭 내 자동차 회사 차를 상점 · 길 위 차 목록에
+$('#t-xbus').onclick = () => { audio.init(); openBusSetup('xbus'); };
 $('#t-routenew').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('editor'); }); openAdmin('editor'); };
 $('#t3-admin').onclick = () => { audio.init(); if (app.ready === false) return app.whenReady(() => { goLoad(false); openAdmin('events'); }); openAdmin('events'); };
 $('#t-easy').onclick = () => { S.settings.easy = !S.settings.easy; applyEasy(); save(); toast(S.settings.easy ? '🧒 쉬운 운전 모드 켜짐 — 최고 60km/h · 자동 긴급 제동 · 벌금·경찰 없음' : '쉬운 운전 모드 꺼짐', S.settings.easy ? 'good' : 'info', 3500); };
@@ -1497,7 +1498,7 @@ function startMode(modeId, opts = {}) {
     if (cb) { own = { uid: -5, id: cb.id, color: '#ffffff', wheel: 'std', plate: cb.plate, tune: { engine: 0, brake: 0, handling: 0 }, livery: cb.livery, company: cb.company, busCfg: cb.busCfg, fuel: 100, trim: 0, opts: [], temp: true }; G.careerDrive = true; }
     else if (opts.bus === 'company' || !ownedBy(opts.bus)) own = { uid: -1, id: routeModelOf(WR) || T.models[0], color: '#ffffff', wheel: 'std', plate: randomPlate('bus'), tune: { engine: 0, brake: 0, handling: 0 }, livery: WR && WR.gj ? WR.livery : route.type === 'trunk' && Math.random() < 0.35 ? 'teal' : T.livery, company: companyNameOf(WR), fuel: 100, temp: true };
     else own = ownedBy(opts.bus);
-    if (modeId === 'express' && own.uid === -1 && BY_ID.km_coach) { own.id = 'km_coach'; own.livery = BY_ID.km_coach.livery || 'sky'; } // 직행 · 시외: 우등 고상버스
+    if ((modeId === 'express' || modeId === 'xbus') && own.uid === -1 && BY_ID.km_coach) { own.id = 'km_coach'; own.livery = BY_ID.km_coach.livery || 'sky'; } // 직행 · 시외: 우등 고상버스
   } else if (mode.veh === 'car' && BY_ID[own.id].type === 'bus') {
     own = S.owned.find((o) => BY_ID[o.id].type === 'car') || own;
   }
@@ -1527,6 +1528,7 @@ function startMode(modeId, opts = {}) {
     case 'stopping': m = new BusRouteMission(withLinks(route, opts.dir), { precision: true, story: !!opts.story && storyOn() }); break;
     case 'passenger': m = new CharterMission(); break;
     case 'express': m = new ExpressMission({ lite: ULTRA }); break;
+    case 'xbus': m = new HighwayBusMission({ plan: opts.plan, lite: LITE }); break;
     case 'treasure': m = new TreasureMission(); break;
     case 'highway': m = new CheckpointMission('highway'); break;
     case 'mountain': m = new CheckpointMission('mountain'); break;

@@ -332,10 +332,10 @@ for (const d of REGION_DEFS) {
   d.real = [...(d.real || []), ...L.filter((r) => !have.has(r[1]))];
   if (!d.extra) d.extra = `./rp_${d.id}.js`;
 }
-import { initCorridor, corrGround, registerCorridor, CORR } from './corridor.js';
+import { initCorridor, corrGround, registerCorridor, CORR, CORRS } from './corridor.js';
 import { initRegion, regionAt, regionWater } from './region.js';
 import { addPlaces, markSchoolZones } from './places.js';
-import { placeFacilities, freeTesterForRegion, addTurnarounds } from './facilities.js';
+import { placeFacilities, placeTermDepot, freeTesterForRegion, addTurnarounds } from './facilities.js';
 import { addSubwayLines } from './subway.js';
 import { buildFarRing } from './farring.js';
 import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo, markBaked, subdivBake } from './warp.js';
@@ -4260,6 +4260,22 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       landmark: lm,
     });
     console.info('광주 시설', r);
+    // 🚌 노선 기점 차고지: 운행을 시작할 때 첫 정류장 근처에 차고지가 없으면, 그 근처 길가 빈 땅에 작은 차고지를 세워요 (모든 버스는 차고지에서 출발)
+    const TDEP = new Map();
+    W.makeTermDepot = (key, name, p, color, pref, maxD = 420) => {
+      if (TDEP.has(key)) return TDEP.get(key);
+      let z = null;
+      try {
+        const near = W.edges.filter((e) => (e.reg === 'gwangju' || CM) && Math.abs((e.a.x + e.b.x) / 2 - p.x) < maxD + 300 && Math.abs((e.a.z + e.b.z) / 2 - p.z) < maxD + 300);
+        z = placeTermDepot({
+          scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD,
+          free: (x, z2) => x > B.x0 + 40 && x < B.x1 - 40 && z2 > B.z0 + 40 && z2 < B.z1 - 40 && T.free(x, z2) && ogFree(x, z2, 1, 1, 0) && terrainH(x, z2) < 1.2,
+          mark: (cx, cz, hx, hz, ang) => { T.mark(cx, cz, hx, hz); ogMark(cx, cz, hx + 2, hz + 2, ang, 5); },
+        });
+        if (z) { W.zones.push(z); lm(name, (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 30, { place: 'depot' }); }
+      } catch (err) { console.warn('기점 차고지', err); z = null; }
+      TDEP.set(key, z); return z;
+    };
     W.turnarounds = addTurnarounds(scene, W.nodes.filter((n) => n.edges.length === 1 && n.edges[0].reg === 'gwangju'), mats.asphalt, (x, z) => groundY(x, z));
   } catch (err) { console.warn('facilities', err); }
   // ⛰️ 차고지 · 주유소 · 주차장 자리는 산을 깎아 평평하게 (실제 산이 덮어서 차가 못 나오던 문제) → 그다음 산을 그림
@@ -4718,19 +4734,26 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   }
   // ---------- 광주 → 서울 고속도로 (+ 천안분기점 → 대전) ----------
   // 태블릿 가벼운 모드: 다른 도시 가는 고속도로는 안 만듦 (메모리 100MB 가까이 아낌)
+  const addHwy = (H, opts, meta) => {
+    const net = addCorridorNetwork(H, opts);
+    const c = initCorridor(H, scene, mats, net, meta);
+    (W.hwData = W.hwData || {})[(meta && meta.id) || 'main'] = H; // 나들목 · 휴게소 · 터널 · 요금소 자리 (고속버스 미션 안내용)
+    const reg = registerCorridor(c);
+    W.tolls.push(...reg.tolls);
+    W.zones.push(...reg.zones);
+    for (const p of reg.places) lm(p.name, p.x, p.z, p.r, p.cat ? { cat: p.cat } : {});
+    W.corridorSpawns = Object.assign(W.corridorSpawns || {}, reg.spawns);
+    return net;
+  };
+  // 🚌 태블릿: 고속버스 미션을 시작할 때에만 광주 → 서울 본선 하나를 만들어요 (평소엔 메모리를 아끼려고 안 만듦)
+  W.ensureMainHwy = () => {
+    if (CORRS.length) return true;
+    if (!(W.osm && GH && GH.pts) || CM) return false;
+    try { addHwy(GH, { endRegion: 'seoul' }, { id: 'main' }); return CORRS.length > 0; } catch (err) { console.warn('고속도로', err); return false; }
+  };
   if (W.osm && GH && GH.pts && !opts.lite && !CM) {
     progress(0.97, '서울 · 대전 · 부산 · 대구 · 인천 가는 고속도로를 잇는 중...');
     await tick();
-    const addHwy = (H, opts, meta) => {
-      const net = addCorridorNetwork(H, opts);
-      const c = initCorridor(H, scene, mats, net, meta);
-      const reg = registerCorridor(c);
-      W.tolls.push(...reg.tolls);
-      W.zones.push(...reg.zones);
-      for (const p of reg.places) lm(p.name, p.x, p.z, p.r, p.cat ? { cat: p.cat } : {});
-      W.corridorSpawns = Object.assign(W.corridorSpawns || {}, reg.spawns);
-      return net;
-    };
     addHwy(GH, { endRegion: 'seoul' }, { id: 'main' });
     if (GD && GD.pts) addHwy(GD, { branch: true, endRegion: 'daejeon' }, {
       id: 'daejeon', toEnd: '대전', toStart: '천안 · 서울', endName: '대전 (회덕분기점)', endSign: ['대전 · 회덕분기점', '대전 시내 도로로 이어져요'],

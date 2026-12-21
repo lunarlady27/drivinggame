@@ -5,6 +5,7 @@ import { buildPed, animPed, holdPed } from './models.js';
 import { clamp, angDiff, won } from './util.js';
 import { hasOpt } from './state.js';
 import { HUBS } from './travel.js';
+import { corrProj, CORRS } from './corridor.js';
 
 // ---------- 공통 ----------
 function marker(color, r = 3) {
@@ -576,6 +577,151 @@ export class ExpressMission {
     ctx.addMoney(base + bonus + tip, `🚌 직행 광주 → 서울 운행 완료${tip ? ' · 칭찬 보너스' : ''}`);
     ctx.audio.coin();
     ctx.summary({ title: '직행 광주 → 서울 도착!', grade: st >= 4.5 ? 'S' : st >= 4 ? 'A' : st >= 3 ? 'B' : 'C', rows: [['승객', this.n + '명'], ['운행 시간', '3시간 25분 (고속도로 빨리 가기 포함)'], ['승차감', starStr(st)], ['서울 시내 운전', drove ? '✅ 직접 도착' : '— (가벼운 모드: 생략)'], ['번 돈', won(base + bonus + tip)]] });
+  }
+  minimap() { const t = this.navTarget(); return t ? { target: t.dest } : {}; }
+  dispose(scene) { scene.remove(this.mk); }
+}
+
+// ===================== 🚌 고속버스 광주 → 서울 (고속도로를 직접 달려요) =====================
+// 터미널 승차 → 광주요금소 → 호남 · 논산천안 · 경부고속도로(실제 길 269.9km · 나들목 44곳 · 터널 8곳) → 휴게소 한 번 → 서울요금소 → 양재
+// 전 구간은 2시간 40분쯤 걸려서, 출발 전에 '어디를 직접 달릴지' 골라요. 건너뛰는 곳은 손님과 함께 다음 구간 앞으로 옮겨 가요.
+export const HB_PLANS = {
+  short: { name: '짧게', desc: '약 27km · 15분쯤', parts: '광주요금소~장성 → 정읍 휴게소 → 서울요금소~양재', jumps: [[6000, 41500], [47500, 254500]] },
+  main: { name: '주요 구간', desc: '약 68km · 40분쯤', parts: '광주~장성분기점 → 정읍 · 휴게소 → 공주 · 정안 → 신갈~서울요금소~양재', jumps: [[14000, 38000], [52000, 150000], [166000, 246000]] },
+  full: { name: '전 구간', desc: '269.9km · 2시간 40분쯤', parts: '광주에서 서울까지 하나도 안 건너뛰어요', jumps: [] },
+};
+export class HighwayBusMission {
+  constructor(opts = {}) { this.title = '고속버스 · 광주 → 서울'; this.t = 0; this.done = false; this.stage = 'board'; this.plan = HB_PLANS[opts.plan] ? opts.plan : 'short'; this.n = 28; this.jumpI = 0; this.said = new Set(); this.over = 0; this.fines = 0; this.rested = false; this.drove = 0; this.lastS = null; this.lite = !!opts.lite; }
+  get C() { return CORRS.find((c) => c.id === 'main') || CORRS[0]; }
+  start(ctx) {
+    this.ctx = ctx;
+    this.from = HUBS.find((h) => h.id === 'gj_xbus'); this.to = HUBS.find((h) => h.id === 'se_xbus');
+    this.mk = marker(0xff7a1a, 5); ctx.scene.add(this.mk); this.mk.visible = false;
+    this.comfort = new Comfort(); this.board = 0;
+    if (!this.C && W.ensureMainHwy) W.ensureMainHwy(); // 태블릿: 이때 광주 → 서울 고속도로를 만들어요
+    const C = this.C;
+    if (!C) { ctx.toast('고속도로 지도를 아직 못 불러왔어요 — 잠시 뒤 다시 해 주세요', 'warn', 3500); this.done = true; return; }
+    this.H = (W.hwData && W.hwData.main) || { ics: [], rest: [], tunnels: [], tolls: [], segs: [] }; this.len = C.CORR.len;
+    this.gate = C.laneAt(300, 1, 1); // 광주요금소 바로 앞
+    // 터미널이 지금 지도 안에 있으면 승차장에서 손님을 태우고, 없으면(태블릿: 동네 지도 밖) 요금소 앞에서 시작
+    const c = this.from && (ctx.hubCurb(this.from) || ctx.laneNear(this.from.x, this.from.z, 600));
+    const far = !c || Math.hypot(c.x - this.from.x, c.z - this.from.z) > 700;
+    if (far) { this.startHwy(true); return; }
+    ctx.placePlayer(c.x, c.z, c.heading);
+    ctx.toast(`🚌 <b>고속버스</b> 광주 → 서울 (${HB_PLANS[this.plan].name})! 먼저 <b>앞문을 열고</b> 손님 ${this.n}명을 태우세요`, 'info', 6000);
+  }
+  // 고속도로 구간 시작 (요금소 앞으로)
+  startHwy(skipCity) {
+    const ctx = this.ctx, g = this.gate;
+    if (skipCity) {
+      ctx.placePlayer(g.x, g.z, g.heading); ctx.streamAt && ctx.streamAt(g.x, g.z);
+      ctx.toast(`🚌 광주 종합버스터미널에서 손님 <b>${this.n}명</b>을 태우고 <b>광주요금소</b>에 왔어요 — 서울 방향으로 출발!`, 'good', 5200);
+    }
+    this.stage = 'hwy'; this.board = this.n; this.t0 = this.t;
+    ctx.say && ctx.say('이 버스는 서울행 고속버스입니다. 안전띠를 매 주세요.');
+  }
+  navTarget() {
+    if (this.done) return null;
+    if (this.stage === 'city') return { key: 'hb-tg', dest: { name: '광주요금소 (호남고속도로)', x: this.gate.x, z: this.gate.z, icon: '🛣️' } };
+    if (this.stage === 'seoul' && this.goal) return { key: 'hb-se', dest: { name: this.to.name, x: this.goal.x, z: this.goal.z, icon: '🚌' } };
+    return null;
+  }
+  onImpact(v) { if (v > 1.5) this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); }
+  doorOpen() { const d = this.ctx.P.obj && this.ctx.P.obj.doors; return d && d.length ? d[0].t > 0.7 : true; }
+  // 지금 구간 정보
+  seg(s) { return (this.H.segs || []).find((q) => s >= q[0] && s < q[1]) || (this.H.segs || [])[0] || [0, this.len, '고속도로', 2, 100]; }
+  nextIc(s) { return (this.H.ics || []).find((q) => q[0] > s + 150) || null; }
+  nextRest(s) { return (this.H.rest || []).find((q) => q[2] === 'N' && q[0] > s + 300) || null; }
+  jumpTo(s1, why) {
+    const ctx = this.ctx, p = this.C.laneAt(s1, 1, 1), sim = ctx.P.sim;
+    ctx.placePlayer(p.x, p.z, p.heading); ctx.streamAt && ctx.streamAt(p.x, p.z);
+    try { sim.vl = 24; sim.speed = 24; } catch (e) { /* 무시 */ }
+    this.lastS = s1; this.comfort.prevV = null;
+    const ic = this.nextIc(s1), sg = this.seg(s1);
+    ctx.toast(`⏩ ${why} — <b>${sg[2]}</b> ${Math.round(s1 / 1000)}km 지점${ic ? ` (다음 ${ic[1]}${/JC$|분기점$/.test(ic[1]) ? '' : ' 나들목'})` : ''}`, 'info', 4200);
+  }
+  update(dt, ctx) {
+    this.t += dt; if (this.done) return;
+    const sim = ctx.P.sim, stopped = Math.abs(sim.kmh) < 2;
+    let main = '', sub = '';
+    if (this.stage === 'board') {
+      if (stopped && this.doorOpen()) this.board = Math.min(this.n, this.board + dt * 6);
+      main = `🎫 승차권 확인 · 탑승 <b>${Math.floor(this.board)}/${this.n}</b>명`; sub = this.doorOpen() ? '손님이 타고 있어요...' : '👉 <b>앞문을 열어 주세요</b> (1번 키 · 🚪 버튼)';
+      if (Math.abs(sim.kmh) > 4 && this.board < this.n) { this.board = Math.max(0, this.board - 3); ctx.toast('아직 손님이 다 안 탔어요!', 'warn', 1500); }
+      if (this.board >= this.n) {
+        if (this.doorOpen()) sub = '✅ 다 탔어요! <b>문을 닫고 출발하세요</b>';
+        else {
+          // 요금소까지 시내 길이 이어져 있으면 직접, 아니면 요금소 앞으로
+          let ok = false; try { const pl = ctx.nav && ctx.nav.plan && ctx.nav.plan({ x: sim.x, z: sim.z }, { x: this.gate.x, z: this.gate.z }); ok = !!pl; } catch (e) { ok = false; }
+          if (ok && this.plan === 'full') { this.stage = 'city'; ctx.toast('🛣️ 출발! 시내를 지나 <b>광주요금소</b>(호남고속도로)까지 가요', 'good', 4500); }
+          else this.startHwy(true);
+        }
+      }
+    } else if (this.stage === 'city') {
+      this.comfort.step(dt, sim, ctx);
+      const d = Math.hypot(sim.x - this.gate.x, sim.z - this.gate.z);
+      this.mk.visible = true; this.mk.position.set(this.gate.x, groundY(this.gate.x, this.gate.z), this.gate.z); bob(this.mk, this.t);
+      main = `고속도로 입구: <b>광주요금소</b> <span class="m-dist">${(d / 1000).toFixed(1)}km</span>`; sub = `승객 ${this.n}명 · 승차감 ${Math.round(this.comfort.v)}`;
+      const q = corrProj(sim.x, sim.z); if ((q && q.c === this.C && q.d < 30 && q.s > 200) || d < 40) this.startHwy(false);
+    } else if (this.stage === 'hwy' || this.stage === 'rest') {
+      this.mk.visible = false;
+      this.comfort.step(dt, sim, ctx);
+      const q = corrProj(sim.x, sim.z), on = q && q.c === this.C && q.d < 400;
+      const s = on ? q.s : (this.lastS || 300);
+      if (on) { if (this.lastS != null && s > this.lastS && s - this.lastS < 200) this.drove += s - this.lastS; this.lastS = s; }
+      const sg = this.seg(s), lim = sg[4] || 100, kmh = Math.abs(sim.kmh);
+      // 길 이름이 바뀔 때 · 나들목 · 터널 · 요금소 안내
+      if (!this.said.has('sg' + sg[0])) { this.said.add('sg' + sg[0]); if (sg[0] > 0) { ctx.toast(`🛣️ 여기부터 <b>${sg[2]}</b> · 제한 ${lim}km/h`, 'info', 4200); ctx.say && ctx.say(`${sg[2]}에 들어섰습니다.`); } }
+      const ic = this.nextIc(s);
+      if (ic && ic[0] - s < 1500 && !this.said.has('ic' + ic[0])) { this.said.add('ic' + ic[0]); ctx.toast(`${/JC$|분기점$/.test(ic[1]) ? '🔀' : '↗️'} <b>${ic[1]}${/JC$|분기점$/.test(ic[1]) ? '' : ' 나들목'}</b> 1.5km 앞 — 서울 방향은 <b>계속 직진</b>`, 'info', 3200); }
+      for (const tn of this.H.tunnels || []) if (tn[0] - s < 600 && tn[0] > s && !this.said.has('tn' + tn[0])) { this.said.add('tn' + tn[0]); ctx.toast(`🚇 터널 ${Math.round((tn[1] - tn[0]) / 10) * 10}m — 전조등을 켜고 차로를 지켜요`, 'info', 3000); }
+      for (const tg of this.H.tolls || []) if (Math.abs(tg[0] - s) < 60 && !this.said.has('tg' + tg[0])) { this.said.add('tg' + tg[0]); ctx.toast(`🎫 <b>${tg[1]}</b> 통과 (하이패스)`, 'good', 2600); ctx.audio && ctx.audio.coin && ctx.audio.coin(); }
+      // 과속 (제한 +15km/h 넘게 6초 이상)
+      if (kmh > lim + 15) { this.over += dt; if (this.over > 6) { this.over = 0; this.fines++; this.comfort.hit(6, '과속', ctx); } } else this.over = Math.max(0, this.over - dt * 2);
+      // 휴게소: 서울 방향 휴게소 구역 안에 서서 앞문을 열면 15분 휴식
+      const rz = (W.zones || []).find((z) => z.type === 'rest' && /서울 방향/.test(z.name || '') && sim.x > z.x0 && sim.x < z.x1 && sim.z > z.z0 && sim.z < z.z1);
+      if (rz && stopped && !this.rested) {
+        if (this.doorOpen()) { this.rested = true; this.restName = rz.name.replace(/\s*\(.*\)/, ''); this.comfort.v = Math.min(100, this.comfort.v + 12); ctx.toast(`☕ <b>${this.restName}</b>에서 15분 쉬었어요! 손님 기분이 좋아졌어요 (+12) — 문을 닫고 다시 출발`, 'good', 5200); ctx.audio && ctx.audio.coin && ctx.audio.coin(); }
+        else sub = '👉 휴게소예요 — <b>앞문을 열어</b> 손님을 쉬게 해 주세요';
+      }
+      const rs = this.nextRest(s);
+      if (!this.rested && rs && rs[0] - s < 2000 && !this.said.has('rs' + rs[0])) { this.said.add('rs' + rs[0]); ctx.toast(`☕ <b>${rs[1]}</b> 2km 앞 — 오른쪽으로 빠져서 쉬어 가요 (휴식 보너스)`, 'good', 5200); ctx.say && ctx.say(`잠시 후 ${rs[1]}에서 십오 분간 정차하겠습니다.`); }
+      // 구간 건너뛰기 (고른 계획대로)
+      const J = HB_PLANS[this.plan].jumps[this.jumpI];
+      if (J && on && s >= J[0]) { this.jumpI++; this.jumpTo(J[1], '다음 구간으로 옮겨 왔어요'); return; }
+      const left = Math.max(0, this.len - s);
+      main = `${ic ? `다음 <b>${ic[1]}${/JC$|분기점$/.test(ic[1]) ? '' : ' IC'}</b> <span class="m-dist">${((ic[0] - s) / 1000).toFixed(1)}km</span> · ` : ''}서울까지 <b>${Math.round(left / 1000)}</b>km`;
+      if (!sub) sub = `${sg[2]} · 제한 ${lim}${kmh > lim + 15 ? ' <b style="color:#ff8a78">과속!</b>' : ''} · 승차감 ${Math.round(this.comfort.v)}${this.rested ? ' · ☕ 휴식 완료' : rs && rs[0] - s < 30000 ? ` · ☕ ${rs[1].replace('휴게소', '')} ${Math.round((rs[0] - s) / 1000)}km` : ''}${J ? ` · ⏩ ${Math.max(0, (J[0] - s) / 1000).toFixed(1)}km 뒤 건너뛰기` : ''}`;
+      if (!on && this.t - (this.offT || (this.offT = this.t)) > 25) { this.offT = 0; sub = '고속도로를 벗어났어요 — 고속도로로 돌아가 주세요'; } else if (on) this.offT = 0;
+      if (on && s > this.len - 250) return this.arrive();
+    } else if (this.stage === 'seoul') {
+      this.comfort.step(dt, sim, ctx);
+      const g = this.goal, d = Math.hypot(sim.x - g.x, sim.z - g.z);
+      this.mk.visible = true; this.mk.position.set(g.x, groundY(g.x, g.z), g.z); bob(this.mk, this.t);
+      main = `🏁 <b>${this.to.name}</b> 하차장 <span class="m-dist">${d > 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm'}</span>`; sub = `서울 시내예요 · 승차감 ${Math.round(this.comfort.v)}`;
+      if (d < 22 && stopped) { if (this.doorOpen()) return this.finish(true); sub = '👉 <b>도착! 앞문을 열어 손님을 내려 주세요</b>'; }
+    } else if (this.stage === 'wait') { main = '🏙️ 서울 도착! 시내 지도를 준비하고 있어요…'; sub = ''; }
+    ctx.setMission(`<div class="m-route" style="background:#1f5fbf">고속</div><div class="m-body"><div class="m-title">${this.title} · ${HB_PLANS[this.plan].name}</div><div class="m-main">${main}</div><div class="m-sub">${sub}</div></div>`);
+  }
+  // 양재 나들목 도착: 서울 지도를 붙일 수 있으면 터미널까지, 아니면(태블릿) 여기서 끝
+  async arrive() {
+    const ctx = this.ctx;
+    if (this.lite || !this.to || !W.ensureRegion) return this.finish(false);
+    this.stage = 'wait';
+    let ok = false; try { ok = !!(await W.ensureRegion(this.to.reg)); } catch (e) { ok = false; }
+    const g = ok && ctx.hubCurb(this.to);
+    if (!g || this.done) return this.finish(false);
+    this.goal = g; this.stage = 'seoul';
+    ctx.toast(`🏙️ 서울 시내! 마지막으로 <b>${this.to.name}</b>까지 가요`, 'good', 4000);
+  }
+  finish(toTerminal) {
+    if (this.done) return; const ctx = this.ctx; this.done = true;
+    const st = this.comfort.stars(), km = Math.round(this.drove / 1000);
+    const base = 1500000 + km * 12000, rest = this.rested ? 400000 : 0, clean = this.fines ? 0 : 300000, term = toTerminal ? 500000 : 0, tip = st >= 4.5 ? 400000 : 0, total = base + rest + clean + term + tip;
+    ctx.addMoney(total, `🚌 고속버스 광주 → 서울 운행 완료${tip ? ' · 칭찬 보너스' : ''}`);
+    ctx.audio.coin();
+    const mm = Math.round((this.t - (this.t0 || 0)) / 60);
+    ctx.summary({ title: '고속버스 서울 도착!', grade: st >= 4.5 && this.rested && !this.fines ? 'S' : st >= 4 ? 'A' : st >= 3 ? 'B' : 'C', rows: [['승객', this.n + '명'], ['직접 달린 거리', `${km}km (${HB_PLANS[this.plan].name}) · ${mm}분`], ['승차감', starStr(st)], ['휴게소', this.rested ? `✅ ${this.restName}` : '— 안 쉬었어요'], ['과속', this.fines ? `${this.fines}번` : '✅ 없음'], ['서울 터미널', toTerminal ? '✅ 하차장 도착' : '양재 나들목까지'], ['번 돈', won(total)]] });
   }
   minimap() { const t = this.navTarget(); return t ? { target: t.dest } : {}; }
   dispose(scene) { scene.remove(this.mk); }

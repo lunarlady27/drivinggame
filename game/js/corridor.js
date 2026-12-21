@@ -361,9 +361,9 @@ function buildChunk(k) {
     for (const sg of [1, -1]) for (let ln = 0; ln <= n; ln++) {
       const l = sg * (1.2 + ln * LANE_W);
       const bx = qq.x - qq.dz * l, bz = qq.z + qq.dx * l;
-      if (!colDone.has('t' + sT + ':' + sg + ':' + ln)) { colDone.add('t' + sT + ':' + sg + ':' + ln); addOBox(bx, bz, 0.4, 7, hd, 'toll'); }
-      const bt = new THREE.Mesh(GEO.box, mats.basic.clone()); bt.material.color.set(0xe8e8e0); bt.scale.set(0.8, 2.7, 2.4); bt.position.set(bx - ox, 1.35, bz - oz); bt.rotation.y = hd; g.add(bt); tex.push(bt.material);
-      const isl = new THREE.Mesh(GEO.box, mats.yellow); isl.scale.set(0.82, 0.35, 14); isl.position.set(bx - ox, 0.18, bz - oz); isl.rotation.y = hd; g.add(isl);
+      if (!colDone.has('t' + sT + ':' + sg + ':' + ln)) { colDone.add('t' + sT + ':' + sg + ':' + ln); addOBox(bx, bz, 0.14, 7, hd, 'toll'); } // 요금소 섬: 버스(폭 2.5m)가 지나가기 너무 좁았어요 → 섬을 얇게 (차로 3.0m 확보)
+      const bt = new THREE.Mesh(GEO.box, mats.basic.clone()); bt.material.color.set(0xe8e8e0); bt.scale.set(0.5, 2.7, 2.2); bt.position.set(bx - ox, 1.35, bz - oz); bt.rotation.y = hd; g.add(bt); tex.push(bt.material);
+      const isl = new THREE.Mesh(GEO.box, mats.yellow); isl.scale.set(0.5, 0.3, 14); isl.position.set(bx - ox, 0.18, bz - oz); isl.rotation.y = hd; g.add(isl);
     }
     const t = signTex([name, '하이패스 ▼   통행권 ▼'], '#1e6e3a', 768, 160); tex.push(t);
     const sm = new THREE.MeshStandardMaterial({ map: t }); tex.push(sm);
@@ -461,7 +461,9 @@ function registerCorridor() {
   return out;
 }
 
-  return Object.assign(self, { CORR, init: initCorridor, proj: corrProj, ground: corrGround, hill: hillH, stream: streamCorridor, buildNear: buildCorridorNear, chunks: corridorChunks, register: registerCorridor, hwAt, projS, get H() { return H; } });
+  // 고속도로 위 s(m) 지점의 차로 자리 (dir: 1 = 끝 쪽으로, ln: 0이 1차로) — 고속버스 미션의 구간 건너뛰기에 씀
+  const laneAt = (s, dir = 1, ln = 1) => { const q = projS(Math.max(0, Math.min(CORR.len, s))), lat = dir * (1.2 + LANE_W * (ln + 0.5)); return { x: q.x - q.dz * lat, z: q.z + q.dx * lat, heading: Math.atan2(q.dx, q.dz) + (dir > 0 ? 0 : Math.PI) }; };
+  return Object.assign(self, { CORR, init: initCorridor, proj: corrProj, ground: corrGround, hill: hillH, stream: streamCorridor, buildNear: buildCorridorNear, chunks: corridorChunks, register: registerCorridor, hwAt, projS, laneAt, get H() { return H; } });
 }
 // ---------- 여러 고속도로를 한꺼번에 다루는 함수들 ----------
 export const CORRS = [];
