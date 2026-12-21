@@ -2589,7 +2589,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   // 태블릿: 시내 중심 반경 5km만 (광천터미널 · 상무지구 · 금남로 · 시청 포함) — 길 · 건물 · 강 · 철길 모두
   // → 골목 하나하나까지 실제처럼: 반경 안의 골목은 모두 살리고, 대신 반경을 4km로 (큰길은 6km까지)
   // 태블릿: 지난번에 운전하던 동네(예: 봉선동)를 가운데로 잘라요 — 시청 쪽만 있고 내 동네는 비어 있던 문제
-  const lc0 = CM ? { x: (CM.bounds[0] + CM.bounds[1]) / 2, z: (CM.bounds[2] + CM.bounds[3]) / 2 } : opts.liteCenter, LC = CM ? lc0 : lc0 && Math.hypot(lc0.x, lc0.z) > 1200 && Math.hypot(lc0.x, lc0.z) < 15000 ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
+  // (고속버스로 고속도로 위에서 끝낸 자리는 '내 동네'가 아니에요 → 그 전에 있던 시내 자리로. 광주요금소 둘레만 불러와져 노선이 1개만 보이던 문제)
+  const okC = (c) => c && Math.hypot(c.x, c.z) > 1200 && Math.hypot(c.x, c.z) < 15000;
+  const onHwy = (c) => { const P = GH && GH.pts; if (!c || !P) return false; for (let i = 0; i < P.length; i += 8) { const q = P[i]; if (Math.abs(q[0] - c.x) < 900 && Math.abs(q[1] - c.z) < 900) return true; } return false; };
+  let lc0 = CM ? { x: (CM.bounds[0] + CM.bounds[1]) / 2, z: (CM.bounds[2] + CM.bounds[3]) / 2 } : opts.liteCenter;
+  if (!CM && onHwy(lc0)) lc0 = okC(opts.liteHome) && !onHwy(opts.liteHome) ? opts.liteHome : null;
+  const LC = CM ? lc0 : okC(lc0) ? { x: lc0.x, z: lc0.z } : { x: 0, z: 0 };
   W.liteC = LC;
   const LR = 3500, inR = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < LR * LR, inR2 = (x, z) => (x - LC.x) ** 2 + (z - LC.z) ** 2 < 6000 * 6000;
   const inBox = (x, z) => Math.abs(x - LC.x) < 6300 && Math.abs(z - LC.z) < 6300;
@@ -4886,8 +4891,11 @@ W.gjRegister = (id) => {
   let R0 = L.splice(i, 1)[0];
   // 태블릿 가벼운 모드: 지도가 내 동네 반경만 있어요 → 노선도 그 안의 구간만 (밖은 길이 없어서 길 찾기가 실패하고 느려져요)
   if (LITE_W && W.liteC && !R0.region && !W.custom) { // 내가 만든 지도는 작아서 자를 필요 없어요 (정류장 3곳짜리 노선이 잘려 사라지던 문제)
+    const far0 = R0;
     R0 = liteClip(R0);
-    if (!R0) { (W.routeFail = W.routeFail || []).push(id); return null; }
+    // 지금 불러온 동네 밖 노선: 목록에서 지우지 않고 '다른 동네 노선'으로 남겨요 (고르면 그 기점 쪽 지도로 옮겨서 출발)
+    //  — 예전엔 목록에서 사라져서, 외진 곳에 있으면 "광주 노선 1개"로 보였어요
+    if (!R0) { (W.routeFail = W.routeFail || []).push(id); W.gjFar = W.gjFar || []; if (!W.gjFar.some((r) => r.id === id)) W.gjFar.push({ ...far0, far: true }); return null; }
   }
   const R = registerRoute(R0);
   if (!R) (W.routeFail = W.routeFail || []).push(id);

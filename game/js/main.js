@@ -428,7 +428,7 @@ async function boot() {
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
-    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
+    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, liteHome: S.world && S.world.cityPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
@@ -1875,7 +1875,8 @@ function updatePlay(dt) {
     if (env.w.rain) S.stats.rainKm = (S.stats.rainKm || 0) + dk;
   }
   // 태블릿: 마지막으로 운전한 광주 동네를 기억 → 다음 실행 때 그 동네를 중심으로 지도를 잘라요
-  if (G.frame % 300 === 0 && !G.movingMap && Math.hypot(sim.x, sim.z) < 15000) { const lp = S.world.lastPos; if (!lp || Math.hypot(lp.x - sim.x, lp.z - sim.z) > 300) { S.world.lastPos = { x: Math.round(sim.x), z: Math.round(sim.z) }; } }
+  // 내 동네 자리 기억 (다음에 켤 때 그 둘레 지도를 불러와요) — 고속버스 · 고속도로 위는 내 동네가 아니니까 기억하지 않음
+  if (G.frame % 300 === 0 && !G.movingMap && Math.hypot(sim.x, sim.z) < 15000 && !(G.mission && G.mission.noHome) && !(G.road && G.road.edge && G.road.edge.corr)) { const lp = S.world.lastPos; if (!lp || Math.hypot(lp.x - sim.x, lp.z - sim.z) > 300) { S.world.lastPos = { x: Math.round(sim.x), z: Math.round(sim.z) }; S.world.cityPos = S.world.lastPos; } }
   if (G.frame % 120 === 0) G.otherCity = G.otherCity || (W.regionDefs || []).some((d) => d.loaded && d.B && sim.x > d.B.x0 && sim.x < d.B.x1 && sim.z > d.B.z0 && sim.z < d.B.z1);
   if (!G.demo) ach.update(dt, G);
   globalThis.__RK_ADS = (S.admin && S.admin.up && S.admin.up.ads) || 0;

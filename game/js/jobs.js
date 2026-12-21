@@ -591,7 +591,7 @@ export const HB_PLANS = {
   full: { name: '전 구간', desc: '269.9km · 2시간 40분쯤', parts: '광주에서 서울까지 하나도 안 건너뛰어요', jumps: [] },
 };
 export class HighwayBusMission {
-  constructor(opts = {}) { this.title = '고속버스 · 광주 → 서울'; this.t = 0; this.done = false; this.stage = 'board'; this.plan = HB_PLANS[opts.plan] ? opts.plan : 'short'; this.n = 28; this.jumpI = 0; this.said = new Set(); this.over = 0; this.fines = 0; this.rested = false; this.drove = 0; this.lastS = null; this.lite = !!opts.lite; }
+  constructor(opts = {}) { this.title = '고속버스 · 광주 → 서울'; this.t = 0; this.done = false; this.stage = 'board'; this.plan = HB_PLANS[opts.plan] ? opts.plan : 'short'; this.n = 28; this.jumpI = 0; this.said = new Set(); this.over = 0; this.fines = 0; this.rested = false; this.drove = 0; this.lastS = null; this.lite = !!opts.lite; this.noHome = true; }
   get C() { return CORRS.find((c) => c.id === 'main') || CORRS[0]; }
   start(ctx) {
     this.ctx = ctx;

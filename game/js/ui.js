@@ -369,7 +369,7 @@ function busSetup(modeId) {
   $('#bs-title').textContent = modeId === 'bus' ? '버스 운행' : mode.name;
   const buses = S.owned.filter((o) => BY_ID[o.id] && BY_ID[o.id].type === 'bus');
   // 지도가 아직 준비 중이면(노선이 비어 있으면) 기본 노선 목록으로 — 빈 목록이면 오류가 났었음
-  const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.gjPending || []), ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
+  const routes0 = () => { const W = app.W; if (!app.ready) return []; const l = W && W.routes ? [...W.routes, ...(W.gjPending || []), ...(W.gjFar || []).filter((r) => !W.routes.some((x) => x.id === r.id)), ...(W.pendingRoutes || []).filter((r) => !W.routes.some((x) => x.id === r.id))] : []; return l.length ? l : ROUTES; };
   // 🏙️ 도시 고르기: 광주 + 다른 도시(그 도시 지도는 출발할 때 받아요)
   const cityOf = (x) => x.region || 'gwangju';
   const routesAll = () => { const l = routes0(); return modeId === 'realbus' ? l.filter((x) => x.real || x.region) : l; };
