@@ -213,7 +213,9 @@ function renderBusBuild() {
       <h3>🔤 행선판 LED 글자 색</h3>${sw(BB_LED, 'led', C.led || '#ffb21a')}`;
   } else if (bbStep === 'cluster') {
     const CC = C.cluster || {}, small = (list, key, cur, def) => `<div class="bb-opt sm">${list.map(([v, n]) => `<button class="${String(cur ?? def) === String(v) ? 'sel' : ''}" data-k="cl.${key}" data-v="${v}"><b>${n}</b></button>`).join('')}</div>`;
-    body = `<h3>📟 계기판 모양 (${BUS_CLUSTERS.length}가지)</h3>${opt(BUS_CLUSTERS.map((c) => [c.id, c.name, c.d]), 'cl.style', CC.style || 'analog')}
+    body = `<h3>🧩 계기판 만들기 — ① 배치</h3>${opt(CL_OPTS.layout, 'cl.layout', CC.layout || 'twin')}
+      <h3>② 눈금 모양 · ③ 바늘 · ④ 눈금 표시</h3>${small(CL_OPTS.sweep, 'sweep', CC.sweep, 'round')}${small(CL_OPTS.needle, 'needle', CC.needle, 'point')}${small(CL_OPTS.ticks, 'ticks', CC.ticks, 'line')}
+      <h3>⑤ 색 테마 (${BUS_CLUSTERS.length}가지)</h3>${opt(BUS_CLUSTERS.map((c) => [c.id, c.name, c.d]), 'cl.style', CC.style || 'analog')}
       <h3>바늘 · 막대 색</h3>${sw(BB_ACC, 'cl.accent', CC.accent || '')}
       <h3>표시 방식</h3>${small(CL_OPTS.mode, 'mode', CC.mode, '')}${small(CL_OPTS.big, 'big', CC.big, '')}
       <h3>속도계 끝 숫자</h3>${small(CL_OPTS.max, 'max', CC.max, 120)}

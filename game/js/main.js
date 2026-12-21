@@ -50,6 +50,7 @@ import { StopBis } from './stopbis.js';
 import { PostFX } from './postfx.js';
 import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
 import { Skyline } from './skyline.js';
+import { scanPath, arcPath, needDecel } from './guard.js';
 import { Achievements } from './achieve.js';
 import { CamView } from './camview.js';
 import { Police } from './police.js';
@@ -742,22 +743,52 @@ function setClu(patch) {
   else S.settings.busCluster = cfg;
   swapBusCluster(P.obj, cfg); save(); renderClu();
 }
+// 🧩 계기판 만들기: ① 배치 ② 눈금 모양 ③ 바늘 ④ 눈금 표시 ⑤ 색 테마 ⑥ 바늘 색 — 고를 때마다 위 미리보기 · 실제 계기판이 바로 바뀜
+const CLU_ICON = {
+  twin: '<circle cx="14" cy="13" r="9"/><circle cx="46" cy="13" r="9"/><rect x="25" y="9" width="10" height="9" rx="1.5"/>',
+  center: '<circle cx="9" cy="14" r="6.5"/><circle cx="51" cy="14" r="6.5"/><rect x="19" y="4" width="22" height="18" rx="2"/>',
+  big: '<circle cx="28" cy="13" r="11"/><circle cx="8" cy="15" r="6"/><rect x="45" y="8" width="12" height="11" rx="1.5"/>',
+  screen: '<rect x="3" y="3" width="54" height="20" rx="3"/><path d="M8 8h44" stroke-dasharray="3 2"/><path d="M10 13h7v6h-7zM20 13h7v6h-7z"/><rect x="33" y="11" width="12" height="9" rx="1.5"/>',
+  strip: '<rect x="3" y="4" width="54" height="8" rx="2"/><path d="M8 12v-4M16 12v-3M24 12v-4M32 12v-3M40 12v-4M48 12v-3"/><circle cx="12" cy="19" r="4.5"/><rect x="24" y="15" width="12" height="8" rx="1.5"/>',
+};
+let cluPrevT = 0;
 function renderClu() {
-  const c = curClu();
-  $('#clupanel .clu-list').innerHTML = BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}"><b>${k.name}</b><small>${k.d}</small></button>`).join('');
-  $('#clupanel .clu-acc').innerHTML = CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('');
+  const c = curClu(), el = $('#clupanel');
+  const seg = (key, list, def, title) => `<div class="clu-step"><b>${title}</b><div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
   const row = (key, list, def) => `<div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
-  $('#clupanel .clu-more').innerHTML = row('mode', CL_OPTS.mode, '') + row('max', CL_OPTS.max, 120) + row('font', CL_OPTS.font, 'norm') + row('lcd', CL_OPTS.lcd, '') + row('big', CL_OPTS.big, '') + row('air', CL_OPTS.air, 1) + row('glow', CL_OPTS.glow, '')
-    + `<div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div>`;
+  const open = el.querySelector('.clu-det') && el.querySelector('.clu-det').open, top = el.scrollTop;
+  el.innerHTML = `<div class="sw-head">📟 계기판 만들기 <small>하나씩 골라 조립해요</small><button class="clu-rand" title="아무렇게나 섞기">🎲 섞기</button><button class="clu-x">✕</button></div>
+    <canvas class="clu-prev" width="512" height="200"></canvas>
+    <div class="clu-step"><b>① 배치</b><div class="clu-lay">${CL_OPTS.layout.map(([v, n, d]) => `<button class="${(c.layout || 'twin') === v ? 'sel' : ''}" data-co="layout" data-v="${v}"><svg viewBox="0 0 60 26" fill="none" stroke="currentColor" stroke-width="1.6">${CLU_ICON[v]}</svg><b>${n}</b><small>${d}</small></button>`).join('')}</div></div>
+    ${seg('sweep', CL_OPTS.sweep, 'round', '② 눈금 모양')}${seg('needle', CL_OPTS.needle, 'point', '③ 바늘')}${seg('ticks', CL_OPTS.ticks, 'line', '④ 눈금 표시')}
+    <div class="clu-step"><b>⑤ 색 테마</b><div class="clu-row">${BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}" title="${k.d}">${k.name.replace(/ \(.*\)/, '')}</button>`).join('')}</div></div>
+    <div class="clu-step"><b>⑥ 바늘 · 막대 색</b><div class="clu-acc">${CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('')}</div></div>
+    <details class="clu-det"${open ? ' open' : ''}><summary>⑦ 더 자세히 (막대 · 큰 숫자 · 글씨 · 화면 색)</summary><div class="clu-more">${row('mode', CL_OPTS.mode, '') + row('big', CL_OPTS.big, '') + row('max', CL_OPTS.max, 120) + row('font', CL_OPTS.font, 'norm') + row('lcd', CL_OPTS.lcd, '') + row('air', CL_OPTS.air, 1) + row('glow', CL_OPTS.glow, '')}
+      <div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div></div></details>`;
+  el.scrollTop = top;
   $$('#clupanel [data-co]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ [b.dataset.co]: b.dataset.v }); });
   $$('#clupanel [data-cc]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => setClu({ [inp.dataset.cc]: inp.value }); });
   const rb = $('#clupanel [data-ccr]'); if (rb) rb.onclick = (e) => { e.stopPropagation(); setClu({ face: '', rim: '', tick: '', house: '' }); };
-  $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); toast(`📟 ${b.querySelector('b').textContent}`, 'info', 1200); });
+  $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); });
   $$('#clupanel [data-ca]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ accent: b.dataset.ca }); });
+  $('#clupanel .clu-x').onclick = (e) => { e.stopPropagation(); toggleClu(false); };
+  $('#clupanel .clu-rand').onclick = (e) => { // 🎲 아무렇게나 섞어서 새 계기판
+    e.stopPropagation(); const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+    setClu({ layout: rnd(CL_OPTS.layout)[0], sweep: rnd(CL_OPTS.sweep)[0], needle: rnd(CL_OPTS.needle)[0], ticks: rnd(CL_OPTS.ticks)[0], style: rnd(BUS_CLUSTERS).id, accent: rnd(CLU_ACC)[1], mode: '', big: '' });
+  };
+  cluPreview();
 }
-function toggleClu(on) { const el = $('#clupanel'); const show = on ?? el.classList.contains('hidden'); el.classList.toggle('hidden', !show); $('#btn-clu').classList.toggle('on', show); if (show) renderClu(); }
+function cluPreview() { // 미리보기: 지금 버스 계기판 그림을 그대로 줄여 보여 줌
+  const cv = $('#clupanel .clu-prev'), P = G.P, d = P && P.obj && P.obj.dash; if (!cv) return;
+  const g = cv.getContext('2d');
+  if (!d || !d.tex || !d.tex.image) { g.fillStyle = '#111418'; g.fillRect(0, 0, 512, 200); g.fillStyle = '#9aa4ae'; g.font = '700 15px sans-serif'; g.textAlign = 'center'; g.fillText('버스를 운전할 때 볼 수 있어요', 256, 104); return; }
+  try { g.drawImage(d.tex.image, 0, 0, 512, 200); } catch (e) { /* 무시 */ }
+}
+function toggleClu(on) {
+  const el = $('#clupanel'); const show = on ?? el.classList.contains('hidden'); el.classList.toggle('hidden', !show); $('#btn-clu').classList.toggle('on', show);
+  clearInterval(cluPrevT); if (show) { renderClu(); cluPrevT = setInterval(cluPreview, 220); }
+}
 $('#btn-clu').onclick = (e) => { e.stopPropagation(); toggleClu(); };
-$('#clupanel .clu-x').onclick = (e) => { e.stopPropagation(); toggleClu(false); };
 // 📹 후방 카메라 · 서라운드뷰
 const camv = new CamView(renderer);
 function toggleCamv() { camv.forced = !camv.forced; $('#btn-cam360').classList.toggle('on', camv.forced); toast(camv.forced ? '📹 후방 카메라 · 서라운드뷰 켜짐' : '📹 카메라 꺼짐 (후진 R에서는 자동으로 켜져요)', 'info', 1600); }
@@ -859,7 +890,9 @@ $('#btn-music').onclick = () => { audio.init(); $('#musicp').classList.toggle('h
 $('#musicp').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'), sg = e.target.closest('[data-song]'); if (e.target.closest('.mp-x')) { $('#musicp').classList.add('hidden'); return; } if (b) mpCmd(b.dataset.mp); if (sg) { try { BC().stopMusic(); } catch (er) { /* */ } mp3.pausedAt = 0; mp3.play(+sg.dataset.song); } });
 $('#musicp .mp-vol').oninput = (e) => mp3.setVol(+e.target.value);
 $('#np-pill').addEventListener('click', (e) => { const b = e.target.closest('[data-mp]'); if (b) mpCmd(b.dataset.mp); else { $('#musicp').classList.remove('hidden'); mpRender(); } });
-$('#btn-more').onclick = () => { const m = $('#tr-more'); m.classList.toggle('hidden'); $('#btn-more').classList.toggle('on', !m.classList.contains('hidden')); };
+$('#btn-more').onclick = () => { const m = $('#tr-more'); m.classList.toggle('hidden'); $('#btn-more').classList.toggle('on', !m.classList.contains('hidden')); if (m.classList.contains('hidden')) { $('#tr-xtra').classList.add('hidden'); $('#btn-xtra').classList.remove('on'); } };
+// ＋: 덜 쓰는 버튼(크루즈 · 배차 · 방송 · 버스 위치 · 도움말)은 한 번 더 눌러야 나와요 — 평소엔 5개만
+$('#btn-xtra').onclick = () => { const m = $('#tr-xtra'); m.classList.toggle('hidden'); $('#btn-xtra').classList.toggle('on', !m.classList.contains('hidden')); $('#btn-xtra').textContent = m.classList.contains('hidden') ? '＋' : '－'; };
 $('#btn-gap').onclick = () => { G.gapOn = !G.gapOn; $('#btn-gap').classList.toggle('on', G.gapOn); if (!G.gapOn) $('#bisdock').classList.add('hidden'); };
 $('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hidden'); $('#btn-sw').classList.toggle('on', !el.classList.contains('hidden')); swRender(); };
 $('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
@@ -881,11 +914,14 @@ function vmaxPanelHtml(cls = '') {
     <div class="vm-chips">${VM_CH.map(([k, n]) => `<button data-vmset="${k}" class="${v === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <div class="vm-head" style="margin-top:8px"><b>🛑 브레이크 세기</b><span data-brk-v>${Math.round((+S.settings.brakeMul || 1) * 100)}%</span></div>
     <div class="vm-chips">${[[0.5, '약하게'], [0.75, '조금 약하게'], [1, '보통'], [1.5, '세게'], [2, '아주 세게'], [3, '최강']].map(([k, n]) => `<button data-brk="${k}" class="${(+S.settings.brakeMul || 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
+    <div class="vm-head" style="margin-top:8px"><b>🛡️ 충돌방지 (자동 긴급 제동)</b><span>${S.settings.aeb === false ? '꺼짐' : '켜짐'}</span></div>
+    <div class="vm-chips">${[[1, '켜기 (부딪히기 전에 알아서 멈춤)'], [0, '끄기']].map(([k, n]) => `<button data-aeb="${k}" class="${(S.settings.aeb === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <div class="vm-head" style="margin-top:8px"><b>⛰️ 땅 높낮이 (광주)</b><span>${S.settings.terrain === false ? '평평하게' : '실제처럼'}</span></div>
     <div class="vm-chips">${[[1, '실제처럼 (언덕 · 산)'], [0, '평평하게 (예전처럼)']].map(([k, n]) => `<button data-terr="${k}" class="${(S.settings.terrain === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
 }
 function bindVmax(root) {
+  root.querySelectorAll('[data-aeb]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.aeb = b.dataset.aeb === '1'; save(); toast(S.settings.aeb ? '🛡️ 충돌방지 켜짐' : '충돌방지 꺼짐 — 조심해서 운전하세요', 'info', 1800); root.querySelectorAll('[data-aeb]').forEach((x) => x.classList.toggle('sel', x === b)); });
   root.querySelectorAll('[data-terr]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const on = b.dataset.terr === '1'; if ((S.settings.terrain !== false) === on) return; S.settings.terrain = on; save(); toast(on ? '⛰️ 땅 높낮이를 실제처럼 — 게임을 다시 불러와요' : '땅을 평평하게 — 게임을 다시 불러와요', 'info', 2500); setTimeout(() => location.reload(), 900); });
   root.querySelectorAll('[data-brk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.brakeMul = +b.dataset.brk; globalThis.__brakeMul = S.settings.brakeMul; save(); root.querySelectorAll('[data-brk]').forEach((x) => x.classList.toggle('sel', x === b)); root.querySelectorAll('[data-brk-v]').forEach((x) => x.textContent = Math.round(S.settings.brakeMul * 100) + '%'); toast('🛑 브레이크 ' + b.textContent + ' (' + Math.round(S.settings.brakeMul * 100) + '%)', 'info', 1400); });
   root.querySelectorAll('[data-vmset]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setVmaxAll(+b.dataset.vmset); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', x === b)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
@@ -904,21 +940,25 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   ];
   for (const [a, b] of T4) { const el = $(a); if (el) el.onclick = () => { audio.init(); clickSel(b); }; }
   // 더보기: 나머지 기능을 한 판에 (카드로)
+  // 더보기: 자주 쓰는 8개만 크게, 나머지는 '그 밖의 것'을 눌러야 나와요 (예전엔 17개가 한꺼번에 나와 복잡했음)
   const MORE = [
-    ['🏢', '내 버스회사', '버스 사고 노선 늘리기', '#t3-co', '내 차 · 회사'], ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', '내 차 · 회사'],
-    ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', '내 차 · 회사'], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', '내 차 · 회사'],
-    ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', '내 차 · 회사'], ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]', '내 차 · 회사'],
-    ['📮', '명소 도장 깨기', '실제 명소 찾아가기', '#t3-stamp', '놀이'], ['👨‍👦', '둘이서 달리기', '한 화면 나눠 같이', '#t3-duo', '놀이'], ['🏁', '친구랑 시합', '온라인 · 같은 방', '#t3-mp', '놀이'],
-    ['🎮', '모든 게임 모드', '택시 · 구급차 · 소방 · 경찰 …', '#s-title [data-go="modes"]', '놀이'], ['🧒', '쉬운 운전', '어린이용', '#t-easy', '놀이'],
-    ['🏁', '퀘스트', '할 일 목록', '#s-title [data-go="quest"]', '놀이'], ['🏅', '업적', '모은 배지', '#t-ach', '놀이'],
-    ['🗺️', '도시 고르기', '서울 · 대전 · 부산 …', '#s-title [data-go="map"]', '그 밖에'], ['🗂️', '버스 관리자', '노선 · 배차 설정', '#s-title [data-go="admin"]', '그 밖에'],
-    ['🎤', '무대 시연', '자동 데모', '#t-stage', '그 밖에'], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]', '그 밖에'],
-  ];
+    ['🏢', '내 버스회사', '버스 사고 노선 늘리기', '#t3-co', 1], ['🏭', '자동차 회사', '내 차 직접 만들어 팔기', '#t-carco', 1],
+    ['🛠️', '버스 만들기', '차체 · 계기판 · 실내', '#s-title [data-go="busbuild"]', 1], ['🚗', '차 고르기', '내 차 바꾸기', '#t-pick', 1],
+    ['🛒', '자동차 상점', '새 차 사기', '#s-title [data-go="shop"]', 1], ['🔧', '꾸미기 · 정비', '색 · 바퀴 · 튜닝', '#t-garage', 1],
+    ['🎮', '다른 게임', '택시 · 구급차 · 소방 · 경찰', '#s-title [data-go="modes"]', 1], ['🗺️', '도시 고르기', '서울 · 대전 · 부산', '#s-title [data-go="map"]', 1],
+    ['🗂️', '버스 관리자', '노선 · 배차', '#s-title [data-go="admin"]', 0], ['🧒', '쉬운 운전', '어린이용', '#t-easy', 0], ['👨‍👦', '둘이서 달리기', '화면 나눠 같이', '#t3-duo', 0],
+    ['📮', '명소 도장', '명소 찾아가기', '#t3-stamp', 0], ['🏁', '퀘스트', '할 일', '#s-title [data-go="quest"]', 0], ['🏅', '업적', '모은 배지', '#t-ach', 0],
+    ['🧑', '캐릭터', '내 모습', '#s-title [data-go="char"]', 0], ['🎤', '무대 시연', '자동 데모', '#t-stage', 0], ['⏻', '게임 끄기', '', '#s-title [data-go="exit"]', 0],
+  ].filter((m) => document.querySelector(m[3]));
   $('#t4-more').onclick = () => {
     audio.init();
-    const secs = [...new Set(MORE.map((m) => m[4]))];
-    modal(`<h3 style="margin-bottom:4px">더보기</h3>${secs.map((sc) => `<div class="t5-msec">${sc}</div><div class="t4-moregrid">${MORE.map(([i, n, d, sel, g], k) => g === sc ? `<button data-more="${k}"><i>${i}</i><b>${n}</b><small>${d}</small></button>` : '').join('')}</div>`).join('')}`, [{ label: '닫기' }]);
-    setTimeout(() => document.querySelectorAll('.t4-moregrid [data-more]').forEach((b) => b.onclick = () => { const sel = MORE[+b.dataset.more][3]; document.querySelector('.modal-btns button')?.click(); setTimeout(() => clickSel(sel), 60); }), 30);
+    const btn = ([i, n, d], k, big) => `<button data-more="${k}"><i>${i}</i><b>${n}</b>${big && d ? `<small>${d}</small>` : ''}</button>`;
+    modal(`<h3 style="margin-bottom:4px">더보기</h3><div class="t4-moregrid main">${MORE.map((m, k) => m[4] ? btn(m, k, true) : '').join('')}</div>
+      <button class="t5-restbtn" id="t5-rest">그 밖의 것 ▾</button><div class="t4-moregrid rest hidden" id="t5-restgrid">${MORE.map((m, k) => m[4] ? '' : btn(m, k, false)).join('')}</div>`, [{ label: '닫기' }]);
+    setTimeout(() => {
+      document.querySelectorAll('.t4-moregrid [data-more]').forEach((b) => b.onclick = () => { const sel = MORE[+b.dataset.more][3]; document.querySelector('.modal-btns button')?.click(); setTimeout(() => clickSel(sel), 60); });
+      const r = document.querySelector('#t5-rest'); if (r) r.onclick = () => { const g = document.querySelector('#t5-restgrid'); g.classList.toggle('hidden'); r.textContent = g.classList.contains('hidden') ? '그 밖의 것 ▾' : '그 밖의 것 ▴'; };
+    }, 30);
   };
   // ▶ 바로 출발: 지난번에 하던 것(버스 노선 · 자유 운전)을 한 번에, 처음이면 28번 버스
   const lastPlay = () => { try { const v = JSON.parse(localStorage.getItem('rk_last') || 'null'); return v && (v.id === 'realbus' || v.id === 'free') ? v : null; } catch (e) { return null; } };
@@ -1726,7 +1766,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, WARP, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, setClu: (c) => setClu(c), WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -1889,7 +1929,7 @@ function updatePlay(dt) {
     if (P.onFoot || P.park || !P.engine || (P.gearMode !== 'auto' && P.gearMode !== 'D')) { autod.off(); toast('운전 보조가 꺼졌어요', 'info', 1400); }
     else if (uBrk) { autod.off(); toast('🦶 브레이크를 밟아 운전 보조가 꺼졌어요', 'info', 1600); }
     else {
-      ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
+      ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
       if (ad && autod.mode === 2) busAutoStop(ad, P, sim);
@@ -1919,36 +1959,26 @@ function updatePlay(dt) {
   const pa = G.pedalAmt || {};
   let thrT = uThr ? (G.touch.KeyW && !G.keys.KeyW && !G.keys.ArrowUp ? pa.KeyW ?? 1 : 1) : 0, brkT = uBrk ? (G.touch.KeyS && !G.keys.KeyS && !G.keys.ArrowDown ? pa.KeyS ?? 1 : 1) : 0;
   if (ad && !uThr) { thrT = ad.throttle; brkT = ad.brake; }
-  // ⚠️ 전방 충돌 경고 (FCW): 앞차와 부딪히기 1.6초 전이면 경고음 + 화면 경고 (쉬운 모드는 아래 자동 제동이 대신)
-  if (!S.settings.easy && !P.onFoot && !ad && sim.vl > 5 && G.frame % 3 === 0) {
-    const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading); let ttc = 99;
-    for (const a of traffic.cars) {
-      if (!a.active) continue;
-      const dx = a.x - sim.x, dz = a.z - sim.z, lon = dx * fx + dz * fz;
-      if (lon <= 0 || lon > 60 || Math.abs(dx * fz - dz * fx) > (P.wid + (a.wid || 1.8)) / 2 + 0.2) continue;
-      const av = (a.v || 0) * (a.fx * fx + a.fz * fz), close = sim.vl - av;
-      if (close > 1) ttc = Math.min(ttc, (lon - P.len / 2 - (a.len || 4.5) / 2) / close);
+  // 🛡️ 충돌방지 (자율주행이 아니어도 늘): 지금 가는 방향에 차 · 사람이 있으면 먼저 경고, 부딪히기 직전이면 자동으로 급브레이크
+  //    설정(🚀 판)에서 끌 수 있어요. 쉬운 운전 모드는 더 일찍 잡아 줘요
+  let aebNow = false;
+  if (!P.onFoot && !ad && S.settings.aeb !== false && sim.vl > 1.5 && P.gearMode !== 'R') {
+    if (G.frame % 2 === 0 || !G.fwd) G.fwd = scanPath(arcPath(sim, P, P.len / 2 + 10 + sim.vl * 3.2), 1, sim, P, traffic.cars.concat(mp.active ? mp.agents() : [], hazards.obstacles, (G.mission && G.mission.obst) || []), traffic.peds, {});
+    const sc = G.fwd, cap = (sim.brakeDecel || 7) * Math.min(1.5, globalThis.__brakeMul || 1), need = needDecel(sim.vl, sc.gap, sc.v, 1.0);
+    const easy = !!S.settings.easy, trig = cap * (easy ? 0.4 : 0.62), warnAt = cap * (easy ? 0.28 : 0.42);
+    aebNow = need > trig || (G.aebOn && need > cap * 0.2 && sim.vl > 0.8);
+    const warn = !aebNow && need > warnAt && sim.vl > 4;
+    if (warn && !G.fcw) toast(sc.kind === 'ped' ? '⚠️ 앞에 사람! 브레이크!' : '⚠️ 앞차 충돌 주의! 브레이크!', 'bad', 1400);
+    if (warn || aebNow) { G.fcwT = (G.fcwT || 0) - dt * 3; if (G.fcwT <= 0) { G.fcwT = 0.25; try { audio.tone(2200, 0.08, 'square', 0.05); } catch (e) { /* 무시 */ } } }
+    if (warn !== !!G.fcw) { G.fcw = warn; document.body.classList.toggle('fcw', warn); }
+    if (aebNow) {
+      thrT = 0; brkT = 1; G.thrIn = 0; G.brkIn = Math.max(G.brkIn, 0.85);
+      if (!G.aebOn && G.simT - (G.aebT || -9) > 3) { G.aebT = G.simT; toast(sc.kind === 'ped' ? '🛑 자동 긴급 제동 — 사람이 있어요!' : '🛑 자동 긴급 제동! 앞을 잘 보세요', 'warn', 1600); }
     }
-    const warn = ttc < 1.6;
-    if (warn && !G.fcw) { toast('⚠️ 앞차 충돌 주의! 브레이크!', 'bad', 1400); }
-    if (warn) { G.fcwT = (G.fcwT || 0) - dt * 3; if (G.fcwT <= 0) { G.fcwT = 0.25; try { audio.tone(2200, 0.08, 'square', 0.05); } catch (e) { /* 무시 */ } } }
-    G.fcw = warn; document.body.classList.toggle('fcw', warn);
-  } else if (G.fcw && G.frame % 3 === 0) { G.fcw = false; document.body.classList.remove('fcw'); }
-  // 🧒 쉬운 운전 모드: 최고 60km/h(버스 50) · 앞차/사람 앞 자동 긴급 제동
-  if (S.settings.easy && !P.onFoot) {
-    const cap = P.spec.type === 'bus' ? 50 : 60;
-    if (sim.kmh > cap) thrT = 0;
-    const v = Math.abs(sim.vl);
-    if (v > 2 && sim.vl > 0) {
-      const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading);
-      const need = (v * v) / (2 * 6.5) + P.len / 2 + 4;
-      let hit = false;
-      const chk = (a, w) => { const dx = a.x - sim.x, dz = a.z - sim.z, lon = dx * fx + dz * fz; if (lon <= 0 || lon > need + (a.len || 1) / 2) return; if (Math.abs(dx * fz - dz * fx) < w) hit = true; };
-      for (const a of traffic.cars) if (a.active) chk(a, (P.wid + (a.wid || 1.8)) / 2 + 0.3);
-      for (const a of traffic.peds || []) if (a.active) chk(a, P.wid / 2 + 0.6);
-      if (hit) { thrT = 0; brkT = 1; if (G.simT - (G.aebT || -9) > 4) { G.aebT = G.simT; toast('🛑 자동 긴급 제동! 앞을 잘 보세요', 'warn', 1600); try { audio.beep(); } catch (e) { /* 무시 */ } } }
-    }
-  }
+  } else if (G.fcw) { G.fcw = false; document.body.classList.remove('fcw'); }
+  G.aebOn = aebNow;
+  // 🧒 쉬운 운전 모드: 최고 60km/h(버스 50)
+  if (S.settings.easy && !P.onFoot && sim.kmh > (P.spec.type === 'bus' ? 50 : 60)) thrT = 0;
   G.thrIn += clamp(thrT - G.thrIn, -4 * dt, (P.spec.type === 'bus' ? 1.6 : 3) * dt);
   G.brkIn += clamp(brkT - G.brkIn, -6 * dt, 4 * dt);
   // ⏱️ 공회전 제한: 버스가 시동 켠 채로 오래 서 있으면 경고 (정류장 정차 중은 빼고)
@@ -1969,6 +1999,7 @@ function updatePlay(dt) {
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
     for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
+    G.impS = impact; // (시험 기록용) 벽 · 연석 등 고정물과 부딪힌 세기
     // AI 차량과 충돌
     for (const a of traffic.cars) {
       if (!a.active) continue;
@@ -2019,6 +2050,7 @@ function updatePlay(dt) {
     }
     G[key] = side;
   }
+  if (impact > 0.6 && globalThis.__impLog) globalThis.__impLog.push({ t: +G.simT.toFixed(1), x: Math.round(sim.x), z: Math.round(sim.z), imp: +impact.toFixed(1), what: G.impS >= impact ? 'wall' : 'car', hd: +sim.heading.toFixed(2), dbg: autod.dbg, lead: autod.lead && [autod.lead.kind, +autod.lead.gap.toFixed(1)], kmh: Math.round(sim.kmh), ad: autod.mode, st: autod.status, road: G.road && G.road.edge ? G.road.edge.name : null }); // 시험용 기록
   G.impactCool -= dt;
   if (impact > 1.2 && G.impactCool <= 0) {
     G.impactCool = 1.2;
@@ -2738,65 +2770,128 @@ function updateRoadHud() {
     if (jl > 0.55 && G.jamRoad !== r.name && (G.jamT || 0) < G.simT) { G.jamRoad = r.name; G.jamT = G.simT + 90; const h = env.hour; toast(`🚦 ${h < 12 ? '출근길' : h < 16 ? '낮' : '퇴근길'} 정체 — <b>${r.name}</b> 가다 서다 해요${G.P.spec.type === 'bus' ? ' · 버스전용차로를 이용해요' : ''}`, 'info', 3200); }
   } else { lim.classList.add('hidden'); rn.innerHTML = ''; }
 }
-// 🌧️ 앞유리 빗방울: 운전석 · 실내 시점에서 비가 오면 유리에 물방울이 맺히고, 달리면 위로 밀려 흐르고, 와이퍼가 지나간 자리는 닦여요
+// 🌧️ 앞유리 빗방울 (실제 유리처럼):
+//  ① 잔물방울이 유리에 촘촘히 맺혀 뿌옇게 쌓이고 (물막 층 — 따로 그려 두고 한 장으로 찍음)
+//  ② 큰 방울은 주변 물을 모아 커지다가 무거워지면 주르륵 흘러내리며 지나간 자리에 맑은 줄이 남고
+//  ③ 빨리 달리면 바람에 밀려 위 · 옆으로 기어 올라가고
+//  ④ 와이퍼가 지나간 자리는 싹 닦였다가 다시 맺혀요
+//  ⑤ 방울마다 바깥 풍경이 거꾸로 비쳐요 (위는 어두운 땅, 아래는 밝은 하늘 — 진짜 물방울 렌즈)
 const rainCv = document.createElement('canvas'); rainCv.id = 'rainglass'; document.body.insertBefore(rainCv, dashHi);
-const RG = { drops: [], lastF: 0, spr: null, w: 0, h: 0, on: false, acc: 0 };
-function rainSprite() {
-  const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d');
-  const gr = g.createRadialGradient(20, 18, 2, 24, 24, 22);
-  gr.addColorStop(0, 'rgba(255,255,255,0.8)'); gr.addColorStop(0.3, 'rgba(215,228,240,0.42)'); gr.addColorStop(0.72, 'rgba(110,130,150,0.38)'); gr.addColorStop(0.9, 'rgba(20,28,36,0.6)'); gr.addColorStop(1, 'rgba(20,28,36,0)');
-  g.fillStyle = gr; g.beginPath(); g.arc(24, 24, 22, 0, Math.PI * 2); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.arc(17, 15, 3.2, 0, Math.PI * 2); g.fill();
-  return c;
+const RG = { drops: [], lastF: 0, spr: null, sprKey: '', micro: null, film: null, fg: null, w: 0, h: 0, on: false, acc: 0, accM: 0, evap: 0, fr: 0, wet: 0 };
+function rainSprites(day, lit) {
+  // 큰 방울 렌즈 (64px): 거꾸로 비친 풍경 + 어두운 테두리 + 아래쪽 밝은 띠 + 반짝임
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const sky = mixc([26, 32, 46], [214, 226, 238], day), gnd = mixc([6, 8, 11], [52, 58, 64], day);
+  g.save(); g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.clip();
+  const lg = g.createLinearGradient(0, 5, 0, 59);
+  lg.addColorStop(0, `rgba(${gnd},0.62)`); lg.addColorStop(0.42, `rgba(${gnd},0.4)`); lg.addColorStop(0.6, `rgba(${sky},0.5)`); lg.addColorStop(1, `rgba(${sky},0.9)`);
+  g.fillStyle = lg; g.fillRect(0, 0, 64, 64);
+  const rg = g.createRadialGradient(32, 32, 15, 32, 32, 27);
+  rg.addColorStop(0, 'rgba(8,11,15,0)'); rg.addColorStop(0.78, 'rgba(8,11,15,0.1)'); rg.addColorStop(1, 'rgba(8,11,15,0.72)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = `rgba(255,255,255,${0.35 + 0.4 * day})`; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.arc(32, 32, 22, Math.PI * 0.2, Math.PI * 0.8); g.stroke(); // 아래 밝은 띠 (빛이 모이는 곳)
+  g.restore();
+  g.fillStyle = `rgba(255,255,255,${0.55 + 0.3 * day})`; g.beginPath(); g.ellipse(23, 20, 4.2, 2.6, -0.6, 0, Math.PI * 2); g.fill();
+  if (lit) { g.fillStyle = 'rgba(255,214,150,0.85)'; g.beginPath(); g.arc(40, 41, 2.4, 0, Math.PI * 2); g.fill(); g.fillStyle = 'rgba(255,120,90,0.6)'; g.beginPath(); g.arc(27, 43, 1.6, 0, Math.PI * 2); g.fill(); } // 밤: 가로등 · 차 불빛이 방울에 맺힘
+  // 잔물방울 (12px)
+  const m = document.createElement('canvas'); m.width = m.height = 12; const q = m.getContext('2d');
+  const mg = q.createRadialGradient(6, 7, 0.5, 6, 6, 5.4);
+  mg.addColorStop(0, `rgba(${sky},${0.34 + 0.22 * day})`); mg.addColorStop(0.55, `rgba(${mixc(gnd, sky, 0.45)},0.34)`); mg.addColorStop(0.9, 'rgba(8,11,15,0.42)'); mg.addColorStop(1, 'rgba(8,11,15,0)');
+  q.fillStyle = mg; q.beginPath(); q.arc(6, 6, 5.4, 0, Math.PI * 2); q.fill();
+  q.fillStyle = `rgba(255,255,255,${0.5 + 0.3 * day})`; q.beginPath(); q.arc(4.4, 4.2, 0.9, 0, Math.PI * 2); q.fill();
+  return [c, m];
 }
 function rainGlass(dt, camName) {
   const P = G.P, rain = env && env.w ? env.w.rain || 0 : 0;
   const inside = !P.onFoot && (camName === 'driver' || camName === 'interior') && G.state === 'play';
-  const show = inside && (rain > 0 || RG.drops.length > 0);
-  if (!show) { if (RG.on) { RG.on = false; rainCv.style.display = 'none'; RG.drops.length = 0; } return; }
+  const show = inside && (rain > 0 || RG.drops.length > 0 || RG.wet > 0.02);
+  if (!show) { if (RG.on) { RG.on = false; rainCv.style.display = 'none'; RG.drops.length = 0; RG.wet = 0; if (RG.fg) RG.fg.clearRect(0, 0, RG.w, RG.h); } return; }
   if (!RG.on) { RG.on = true; rainCv.style.display = 'block'; }
-  const sc = LITE ? 0.45 : 0.6, W2 = Math.round(innerWidth * sc), H2 = Math.round(innerHeight * sc);
-  if (RG.w !== W2 || RG.h !== H2) { rainCv.width = RG.w = W2; rainCv.height = RG.h = H2; }
-  if (!RG.spr) RG.spr = rainSprite();
+  const sc = LITE ? 0.5 : 0.7, W2 = Math.round(innerWidth * sc), H2 = Math.round(innerHeight * sc), k = W2 / 640;
+  if (RG.w !== W2 || RG.h !== H2 || !RG.film) {
+    rainCv.width = RG.w = W2; rainCv.height = RG.h = H2;
+    RG.film = document.createElement('canvas'); RG.film.width = W2; RG.film.height = H2; RG.fg = RG.film.getContext('2d'); RG.drops.length = 0;
+  }
+  const day = env.dayF == null ? 1 : env.dayF, key = Math.round(day * 5) + (day < 0.35 ? 'n' : '');
+  if (RG.sprKey !== key) { RG.sprKey = key; [RG.spr, RG.micro] = rainSprites(day, day < 0.35); }
   const sim = P.sim, kmh = Math.abs(sim.kmh || 0), bus = P.spec.type === 'bus', glassB = H2 * (bus ? 0.6 : 0.55); // 유리 아래 끝 (계기판 위)
   const roofed = G.road && (G.road.tunnel || G.road.under); // 터널 · 고가 밑은 안 맞아요
-  // 새 물방울
-  if (rain > 0 && !roofed) {
-    RG.acc += dt * rain * (48 + kmh * 1.1) * (LITE ? 0.8 : 1);
-    while (RG.acc >= 1 && RG.drops.length < (LITE ? 170 : 260)) { RG.acc -= 1; RG.drops.push({ x: Math.random() * W2, y: Math.random() * glassB, r: (2.6 + Math.random() * Math.random() * 8) * (W2 / 640), a: 0, vy: 0 }); }
-    if (RG.acc > 5) RG.acc = 0;
+  const fg = RG.fg, MAXD = LITE ? 70 : 130, wet = rain > 0 && !roofed;
+  RG.fr++;
+  RG.wet = wet ? Math.min(1, RG.wet + dt * 0.5 * rain) : Math.max(0, RG.wet - dt * 0.12);
+  // ① 잔물방울: 물막 층에 조금씩 찍어 쌓기 (빨리 달리면 덜 맺힘) + 천천히 마름
+  if (wet) {
+    RG.accM += dt * rain * (LITE ? 150 : 260) / (1 + kmh / 90);
+    let n = Math.min(LITE ? 14 : 24, Math.floor(RG.accM)); RG.accM -= n; if (RG.accM > 40) RG.accM = 0;
+    while (n-- > 0) { const r = (1.1 + Math.random() * Math.random() * 3.2) * k; fg.globalAlpha = 0.55 + Math.random() * 0.45; fg.drawImage(RG.micro, Math.random() * W2 - r, Math.random() * glassB - r, r * 2, r * 2); }
+    fg.globalAlpha = 1;
   }
-  // 움직임: 빠르면 위 · 바깥으로, 서 있으면 큰 방울이 아래로 흘러요
-  const up = Math.max(0, kmh - 25) * 0.9 * (W2 / 640), cx = W2 / 2;
-  for (const d of RG.drops) {
-    d.a = Math.min(1, d.a + dt * 4);
-    if (up > 0) { d.y -= up * dt * (0.4 + d.r * 0.15); d.x += (d.x - cx) / W2 * up * dt * 0.8; }
-    else if (d.r > 4 * (W2 / 640)) { d.vy = Math.min(26, d.vy + dt * 6); d.y += d.vy * dt; }
+  RG.evap += dt;
+  if (RG.evap > (wet ? 0.7 : 0.25)) { RG.evap = 0; fg.globalCompositeOperation = 'destination-out'; fg.fillStyle = `rgba(0,0,0,${wet ? 0.035 + kmh / 3000 : 0.08})`; fg.fillRect(0, 0, W2, glassB + 4); fg.globalCompositeOperation = 'source-over'; }
+  // ② 새 큰 방울
+  if (wet) {
+    RG.acc += dt * rain * (9 + kmh * 0.16) * (LITE ? 0.8 : 1);
+    while (RG.acc >= 1) { RG.acc -= 1; if (RG.drops.length < MAXD) RG.drops.push({ x: Math.random() * W2, y: Math.random() * glassB, r: (2.4 + Math.random() * Math.random() * 5.5) * k, a: 0, vy: 0, vx: 0, hold: Math.random() * 2.5, wob: Math.random() * 6.28, ly: -1 }); }
   }
-  // 와이퍼: 피벗 두 개(왼쪽 · 가운데)에서 쓸고 지나간 각도 안의 물방울 지우기 (f: 0 누운 자리 → 1 끝까지)
+  // ③ 움직임: 무거우면 주르륵 (붙었다 미끄러졌다), 빠르면 바람에 위 · 바깥으로
+  const wind = Math.max(0, kmh - 30) * 1.05 * k, cx = W2 / 2, heavy = 4.6 * k, D = RG.drops;
+  fg.globalCompositeOperation = 'destination-out'; fg.lineCap = 'round'; fg.strokeStyle = 'rgba(0,0,0,0.9)';
+  for (const d of D) {
+    d.a = Math.min(1, d.a + dt * 5);
+    const ox = d.x, oy = d.y;
+    if (wind > 0) { // 달리는 중: 위로 기어오름 (큰 방울이 더 빨리)
+      const sp = wind * (0.25 + d.r / (9 * k)); d.vy = lerp(d.vy, -sp, dt * 3); d.vx = lerp(d.vx, (d.x - cx) / W2 * sp * 0.9, dt * 3);
+    } else if (d.r > heavy) {
+      if (d.hold > 0) { d.hold -= dt; d.vy *= 0.8; } else { d.vy = Math.min(150 * k, d.vy + dt * (90 + d.r * 22) * k); if (Math.random() < dt * 0.9) d.hold = 0.15 + Math.random() * 0.7; } // 붙었다가 다시 미끄러짐
+      d.wob += dt * 5; d.vx = Math.sin(d.wob) * 7 * k * Math.min(1, d.vy / (40 * k));
+    } else { d.vy *= 0.9; d.vx *= 0.9; if (wet && Math.random() < dt * 0.25) d.r += 0.25 * k; } // 작은 방울: 가만히 있다가 비를 맞아 조금씩 커짐
+    d.x += d.vx * dt; d.y += d.vy * dt;
+    const mv = Math.abs(d.y - oy) + Math.abs(d.x - ox);
+    if (mv > 0.4) { // 지나간 자리의 잔물방울을 쓸어 모음 → 맑은 줄 + 점점 커짐 (흘러내리면서 뒤에 작은 방울을 떨굼)
+      fg.lineWidth = d.r * 1.5; fg.beginPath(); fg.moveTo(ox, oy); fg.lineTo(d.x, d.y); fg.stroke();
+      d.r = Math.min(11 * k, d.r + mv * 0.004 * RG.wet);
+      if (d.vy > 20 * k && Math.random() < mv * 0.02) { d.r *= 0.985; d.bead = 1; }
+    }
+  }
+  fg.globalCompositeOperation = 'source-over';
+  for (const d of D) if (d.bead) { d.bead = 0; const r = (0.9 + Math.random() * 1.4) * k; fg.drawImage(RG.micro, d.x - r + (Math.random() - 0.5) * 2, d.y - d.r - r * 2, r * 2, r * 2); }
+  // 방울끼리 닿으면 합쳐져요 (큰 쪽이 먹음)
+  if (RG.fr % (LITE ? 3 : 2) === 0) {
+    for (let i = 0; i < D.length; i++) { const p = D[i]; if (p.dead || p.r < heavy * 0.7) continue;
+      for (let j = 0; j < D.length; j++) { const q = D[j]; if (i === j || q.dead || q.r > p.r) continue; const dx = p.x - q.x, dy = p.y - q.y, rr = (p.r + q.r) * 0.8; if (dx * dx + dy * dy < rr * rr) { p.r = Math.min(11 * k, Math.sqrt(p.r * p.r + q.r * q.r)); q.dead = 1; p.hold = 0; } } }
+  }
+  // ④ 와이퍼: 피벗 두 개(왼쪽 · 가운데)에서 쓸고 지나간 부채꼴을 닦음 (f: 0 누운 자리 → 1 끝까지)
   const f = P.wiper ? 0.5 - 0.5 * Math.cos(P.wiperPh) : 0;
+  const piv = [[W2 * 0.16, glassB + H2 * 0.08], [W2 * 0.6, glassB + H2 * 0.08]], WR = W2 * 0.5;
   if (P.wiper && Math.abs(f - RG.lastF) > 1e-4) {
-    const a0 = Math.min(f, RG.lastF) * 1.35 - 0.06, a1 = Math.max(f, RG.lastF) * 1.35 + 0.06, R = W2 * 0.5;
-    const piv = [[W2 * 0.16, glassB + H2 * 0.08], [W2 * 0.6, glassB + H2 * 0.08]];
-    RG.drops = RG.drops.filter((d) => { for (const [px, py] of piv) { const dx = d.x - px, dy = py - d.y, rr = Math.hypot(dx, dy), th = Math.atan2(dy, dx); if (rr < R && th >= a0 && th <= a1) return false; } return true; });
+    const a0 = Math.min(f, RG.lastF) * 1.35 - 0.05, a1 = Math.max(f, RG.lastF) * 1.35 + 0.05;
+    fg.globalCompositeOperation = 'destination-out'; fg.fillStyle = 'rgba(0,0,0,0.94)';
+    for (const [px, py] of piv) { fg.beginPath(); fg.moveTo(px, py); fg.arc(px, py, WR, -a1, -a0); fg.closePath(); fg.fill(); }
+    fg.globalCompositeOperation = 'source-over';
+    // 고무날이 밀고 간 자리에 얇은 물줄 (닦인 직후 번들거림)
+    if (wet && !LITE) { fg.strokeStyle = 'rgba(200,214,228,0.10)'; fg.lineWidth = 1; for (const [px, py] of piv) for (let q = 0; q < 3; q++) { const rr = WR * (0.3 + Math.random() * 0.68); fg.beginPath(); fg.arc(px, py, rr, -a1, -a0); fg.stroke(); } }
+    for (const d of D) for (const [px, py] of piv) { const dx = d.x - px, dy = py - d.y, rr = Math.hypot(dx, dy), th = Math.atan2(dy, dx); if (rr < WR && th >= a0 && th <= a1) d.dead = 1; }
   }
   RG.lastF = f;
-  RG.drops = RG.drops.filter((d) => d.y > -10 && d.y < glassB + 6 && d.x > -10 && d.x < W2 + 10);
+  RG.drops = D.filter((d) => !d.dead && d.y > -12 && d.y < glassB + 4 && d.x > -12 && d.x < W2 + 12);
+  if (!wet && RG.fr % 20 === 0) for (const d of RG.drops) { d.r *= 0.97; if (d.r < 1.2 * k) d.dead = 1; } // 비가 그치면 천천히 마름
   // 그리기
   const g = rainCv.getContext('2d');
   g.clearRect(0, 0, W2, H2);
   g.save(); g.beginPath(); g.rect(0, 0, W2, glassB); g.clip();
-  if (rain > 0 && !roofed) { g.fillStyle = `rgba(170,185,200,${Math.min(0.16, RG.drops.length / 1800)})`; g.fillRect(0, 0, W2, glassB); } // 젖은 유리 뿌옇게
+  g.drawImage(RG.film, 0, 0);
   for (const d of RG.drops) {
     g.globalAlpha = d.a;
-    if (up > 30 && d.r > 2) { g.save(); g.translate(d.x, d.y); g.scale(1, 1 + Math.min(1.6, up / 60)); g.drawImage(RG.spr, -d.r, -d.r, d.r * 2, d.r * 2); g.restore(); }
+    const st = Math.min(1.9, 1 + Math.abs(d.vy) / (70 * k)); // 흐르는 방울은 길쭉하게
+    if (st > 1.08) { const hh = d.r * st; g.drawImage(RG.spr, d.x - d.r, d.y - (d.vy > 0 ? hh * 2 - d.r : d.r), d.r * 2, hh * 2); }
     else g.drawImage(RG.spr, d.x - d.r, d.y - d.r, d.r * 2, d.r * 2);
   }
   g.restore(); g.globalAlpha = 1;
   // 와이퍼 날 (화면에도 지나가는 게 보이게)
   if (P.wiper && f > 0.01) {
     g.strokeStyle = 'rgba(12,13,15,0.95)'; g.lineWidth = Math.max(4, W2 * 0.013); g.lineCap = 'round';
-    for (const [px, py] of [[W2 * 0.16, glassB + H2 * 0.08], [W2 * 0.6, glassB + H2 * 0.08]]) { const th = f * 1.35, L = W2 * 0.47; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(th) * L, py - Math.sin(th) * L); g.stroke(); }
+    for (const [px, py] of piv) { const th = f * 1.35, L = W2 * 0.47; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(th) * L, py - Math.sin(th) * L); g.stroke(); }
   }
 }
 function updateHud(dt) {

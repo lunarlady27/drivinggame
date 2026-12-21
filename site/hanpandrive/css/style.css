@@ -1783,3 +1783,27 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
   .me-card { top: 60px; max-height: calc(100% - 150px); }
 }
 .me-dock button, .me-tray .pic { padding: 2px; white-space: nowrap; }
+
+/* 더보기 간단히: 큰 버튼 8개 + '그 밖의 것' */
+.t4-moregrid.main { grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: none; }
+.t4-moregrid.rest { grid-template-columns: repeat(5, minmax(0, 1fr)); max-height: 30vh; margin-top: 6px; }
+.t4-moregrid.rest button { align-items: center; text-align: center; padding: 8px 4px; } .t4-moregrid.rest i { font-size: 20px; } .t4-moregrid.rest b { font-size: 12px; font-weight: 700; }
+.t5-restbtn { display: block; margin: 12px auto 0; padding: 6px 16px; border-radius: 999px; font-size: 13px; background: transparent; border: 1px solid rgba(120,135,150,.45); color: inherit; opacity: .8; }
+@media (max-width: 700px) { .t4-moregrid.main { grid-template-columns: repeat(2, minmax(0, 1fr)); } .t4-moregrid.rest { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#tr-xtra:not(.hidden) { display: contents; }
+/* 글씨가 붙은 버튼(속도·브레이크 · 계기판 …): 글자가 한 줄로 — 예전엔 40px 칸 안에서 한 글자씩 세로로 꺾였음 */
+.ico:has(small) { width: auto; min-width: 40px; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ico small { font-size: 12px; font-weight: 800; white-space: nowrap; }
+
+/* 📟 계기판 만들기 */
+#clupanel .clu-prev { display: block; width: 100%; aspect-ratio: 1024 / 400; border-radius: 10px; background: #0b0d10; border: 1px solid #434b55; margin-bottom: 6px; }
+#clupanel .clu-step { margin-top: 7px; } #clupanel .clu-step > b { display: block; color: #cfd6de; font: 800 13px sans-serif; margin-bottom: 3px; }
+#clupanel .clu-lay { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+#clupanel .clu-lay button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 3px; border-radius: 10px; background: #2c323a; color: #fff; border: 1px solid #434b55; }
+#clupanel .clu-lay button svg { width: 100%; max-width: 76px; height: auto; color: #9fd8ff; }
+#clupanel .clu-lay button b { font-size: 12px; } #clupanel .clu-lay button small { font-size: 10px; opacity: .7; }
+#clupanel .clu-lay button.sel { outline: 3px solid #36d1c4; }
+#clupanel .clu-rand { margin-left: auto; padding: 4px 10px; border-radius: 999px; background: #36d1c4; color: #06201d; font-weight: 800; font-size: 12px; border: 0; }
+#clupanel .sw-head small { margin-right: 0; }
+#clupanel .clu-det { margin-top: 8px; color: #cfd6de; font-size: 13px; } #clupanel .clu-det summary { font-weight: 800; padding: 4px 0; cursor: pointer; }
+@media (max-width: 560px) { #clupanel .clu-lay { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

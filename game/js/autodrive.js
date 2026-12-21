@@ -2,6 +2,7 @@
 // mode 0: 꺼짐 · 1: SCC(설정 속도 + 앞차 거리 유지) · 2: 자율주행(차선 유지 + 길 따라가기 + 신호 정지 + 내비 경로)
 import { W, roadInfoAt, lanePos, signalState } from './world.js';
 import { clamp, angDiff } from './util.js';
+import { scanPath, arcPath, needDecel } from './guard.js';
 
 const GAPS = [1.0, 1.4, 1.8, 2.3]; // 차간 시간(초) — 1~4단계
 
@@ -21,6 +22,8 @@ export class AutoDrive {
     this.req = 0; this.lcT = 0;
     if (road) this.lane = road.lane;
     this.link = road ? road.link : null;
+    // 중앙선 쪽에 걸쳐 있어 반대 방향 길로 잡혔으면 내가 보는 방향의 길로 (안 그러면 켜자마자 되돌아가려다 사고 나요)
+    if (this.link && this.link.rev && Math.abs(angDiff(this.link.heading, sim.heading)) > Math.PI / 2) { this.link = this.link.rev; this.lane = 0; }
     this.offT = 0;
   }
   off() { this.mode = 0; this.lead = null; }
@@ -67,7 +70,7 @@ export class AutoDrive {
     this.lcT = Math.max(0, this.lcT - dt);
     if (this.req && (this.reqT -= dt) <= 0) this.req = 0;
     let blink = 0;
-    let obstacle = 1e9, obsV = 0;
+    let obstacle = 1e9, obsV = 0, scan = null;
     this.status = this.mode === 2 ? '자율주행' : 'SCC';
 
     if (this.mode === 2) {
@@ -81,7 +84,10 @@ export class AutoDrive {
         const exp = this.nextLink(this.link, nav);
         const nearNode = Math.hypot(sim.x - this.link.to.x, sim.z - this.link.to.z) < (this.link.to.r || 12) + 14;
         const onExp = exp && rl === exp;
-        if (!onExp && (nearNode || rl.edge === this.link.edge)) useRoad = false; // 교차로 안에서 옆길에 잡히지 않게
+        // 교차로를 지날 때 가로지르는 골목 · 옆길로 잘못 잡히면 핸들을 확 꺾어 사고가 나요.
+        // 예정에 없던 길은 '그 길 한가운데를 그 방향으로 달리고 있을 때'만 받아들여요
+        const along = Math.abs(angDiff(rl.heading, sim.heading)) < 0.5 && rs > (rl.s0 || 0) + 4 && rs < (rl.s1 ?? rl.len) - 4;
+        if (!onExp && (nearNode || rl.edge === this.link.edge || !along)) useRoad = false;
         // 갈라지는 연결로와 겹치는 구간: 아직 지금 길 폭 안이면 그대로 (연결로로 새지 않게)
         if (useRoad && !onExp) {
           const K = this.link, e = K.edge, ps = (sim.x - K.from.x) * K.dir.x + (sim.z - K.from.z) * K.dir.z;
@@ -90,7 +96,11 @@ export class AutoDrive {
         }
       }
       // 버스 노선 운행: 교차로에서 잠깐 옆길 위에 있어도 노선 길을 계속 따라가요
-      if (useRoad && this.busRoute && this.link && rl !== this.link && this.busRoute.links.includes(this.link) && !this.busRoute.links.includes(rl)) useRoad = false;
+      if (useRoad && this.busRoute && this.link && rl !== this.link && this.busRoute.links.includes(this.link)) {
+        const ls = this.busRoute.links, k0 = this.routeIdx(this.link); let ok = false;
+        for (let j = 1; j <= 3 && !ok; j++) ok = ls[(k0 + j) % ls.length] === rl;
+        if (!ok) useRoad = false;
+      }
       if (useRoad) { this.offT = 0; L = rl; sNow = rs; if (L !== this.link) { if (!this.link || this.link.n !== L.n) this.lane = rl === road.link ? road.lane : L.n - 1; this.link = L; } }
       else if (this.link) {
         if (!road) this.offT = (this.offT || 0) + dt;
@@ -113,7 +123,9 @@ export class AutoDrive {
         // 회전 전에 미리 차로 바꾸기 (우회전 → 맨 오른쪽, 좌회전 → 맨 왼쪽)
         if (next && L.s1 - roadS < 150 && L.n > 1) { if (turnA < -0.5) this.lane = L.n - 1; else if (turnA > 0.5) this.lane = 0; }
         if (L.cbus) { if (this.busRoute) this.lane = 0; else if (this.lane <= 1 && L.n > 2) this.lane = 2; }
-        const ln = !next ? 0 : turnA < -0.5 ? next.n - 1 : turnA > 0.5 ? (next.median >= 1 ? 0 : Math.min(this.lane, next.n - 1)) : Math.min(this.lane, next.n - 1);
+        // 버스 · 큰 차는 회전 반경이 커서 안쪽 차로로는 못 돌아요 → 한 차로 바깥으로 크게 돌아 들어감 (우회전: 오른쪽에서 둘째, 좌회전: 2차로)
+        const big = P.len > 8;
+        const ln = !next ? 0 : turnA < -0.5 ? Math.max(0, next.n - (big && next.n >= 2 ? 2 : 1)) : turnA > 0.5 ? (big ? Math.min(next.n - 1, 1) : next.median >= 1 ? 0 : Math.min(this.lane, next.n - 1)) : Math.min(this.lane, next.n - 1);
         // 차로 변경: 깜빡이 요청 · 느린 앞차 추월 (회전 구간이 아닐 때)
         const toEnd0 = L.s1 - roadS;
         const turnSoon = next && Math.abs(turnA) > 0.5 && toEnd0 < 220;
@@ -160,10 +172,23 @@ export class AutoDrive {
           if (sl >= rem) { const f = rem / Math.max(1e-6, sl); tp = { x: pts[k].x + (pts[k + 1].x - pts[k].x) * f, z: pts[k].z + (pts[k + 1].z - pts[k].z) * f }; break; }
           rem -= sl;
         }
+        if (globalThis.__adDbg) this.dbg = { L: L.id, nm: L.edge.name, n: L.n, lane: this.lane, s: +roadS.toFixed(0), s1: +L.s1.toFixed(0), len: +L.len.toFixed(0), nx: next ? next.id : null, nnm: next ? next.edge.name : null, tA: +turnA.toFixed(2), ln, use: useRoad, rl: rl ? rl.id : null, bi, np: pts.length, vD: +(vDes * 3.6).toFixed(0) };
+        // 🛡️ 계획한 길(차로 → 교차로 곡선 → 다음 차로)을 따라 걸리는 차 · 사람 · 벽 (굽은 길 · 회전 중에도 놓치지 않게)
+        scan = scanPath(pts, Math.min(pts.length - 1, bi + 1), sim, P, cars.concat(agents || []), c.peds, { statics: true });
         // 경로에서 벗어나 있으면 천천히 복귀
-        const off = Math.sqrt(bd);
+        // 길에서 옆으로 벗어난 거리 (점이 아니라 선분까지의 거리 — 점 사이가 4m라 점까지로 재면 늘 2m쯤 나와요)
+        let off = Math.sqrt(bd);
+        for (const k of [bi - 1, bi]) { if (k < 0 || k >= pts.length - 1) continue; const ax = pts[k].x, az = pts[k].z, ux = pts[k + 1].x - ax, uz = pts[k + 1].z - az, l2 = ux * ux + uz * uz || 1, t = clamp(((sim.x - ax) * ux + (sim.z - az) * uz) / l2, 0, 1); off = Math.min(off, Math.hypot(sim.x - ax - ux * t, sim.z - az - uz * t)); }
         this.pathOff = off;
-        if (off > 2.5) vDes = Math.min(vDes, (off > 6 ? 12 : 25) / 3.6);
+        if (off > 1.3) vDes = Math.min(vDes, (off > 5 ? 6 : off > 2.5 ? 10 : 18) / 3.6);
+        // 앞쪽 120m 안의 굽은 곳 · 회전: 돌 수 있는 속도까지 미리 줄여요 (꺾이는 각이 클수록 · 교차로가 좁을수록 천천히)
+        { let K = L, d = L.s1 - roadS, nx = next; const aLat = isBus ? 1.2 : 2.2, bDec = isBus ? 0.8 : 1.4;
+          for (let q = 0; q < 6 && nx && d < 120; q++) {
+            const da = Math.abs(angDiff(K.heading, nx.heading));
+            if (da > 0.1) { const rj = Math.max(6, (K.to.r || 8) + 1), Rc = clamp(rj / Math.tan(Math.min(1.5, da / 2)), 5, 400), vn = Math.sqrt(aLat * Rc); vDes = Math.min(vDes, Math.sqrt(vn * vn + 2 * bDec * Math.max(0, d - 6))); }
+            d += nx.len; K = nx; nx = this.peekNext(nx, nav);
+          }
+        }
         const tAng = Math.atan2(tp.x - sim.x, tp.z - sim.z);
         const err = angDiff(sim.heading, tAng);
         const ld = Math.max(4, Math.hypot(tp.x - sim.x, tp.z - sim.z));
@@ -171,6 +196,13 @@ export class AutoDrive {
         const lim = sim.maxSteer / (1 + (v / sim.v0) ** 2);
         steer = clamp(delta / Math.max(0.02, lim), -1, 1);
         aim = tAng;
+        // 🧱 길에서 벗어나 있을 때: 지금 꺾는 대로 가면 벽 · 건물에 닿는지 (실제로 지나갈 호를 따라 확인)
+        if (off > 0.8 && v > 0.3) {
+          const kap = Math.tan(clamp(steer, -1, 1) * lim) / sim.wb, arc = []; let ax = sim.x, az = sim.z, ah = sim.heading;
+          for (let q = 0, far = P.len / 2 + 4 + v * 1.5; q <= far; q += 1.5) { arc.push({ x: ax, z: az }); ah += kap * 1.5; ax += Math.sin(ah) * 1.5; az += Math.cos(ah) * 1.5; }
+          const w = scanPath(arc, 1, sim, P, [], null, { statics: true, maxS: P.len / 2 + 4 + v * 1.5 });
+          if (w.gap < scan.gap) scan = w;
+        }
         // 교차로 회전 감속
         const toEnd = L.s1 - roadS;
         if (next) {
@@ -203,10 +235,11 @@ export class AutoDrive {
         }
       }
     }
-    // 앞차
-    const ld = this.findLead(sim, P, cars, agents, aim);
+    // 앞차: 자율주행은 계획한 길, SCC(핸들은 내가)는 지금 도는 방향의 호를 따라 찾음
+    if (!scan) scan = scanPath(arcPath(sim, P, P.len / 2 + 14 + v * 4.5), 1, sim, P, cars.concat(agents || []), c.peds, {});
+    const ld = scan.gap < 1e8 ? { gap: scan.gap, v: scan.v, kind: scan.kind } : null;
     this.lead = ld;
-    if (ld && ld.gap < obstacle) { obstacle = ld.gap; obsV = Math.max(0, ld.v); }
+    if (ld && ld.gap < obstacle) { obstacle = ld.gap; obsV = Math.max(0, ld.v); if (ld.kind === 'ped') this.status = '보행자 — 멈춤'; else if (ld.kind === 'cross') this.status = '지나가는 차 기다림'; else if (ld.kind === 'wall' && ld.gap < 8) this.status = '앞이 막힘'; }
     // IDM 가속 계획
     const aMax = isBus ? 0.9 : 2.0, bComf = isBus ? 1.6 : 2.6, T = GAPS[this.gapI];
     const dv = v - obsV;
@@ -216,6 +249,12 @@ export class AutoDrive {
     let throttle = 0, brake = 0;
     if (acc > 0.05) throttle = clamp(acc / aMax * 0.85 + 0.1, 0, 1);
     else if (acc < -0.25) brake = clamp(-acc / (sim.brakeDecel || 7), 0, 1);
+    // 🛑 급한 상황: 지금 세게 밟아야 겨우 서는 거리면 바로 끝까지 밟음
+    const need = needDecel(v, obstacle, obsV, 1.5);
+    this.aeb = need > 3.2;
+    this.blockT = scan && scan.kind === 'wall' && scan.gap < 3 && v < 0.3 ? (this.blockT || 0) + dt : 0;
+    if (this.blockT > 6) { this.off(); this.blockT = 0; return { lost: '🧱 앞이 막혀서 자율주행을 껐어요 — 살짝 뒤로 빼서 다시 켜 주세요' }; }
+    if (need > 3.2) { throttle = 0; brake = Math.max(brake, clamp(need / (sim.brakeDecel || 7) * 1.25, 0.6, 1)); }
     let hold = false;
     if (v < 0.4 && obstacle < 6) { throttle = 0; brake = 0; hold = true; }
     else if (v < 0.6 && brake > 0) { brake = 0; hold = true; } // 멈춘 상태는 정차 유지(후진 방지)
@@ -245,10 +284,20 @@ export class AutoDrive {
     }
     return !this.laneFree(sim, L, lane, s, cars, []);
   }
+  // 순서를 바꾸지 않고 다음 길만 살펴보기 (앞쪽 굽은 길 미리 보기용)
+  peekNext(L, nav) { const rk = this.rk; const r = this.nextLink(L, nav); this.rk = rk; return r; }
+  // 버스 노선에서 지금 구간이 몇 번째인지 (같은 길을 두 번 지나는 노선이 있어 앞으로만 찾아요)
+  routeIdx(L) {
+    const ls = this.busRoute.links, n = ls.length;
+    if (this.rkRoute !== this.busRoute) { this.rkRoute = this.busRoute; this.rk = -1; }
+    if (this.rk >= 0 && ls[this.rk] === L) return this.rk;
+    if (this.rk >= 0) for (let j = 1; j <= 8; j++) if (ls[(this.rk + j) % n] === L) return (this.rk = (this.rk + j) % n);
+    return (this.rk = ls.indexOf(L));
+  }
   nextLink(L, nav) {
     // 버스 노선 운행 중이면 노선 길을 그대로 따라가요 (내비 지름길로 빠지지 않게)
     if (this.busRoute) {
-      const ls = this.busRoute.links, k = ls.indexOf(L);
+      const ls = this.busRoute.links, k = this.routeIdx(L);
       if (k >= 0) return ls[(k + 1) % ls.length];
     }
     if (nav && nav.active && nav.route) {
