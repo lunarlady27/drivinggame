@@ -203,6 +203,7 @@ const bigCar = (v) => ['suv', 'suv_l', 'gwagon', 'pickup', 'mpv', 'sedan_l', 'cy
 export const OPTIONS = [
   { id: 'hud', name: '헤드업 디스플레이', icon: '🪟', price: 1000000, desc: '앞유리에 속도·제한속도·내비 화살표를 띄워요 (운전석 시점)', fit: (v) => v.price >= 24000000 },
   { id: 'hda2', name: '고속도로 주행 보조 2', icon: '🤖', price: 1200000, desc: '자율주행(U) 사용 가능 · 차로 변경·추월 보조' },
+  { id: 'esa', name: '긴급 조향 보조', icon: '🛞', price: 800000, desc: '부딪힐 것 같으면 핸들이 스스로 꺾여 옆으로 피해요 · 옆 차에 붙으면 살짝 밀어내요', fit: (v) => v.price >= 13000000 },
   { id: 'svm', name: '서라운드 뷰 모니터', icon: '🛰️', price: 900000, desc: '카메라(C)에 위에서 내려다보는 주차 시점 추가', fit: (v) => v.price >= 20000000 },
   { id: 'roof', name: '파노라마 선루프', icon: '☀️', price: 1200000, desc: '꾸밈 옵션 · 차고 정보에 표시돼요', fit: (v) => !['coupe', 'pickup', 'boxy', 'roadster'].includes(v.body) && v.price >= 18000000 },
   { id: 'sound', name: '프리미엄 사운드', icon: '🔊', price: 700000, desc: '엔진 소리가 조금 더 크고 풍성해져요', nameBy: { zenith: '렉시콘급 프리미엄 사운드', bayern: '하이파이 서라운드 사운드', stern: '부르마스터급 3D 사운드', hanbit: '보스급 프리미엄 사운드', sora: '메리디안급 프리미엄 사운드' } },
@@ -285,7 +286,7 @@ export function trimStd(v, ti) {
   const grp = v.trims.filter((x) => x.pt === t.pt), gi = grp.indexOf(t);
   const n = grp.length, r = n > 1 ? gi / (n - 1) : 0, std = [];
   if (r >= 0.5) std.push('svm', 'hda2');
-  if (r >= 0.99 && n > 1) std.push('hud', 'wheel19');
+  if (r >= 0.99 && n > 1) std.push('hud', 'wheel19', 'esa');
   if (/프로|캘리그래피|시그니처|인스퍼레이션/.test(t.n0 || t.n)) std.push('hud', 'hda2', 'svm');
   if (/N라인|M 스포츠|컴페티션|M50|M60|M340|M240|^GT$|아이오닉 6 N/.test(t.n0 || t.n)) std.push('perf');
   if (/인스퍼레이션|캘리그래피|프레스티지|시그니처|프로/.test(t.n0 || t.n)) std.push('ambient', 'vent');

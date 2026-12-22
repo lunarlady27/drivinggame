@@ -170,6 +170,11 @@ export function warpHook(shader, renderer, mat) {
   shader.uniforms.uWarpTex = U.tex; shader.uniforms.uWarpOrg = U.org; shader.uniforms.uWarpRef = U.ref;
   shader.vertexShader = PARS + vs;
 }
+// 직접 만든 셰이더 재질도 차와 같이 땅 높이를 따라가게 (project_vertex 를 쓰는 것만)
+export function warpShader(mat) {
+  mat.onBeforeCompile = (shader) => { if (shader.vertexShader.includes('WARP_ON')) return; shader.uniforms.uWarpTex = U.tex; shader.uniforms.uWarpOrg = U.org; shader.uniforms.uWarpRef = U.ref; shader.vertexShader = PARS + shader.vertexShader; };
+  mat.customProgramCacheKey = () => 'wshader'; return mat;
+}
 THREE.Material.prototype.onBeforeCompile = function (shader, renderer) { warpHook(shader, renderer, this); };
 THREE.Material.prototype.customProgramCacheKey = function () { return (this.userData && this.userData.noWarp ? 'nw|' : 'w|') + this.onBeforeCompile.toString(); };
 

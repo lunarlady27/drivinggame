@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider } from './world.js';
 import { buildPed, animPed, sitPed, holdPed, buildVehicle } from './models.js';
-import { clamp, angDiff, won } from './util.js';
+import { clamp, angDiff, won, CLK, clockH } from './util.js';
 import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } from './data.js';
 import { hasOpt, S as SAVE } from './state.js';
 import { BusGap } from './busgap.js';
@@ -93,7 +93,7 @@ export class BusRouteMission {
   get title() { return this.opts.precision ? '정류장 정차 미션' : this.opts.schedule ? '승객 운송 미션' : '버스 운전 모드'; }
   start(ctx) {
     this.no = this.route.region && this.route.name ? this.route.name : this.route.id; // 화면에 보이는 번호 (다른 도시 노선은 뒤에 붙인 도시 이름을 뺌)
-    try { this.gap = new BusGap(this.route, { hour: () => (SAVE.world && SAVE.world.hour != null ? SAVE.world.hour : 12), ts: () => (SAVE.settings.realTime !== false ? 1 : SAVE.settings.timeSpeed || 1), cfg: SAVE.admin && SAVE.admin.routes ? SAVE.admin.routes[this.route.id] : null, atStart: () => this.idx === 0 }); } catch (e) { this.gap = null; }
+    try { this.gap = new BusGap(this.route, { hour: () => clockH(SAVE.world && SAVE.world.hour != null ? SAVE.world.hour : 12), ts: () => (!CLK.game ? 1 : SAVE.settings.timeSpeed || 1), cfg: SAVE.admin && SAVE.admin.routes ? SAVE.admin.routes[this.route.id] : null, atStart: () => this.idx === 0 }); } catch (e) { this.gap = null; }
     this.ctx = ctx;
     const R = this.route;
     // 실제 노선(한 방향): 첫 정류장 바로 앞 길에서 출발 (기점 회차지) — 차고지는 아주 가까울 때만

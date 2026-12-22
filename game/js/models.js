@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
 import { LIVERY_BY_ID } from './data.js';
+import { makeBusTablet, addBusTablet } from './bustab.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ===== 공용 재질 =====
@@ -259,14 +260,25 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
     g.fillStyle = s.blinkR ? '#2ee06a' : '#1a242c'; g.fillText('▶', W - 150, H / 2);
     g.fillStyle = s.lights ? '#4aa3ff' : '#1a242c'; g.fillText('◉', 150, H / 2);
   }
+  // 📹 디지털 계기판: 깜빡이 쪽 절반에 후측방 카메라, 후진하면 서라운드 + 후방. (바늘식 · 얇은 띠 화면은 없음)
+  const cam = analog || slim ? null : { L: [0.018, 0.045, 0.545, 0.955], R: [0.455, 0.045, 0.982, 0.955], rev: [[0.014, 0.035, 0.335, 0.83], [0.345, 0.035, 0.986, 0.83]] };
+  function camDraw(g, s) { // 카메라가 떠 있을 때의 남은 자리: 속도 · 기어만 깔끔하게
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0c1622'); bg.addColorStop(1, '#04070b'); g.fillStyle = bg; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    if (s.cam === 'rev') { g.fillStyle = '#ffb547'; g.font = '900 32px sans-serif'; g.fillText('R', 34, 246); g.fillStyle = '#fff'; g.font = '800 26px sans-serif'; g.textAlign = 'left'; g.fillText(Math.round(s.kmh) + ' km/h', 62, 244); g.textAlign = 'right'; g.fillStyle = '#9fb3c4'; g.font = '700 17px "Noto Sans KR", sans-serif'; g.fillText('주변을 직접 확인하세요', 500, 242); return; }
+    const x = s.cam === 'L' ? 394 : 118;
+    g.fillStyle = '#fff'; g.font = '800 92px sans-serif'; g.fillText(String(Math.round(s.kmh)), x, 136); g.fillStyle = '#8fa6b8'; g.font = '700 17px sans-serif'; g.fillText('km/h', x, 160);
+    g.fillStyle = acc; g.font = '900 34px sans-serif'; g.fillText(s.gear, x - 52, 214); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#cfe0ec'; g.font = '800 22px sans-serif'; g.fillText(Math.round(s.fuel) + '%', x + 46, 206); g.fillStyle = '#1b2834'; g.fillRect(x + 12, 214, 68, 5); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : acc; g.fillRect(x + 12, 214, 0.68 * s.fuel, 5);
+    g.font = '800 24px sans-serif'; g.fillStyle = s.blinkL ? '#2ee06a' : '#1c2832'; g.fillText('◀', x - 70, 42); g.fillStyle = s.blinkR ? '#2ee06a' : '#1c2832'; g.fillText('▶', x + 70, 42);
+    if (s.limit) { g.strokeStyle = '#e53a2f'; g.lineWidth = 4; g.beginPath(); g.arc(x, 33, 17, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#fff'; g.font = '800 15px sans-serif'; g.fillText(String(s.limit), x, 38.5); }
+  }
   return {
-    mat, tex,
+    mat, tex, cam, camCol: cam ? acc : null,
     draw(s) {
       const g = tex.userData.ctx;
       g.setTransform(SC, 0, 0, SC, 0, 0);
       if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
       if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
-      if (!analog) { digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
+      if (!analog) { if (s.cam) camDraw(g, s); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       { const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0c0d0f'); hb.addColorStop(1, '#17191c'); g.fillStyle = hb; g.fillRect(0, 0, W, H); }
       gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 240, String(Math.round(s.kmh)), 'km/h', acc);
       if (s.ev) gauge(g, 394, 128, 96, Math.max(0, s.power) * 100, 100, Math.round(Math.max(0, s.power) * 100) + '%', '출력', acc);
@@ -578,8 +590,10 @@ export function makeBusCluster(ev, cfg = {}) {
     g.save(); if (on) { g.shadowColor = col; g.shadowBlur = 10; }
     g.fillStyle = on ? col : '#24272b'; g.font = `800 ${sym.length > 2 ? 12 : 17}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(T(sym), x, y + 1); g.restore();
   }
+  // 📹 카메라 자리 (디지털 계기판만): 왼쪽 큰 계기 자리 · 오른쪽 큰 계기 자리. 바늘식은 없음
+  const cam = TH.digital || FLAT ? { L: [0.014, 0.085, LAYN === 'big' ? 0.335 : 0.372, 0.905], R: [LAYN === 'big' ? 0.7 : 0.628, 0.085, 0.986, 0.905], rev: [[0.014, 0.085, 0.262, 0.905], [0.272, 0.085, 0.986, 0.905]] } : null;
   return {
-    mat, tex,
+    mat, tex, cam, camCol: cam ? TH.needle : null,
     draw(s) {
       const now = performance.now(), dt = Math.min(0.5, (now - st.last) / 1000); st.last = now;
       if (s.airReset) { st.air1 = 4.6; st.air2 = 4.4; }
@@ -1815,7 +1829,7 @@ export function buildBus(spec, opts = {}) {
     M.add(GEO.box, MAT.interior, mx(W / 2 - 0.75, dFloor + 0.75, L / 2 - 0.45, 0, 0, 0, 1.25, 0.32, 0.6));
     M.add(GEO.box, MAT.interior, mx(-0.1, floorY + 0.5, L / 2 - 0.35, 0, 0, 0, 1.6, 0.25, 0.35));
     // 운전석 보호 칸막이 (버스 만들기에서 끌 수 있어요)
-    if (!BC || BC.part !== false) M.add(GEO.box, MAT.glass, mx(W / 2 - 1.08, floorY + 1.0, dZ - 0.1, 0, 0, 0, 0.03, 0.9, 0.9));
+    if (!BC || BC.part !== false) M.add(GEO.box, MAT.glass, mx(W / 2 - 1.08, floorY + 1.0, dZ - 0.23, 0, 0, 0, 0.03, 0.9, 0.64)); // 앞쪽은 태블릿이 보이게 짧게
     }
     // 교통카드 단말기
     M.add(GEO.box, MAT.trim, mx(0.05, floorY + 0.55, L / 2 - 1.55, 0, 0, 0, 0.06, 1.1, 0.06));
@@ -2009,6 +2023,8 @@ export function buildBus(spec, opts = {}) {
     dm.rotation.set(-0.42, Math.PI, 0, 'YXZ');
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
+    // 🚌 운전석 오른쪽 태블릿 (운행 단말기 · 옆 카메라)
+    { const tab = makeBusTablet(), t = addBusTablet(body, tab, dx - 0.46, dFloor + 1.44, fz - 0.8, dFloor + 1.03, fz - 0.55); obj.tablet = { ...tab, mesh: t.mesh, group: t.group }; }
     // 스위치 판 그림 (로커 스위치 · 라벨)
     {
       const st = canvasTex(512, 384, (g, w, h) => {

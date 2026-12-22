@@ -205,3 +205,7 @@ export class MinHeap {
     this.topKey = tk; return tv;
   }
 }
+
+// 🕐 지금 실제 시각 (시, 소수). 첫차 · 막차 놀이처럼 게임 시각을 써야 할 때만 게임 시각
+export const CLK = { game: false };
+export function clockH(gameH) { if (CLK.game) return gameH; const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }

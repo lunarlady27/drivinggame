@@ -51,18 +51,19 @@ import { StopBis } from './stopbis.js';
 import { PostFX } from './postfx.js';
 import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
 import { Skyline } from './skyline.js';
-import { scanPath, arcPath, needDecel } from './guard.js';
+import { scanPath, arcPath, needDecel, evadePlan, evadeSteer } from './guard.js';
 import { Achievements } from './achieve.js';
-import { CamView } from './camview.js';
+import { SideCam, watchSide } from './sidecam.js';
 import { Police } from './police.js';
 import { setupWear, applyWear, addDamage, addDirt, powerMul, Smoke, serviceMenu, PhotoMode } from './extras.js';
-import { clamp, lerp, won, isTouch, angDiff } from './util.js';
+import { clamp, lerp, won, isTouch, angDiff, CLK, clockH } from './util.js';
 
 // 오래된 사파리(아이패드)에서 .at()이 없어 멈추지 않게
 for (const C of [Array, String]) if (!C.prototype.at) Object.defineProperty(C.prototype, 'at', { configurable: true, writable: true, value: function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return i < 0 || i >= this.length ? undefined : this[i]; } });
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 load();
+S.settings.realTime = true; // 🕐 켤 때마다 하늘도 지금 실제 시각부터 (놀다가 날씨 판에서 바꾸면 그때만 바뀜)
 // 처음 실행(또는 이 버전 처음): 기기에 맞게 그래픽 품질 자동 선택 — 휴대폰·태블릿은 '낮음'
 if (S.settings.qv !== 3) {
   S.settings.qv = 3;
@@ -217,10 +218,47 @@ function updateBCA(P, blinkOn) {
   bcaIcons.forEach((m, i) => {
     const blinkHere = i === 0 ? blinkOn.l : blinkOn.r;
     m.visible = on[i] && (!blinkHere || (t % 500) < 300);
-    if (on[i] && blinkHere && !G['bcaW' + i]) { G['bcaW' + i] = true; try { audio.tone(1400, 0.12, 'square', 0.05); setTimeout(() => audio.tone(1400, 0.12, 'square', 0.05), 180); } catch (e) { /* 무시 */ } }
-    if (!(on[i] && blinkHere)) G['bcaW' + i] = false;
   });
   G.bca = on;
+}
+// 📹 깜빡이를 켜면: 그쪽 뒤에서 차가 오는지 살피고 '삐삐' 경고 (카메라 화면 테두리도 빨갛게)
+function sideWatch(dt, P) {
+  const sd = P.onFoot || P.hazard ? 0 : P.blink, sim = P.sim; // -1 왼쪽 · 1 오른쪽
+  if (G.frame % 5 === 0) {
+    const list = mp.active ? traffic.cars.concat(mp.agents()) : traffic.cars;
+    sidec.watch.l = sd === -1 ? watchSide(sim, P, list, 1) : null; sidec.watch.r = sd === 1 ? watchSide(sim, P, list, -1) : null;
+  }
+  const w = sd === -1 ? sidec.watch.l : sd === 1 ? sidec.watch.r : null;
+  if (!w || S.settings.blinkBeep === false || (stage && stage.on)) { G.sideT = 0; return; }
+  G.sideT = (G.sideT || 0) - dt;
+  if (G.sideT <= 0) { // 삐삐 — 옆에 붙었으면 빠르게, 다가오는 중이면 조금 느리게, 서 있을 땐 가끔
+    G.sideT = sim.kmh < 3 ? 2.6 : w.d < 2 ? 0.52 : 0.85;
+    try { audio.tone(1760, 0.075, 'square', 0.055); audio.tone(1760, 0.075, 'square', 0.055, 0.13); } catch (e) { /* 무시 */ }
+  }
+}
+// 카메라 화면을 어디에 띄울지: 디지털 계기판 → 버스 태블릿 → (바늘 계기판 승용차) 가운데 내비 화면 → 바깥 시점이면 화면 위 작은 창
+function sideCamFrame(dt) {
+  const P = G.P, inV = G.state === 'play' && P && !P.onFoot && !G.photo && !G.demo && !(transit && transit.riding) && !(G.mission instanceof DuoMission);
+  const cam = CAMS[G.camMode][0], hb = document.body.classList;
+  if (!inV || cam === 'free') { sidec.hideAll(); G.dashCam = null; hb.remove('revcam', 'camfb'); if (huHi.firstChild && huHi.firstChild.style) huHi.firstChild.style.clipPath = ''; return; }
+  const o = P.obj, rev = camv.on, side = !rev && !P.hazard && S.settings.blinkCam !== false && cam !== 'svm' ? P.blink : 0, drv = cam === 'driver', bus = P.spec.type === 'bus';
+  const hosts = {};
+  if (drv && o.dashMesh && o.dash && o.dash.cam) hosts.cluster = { mesh: o.dashMesh, cam: o.dash.cam, col: o.dash.camCol };
+  if (drv && !bus && o.huMesh) hosts.hu = o.huMesh;
+  if ((drv || cam === 'interior') && o.tablet) hosts.tablet = o.tablet.mesh;
+  if (side || rev) { if (G.frame % 12 === 0 || !G.scRect || G.scW !== innerWidth + innerHeight * 7) { G.scRect = popRects(); G.scW = innerWidth + innerHeight * 7; } } else G.scRect = null;
+  sidec.update(dt, { P, scene, side, rev, hosts, steer: G.steerIn, dist: camv.dist, popup: G.scRect && G.scRect.side, revPopup: G.scRect && G.scRect.rev, nightF: env.nightF });
+  { const hu = sidec.where.includes('hu'), c = huHi.firstChild, cp = hu && !rev ? (side < 0 ? 'inset(0 0 0 50%)' : 'inset(0 50% 0 0)') : ''; if (c && c.style && c.style.clipPath !== cp) c.style.clipPath = cp; hb.toggle('revcam', hu && rev); } hb.toggle('camfb', rev && sidec.where === 'popup');
+  G.dashCam = sidec.where.includes('cluster') ? (rev ? 'rev' : side < 0 ? 'L' : 'R') : null;
+}
+// 화면 위 창 자리 (다른 표시와 안 겹치게 재서 정함)
+function popRects() {
+  const W0 = innerWidth, H0 = innerHeight, R = (id) => { const e = document.getElementById(id); if (!e || e.classList.contains('hidden') || !e.offsetParent) return null; const r = e.getBoundingClientRect(); return r.width ? r : null; };
+  const mm = R('minimap'), top = mm && mm.top < H0 * 0.4 ? mm.bottom + 12 : 96, nv = document.body.classList.contains('navside') ? R('navui') : null;
+  const y0 = nv && nv.right > W0 * 0.7 ? Math.max(top, nv.bottom + 10) : top; let bot = H0 - 16; for (const id of ['gearsel', 'pedals', 'mshift']) { const r = R(id); if (r) bot = Math.min(bot, r.top - 10); }
+  let w = clamp(W0 * 0.2, 180, 340), h = w * 0.74; if (y0 + h > bot) { h = Math.max(104, bot - y0); w = Math.min(w, h * 1.5); }
+  const x1 = W0 - 14, hh = clamp(H0 * 0.32, 130, 280), wt = hh * 0.66, wr = hh * 1.5, x = (W0 - wt - wr - 8) / 2, y = clamp(H0 * 0.14, 62, 120);
+  return { side: [x1 - w, y0, x1, y0 + h], rev: [[x, y, x + wt, y + hh], [x + wt + 8, y, x + wt + 8 + wr, y + hh]] };
 }
 // 🚌 자율주행 버스: 정류장에서 오른쪽 차로로 붙어 서고 → 문 열고 승객 태우고 내리고 → 문 닫고 출발
 function busAutoStop(ad, P, sim) {
@@ -302,6 +340,7 @@ function layoutMirrors() {
   let bus = false; try { bus = !!(G.P && G.P.spec && G.P.spec.type === 'bus'); } catch (e) { /* 아직 준비 전 */ }
   const w = innerWidth * (bus ? 0.13 : 0.18), h = w * (bus ? 0.72 : 0.6);
   const spots = bus ? [[innerWidth * 0.06 + w / 2, innerHeight * 0.47, 0], [innerWidth * 0.06 + w * 1.5 + 6, innerHeight * 0.47, 1]] : [[innerWidth * 0.18, innerHeight * 0.44, 0], [innerWidth * 0.84, innerHeight * 0.56, 1]];
+  if (bus) { const bp = document.getElementById('blinkpad'), r = bp && bp.offsetParent ? bp.getBoundingClientRect() : null; if (r && r.height) for (const q of spots) q[1] = Math.max(q[1], innerHeight - r.top + 12 + h / 2); }
   // 작은 어라운드뷰: 미니맵 오른쪽 · 문 카메라: 거울 옆
   const az = Math.min(170, innerHeight * 0.22), mm = document.getElementById('minimap'), mr = mm ? mm.getBoundingClientRect() : { right: 280, bottom: innerHeight - 20 };
   const mmTop = mr.width && mr.top < innerHeight * 0.4; // 패드: 미니맵이 위쪽 → 어라운드뷰는 미니맵 왼쪽, 같은 높이
@@ -835,7 +874,8 @@ function toggleClu(on) {
 }
 $('#btn-clu').onclick = (e) => { e.stopPropagation(); toggleClu(); };
 // 📹 후방 카메라 · 서라운드뷰
-const camv = new CamView(renderer);
+const camv = { on: false, forced: false, dist: null };
+const sidec = new SideCam(renderer, overlay, LITE);
 function toggleCamv() { camv.forced = !camv.forced; $('#btn-cam360').classList.toggle('on', camv.forced); toast(camv.forced ? '📹 후방 카메라 · 서라운드뷰 켜짐' : '📹 카메라 꺼짐 (후진 R에서는 자동으로 켜져요)', 'info', 1600); }
 $('#btn-cam360').onclick = (e) => { e.stopPropagation(); toggleCamv(); };
 // 🌦️ 시간 · 날씨 바로 바꾸기 (발표할 때 좋아요)
@@ -949,7 +989,6 @@ $('#btn-more').onclick = () => { const m = $('#tr-more'); m.classList.toggle('hi
 $('#btn-xtra').onclick = () => { const m = $('#tr-xtra'); m.classList.toggle('hidden'); $('#btn-xtra').classList.toggle('on', !m.classList.contains('hidden')); $('#btn-xtra').innerHTML = m.classList.contains('hidden') ? '＋<small>더 많이</small>' : '－<small>접기</small>'; };
 // 간단 화면: ⋯ 상자에서 하나를 고르면 상자는 닫혀요 (고른 창을 가리지 않게)
 $('#tr-more').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !document.body.classList.contains('hud-s') || b.id === 'btn-xtra' || b.id === 'btn-mute' || b.id === 'btn-hud') return; setTimeout(() => { if (!$('#tr-more').classList.contains('hidden')) $('#btn-more').click(); }, 0); }, true); // 캡처 단계: 단추 쪽에서 전파를 막아도 닫히게
-$('#btn-gap').onclick = () => { G.gapOn = !G.gapOn; $('#btn-gap').classList.toggle('on', G.gapOn); if (!G.gapOn) $('#bisdock').classList.add('hidden'); };
 $('#btn-sw').onclick = () => { const el = $('#swpanel'); el.classList.toggle('hidden'); $('#btn-sw').classList.toggle('on', !el.classList.contains('hidden')); swRender(); };
 $('#swpanel').addEventListener('click', (e) => { const b = e.target.closest('[data-sw]'); if (b) swPress(b.dataset.sw); if (e.target.closest('.sw-x')) $('#btn-sw').onclick(); });
 $('#t3-more').onclick = () => { S.settings.tfull = !S.settings.tfull; document.body.classList.toggle('tfull', S.settings.tfull); $('#t3-more').textContent = S.settings.tfull ? '✕ 간단히' : '☰ 더보기'; save(); };
@@ -972,12 +1011,15 @@ function vmaxPanelHtml(cls = '') {
     <div class="vm-chips">${[[0.5, '약하게'], [0.75, '조금 약하게'], [1, '보통'], [1.5, '세게'], [2, '아주 세게'], [3, '최강']].map(([k, n]) => `<button data-brk="${k}" class="${(+S.settings.brakeMul || 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <div class="vm-head" style="margin-top:8px"><b>🛡️ 충돌방지 (자동 긴급 제동)</b><span>${S.settings.aeb === false ? '꺼짐' : '켜짐'}</span></div>
     <div class="vm-chips">${[[1, '켜기 (부딪히기 전에 알아서 멈춤)'], [0, '끄기']].map(([k, n]) => `<button data-aeb="${k}" class="${(S.settings.aeb === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
+    ${G.P && G.P.spec.type !== 'bus' ? `<div class="vm-head" style="margin-top:8px"><b>🛞 긴급 조향 (부딪힐 것 같으면 핸들이 꺾여 피함)</b><span>${!hasOpt(G.P.own, 'esa') ? '옵션 없음' : S.settings.esa === false ? '꺼짐' : '켜짐'}</span></div>
+    <div class="vm-chips">${hasOpt(G.P.own, 'esa') ? [[1, '켜기'], [0, '끄기']].map(([k, n]) => `<button data-esa="${k}" class="${(S.settings.esa === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('') : '<small>차고 → 옵션에서 「긴급 조향 보조」를 달면 쓸 수 있어요</small>'}</div>` : ''}
     <div class="vm-head" style="margin-top:8px"><b>⛰️ 땅 높낮이 (광주)</b><span>${S.settings.terrain === false ? '평평하게' : '실제처럼'}</span></div>
     <div class="vm-chips">${[[1, '실제처럼 (언덕 · 산)'], [0, '평평하게 (예전처럼)']].map(([k, n]) => `<button data-terr="${k}" class="${(S.settings.terrain === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
 }
 function bindVmax(root) {
   root.querySelectorAll('[data-aeb]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.aeb = b.dataset.aeb === '1'; save(); toast(S.settings.aeb ? '🛡️ 충돌방지 켜짐' : '충돌방지 꺼짐 — 조심해서 운전하세요', 'info', 1800); root.querySelectorAll('[data-aeb]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  root.querySelectorAll('[data-esa]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.esa = b.dataset.esa === '1'; save(); toast(S.settings.esa ? '🛞 긴급 조향 켜짐' : '긴급 조향 꺼짐', 'info', 1500); root.querySelectorAll('[data-esa]').forEach((x) => x.classList.toggle('sel', x === b)); });
   root.querySelectorAll('[data-terr]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const on = b.dataset.terr === '1'; if ((S.settings.terrain !== false) === on) return; S.settings.terrain = on; save(); toast(on ? '⛰️ 땅 높낮이를 실제처럼 — 게임을 다시 불러와요' : '땅을 평평하게 — 게임을 다시 불러와요', 'info', 2500); setTimeout(() => location.reload(), 900); });
   root.querySelectorAll('[data-brk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.brakeMul = +b.dataset.brk; globalThis.__brakeMul = S.settings.brakeMul; save(); root.querySelectorAll('[data-brk]').forEach((x) => x.classList.toggle('sel', x === b)); root.querySelectorAll('[data-brk-v]').forEach((x) => x.textContent = Math.round(S.settings.brakeMul * 100) + '%'); toast('🛑 브레이크 ' + b.textContent + ' (' + Math.round(S.settings.brakeMul * 100) + '%)', 'info', 1400); });
   root.querySelectorAll('[data-vmset]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setVmaxAll(+b.dataset.vmset); root.querySelectorAll('[data-vmset]').forEach((x) => x.classList.toggle('sel', x === b)); const c = root.querySelector('[data-vmcur]'); if (c) c.textContent = app.curVmax(); });
@@ -1121,7 +1163,7 @@ cv.addEventListener('wheel', (e) => { G.zoom = clamp(G.zoom * (e.deltaY > 0 ? 1.
 
 // ===================== 운전석 버튼 · 기어 · 페달 · 핸들 =====================
 const ACT = { more: 'more', garage: 'garage', key: 'KeyI', park: 'KeyB', lights: 'KeyL', wiper: 'KeyK', cabin: 'KeyJ', door0: 'Digit1', door1: 'Digit2', blinkL: 'KeyZ', hazard: 'KeyV', blinkR: 'KeyX', mirror: 'KeyM', cam: 'KeyC', scc: 'KeyO', auto: 'KeyU', sccup: 'Equal', sccdn: 'Minus', ret: 'KeyQ' };
-document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => {
+document.querySelectorAll('#ctrlbar [data-act], #blinkpad [data-act]').forEach((b) => {
   const a = b.dataset.act;
   if (a === 'horn') {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (G.state === 'play') audio.horn(true, G.P.spec.type === 'bus'); });
@@ -1188,7 +1230,7 @@ function setGear(g) {
 const showPads = S.settings.pads !== false || isTouch;
 document.body.classList.toggle('pads', showPads);
 if (showPads) {
-  $('#pedals').classList.remove('hidden'); $('#wheelpad').classList.remove('hidden');
+  $('#pedals').classList.remove('hidden'); $('#wheelpad').classList.remove('hidden'); $('#blinkpad').classList.remove('hidden');
   document.querySelectorAll('#pedals [data-k]').forEach((b) => {
     const k = b.dataset.k;
     // 슬라이드 페달: 누른 채 손가락을 위로 밀수록 세게 (아래쪽 25% ~ 맨 위 100%)
@@ -1554,7 +1596,7 @@ function startMode(modeId, opts = {}) {
   if (modeId === 'fire') own = { uid: -6, id: 'hb_terra', color: '#c81e1e', wheel: 'std', plate: '119 소방', tune: { engine: 1, brake: 1, handling: 0 }, fuel: 100, trim: 0, opts: ['hud'], temp: true };
   if (modeId === 'police') own = { uid: -7, id: 'hb_soren', color: '#f4f4f2', wheel: 'std', plate: '112 경찰', tune: { engine: 1, brake: 1, handling: 0 }, fuel: 100, trim: 0, opts: ['hud'], temp: true };
   // 🌅 첫차 · 🌙 막차: 시계를 그 시각으로 (실제 시각 대신)
-  G.shiftHour = (mode.veh === 'bus' && opts.shift) ? opts.shift : null;
+  G.shiftHour = (mode.veh === 'bus' && opts.shift) ? opts.shift : null; CLK.game = !!G.shiftHour;
   if (G.shiftHour) { S.world.hour = G.shiftHour === 'first' ? 5.33 : 23.17; }
   G.modeId = modeId;
   if (own && BY_ID[own.id] && BY_ID[own.id].type === 'bus') own = { ...own, busFuel: G.busFuel || 'auto' };
@@ -1660,7 +1702,7 @@ function resume() {
   $('#hud').classList.remove('hidden');
 }
 function toMenu() {
-  if (G.shop) exitShop(); endMission(); G.shiftHour = null;
+  if (G.shop) exitShop(); endMission(); G.shiftHour = null; CLK.game = false;
   G.state = 'menu'; document.body.dataset.state = 'menu';
   $('#hud').classList.add('hidden');
   toggleBigMap(false);
@@ -1822,7 +1864,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, THREE, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -1900,21 +1942,17 @@ function updatePlay(dt) {
   if (G.frame % 20 === 5) updateLabels(camera.position.x, camera.position.z, Q === 'low' ? 170 : 260, Q === 'low' ? 90 : 160);
   if (document.body.dataset.state !== 'play') document.body.dataset.state = 'play';
   {
-    const want = !P.onFoot && !G.photo && !(stage && stage.on) && (sim.gear === 'R' || camv.forced);
-    camv.setVisible(want);
-    if (!want) document.body.classList.remove('revcam', 'camfb');
+    const want = !P.onFoot && !G.photo && !(stage && stage.on) && (sim.gear === 'R' || camv.forced); camv.on = want;
     if (want) {
       // 뒤쪽 가장 가까운 차 · 사람까지 거리 (후방 경고음)
       const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading); let nb = null;
       const chk = (a, w) => { const dx = a.x - sim.x, dz = a.z - sim.z, lon = -(dx * fx + dz * fz) - P.len / 2 - (a.len || 1) / 2; if (lon < -0.5 || lon > 6) return; if (Math.abs(dx * fz - dz * fx) > P.wid / 2 + w) return; nb = nb === null ? Math.max(0, lon) : Math.min(nb, Math.max(0, lon)); };
       for (const a of traffic.cars) if (a.active) chk(a, (a.wid || 1.8) / 2);
       for (const a of traffic.peds || []) if (a.active) chk(a, 0.4);
-      { const hu = document.getElementById('huHi'); const r = hu && hu.style.display === 'block' && hu.firstChild ? hu.firstChild.getBoundingClientRect() : null; camv.layout(r); }
-      document.body.classList.toggle('revcam', camv.el.classList.contains('inscreen'));
-      document.body.classList.toggle('camfb', !camv.el.classList.contains('inscreen'));
-      camv.update(P, G.steerIn, nb);
+      camv.dist = nb;
       if (nb !== null && sim.gear === 'R') { G.pdcT = (G.pdcT || 0) - dt; if (G.pdcT <= 0) { G.pdcT = nb < 0.6 ? 0.12 : nb < 1.6 ? 0.35 : 0.7; try { audio.tone(1900, 0.06, 'sine', 0.04); } catch (e) { /* 무시 */ } } }
     }
+    sideWatch(dt, P);
   }
   if (!G.bootCleared && G.simT > 25) { G.bootCleared = true; bootOk(); }
   if (SAFE_NOTE && G.simT > 2) { toast(SAFE_NOTE, 'warn', 6000); SAFE_NOTE = ''; }
@@ -1937,33 +1975,16 @@ function updatePlay(dt) {
   document.body.classList.toggle('busroute', !!(G.mission && G.mission.gap));
   document.body.classList.toggle('isbus', !!(P && P.spec && P.spec.type === 'bus' && !P.onFoot));
   if (G.frame % 12 === 0) swRender();
-  // 🚏 BIS 단말기: 앞차 · 그다음 앞차 · 뒷차 · 지금 시각 (오른쪽 위)
-  { const gp = G.mission && G.mission.gap, el = $('#bisdock');
-    // 배차 간격 단말기는 🚌 배차 버튼을 눌러야 보여요 (앞이 잘 보이게) · 배차실 문자가 오면 잠깐 버튼이 깜빡여요
-    $('#btn-gap').classList.toggle('hidden', !(gp && gp.info && !P.onFoot));
-    { const pg = !!(G.mission && G.mission.disp && G.mission.t - G.mission.disp.t < 8); $('#btn-gap').classList.toggle('ping', pg); $('#btn-more').classList.toggle('ping', pg && $('#tr-more').classList.contains('hidden')); }
-    if (gp && gp.info && !P.onFoot && G.gapOn) {
-      if (el.classList.contains('hidden')) el.classList.remove('hidden');
-      G.bdT = (G.bdT || 0) - dt;
-      if (G.bdT <= 0) {
-        G.bdT = 0.5;
-        const I = gp.info, R = gp.R, now = new Date();
-        const hh = Math.floor(env.hour), mm = Math.floor((env.hour % 1) * 60);
-        const mn = (x) => (x < 1 ? '곧' : Math.round(x) + '분');
-        const row = (lab, o) => !o || o.none ? `<div class="bd-row"><i>${lab}</i><b>—</b><small>없음</small></div>`
-          : o.depot ? `<div class="bd-row depot"><i>${lab}</i><b>${o.at || ''}</b><small>기점 출발 · ${mn(o.min)} 뒤</small></div>`
-          : o.left ? `<div class="bd-row ok"><i>${lab}</i><b>${o.left}</b><small>출발 · ${Math.round(o.min)}분 전</small></div>`
-          : `<div class="bd-row ${o.st}"><i>${lab}</i><b>${mn(o.min)}</b><small>${o.stops}정류장${o.real ? ' <span class="bd-real">👀</span>' : ''}</small></div>`;
-        const ns = gp.nextStop();
-        el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.region && R.name ? R.name : R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
-          <div class="bd-next">다음 정류장<b>${G.mission && G.mission.home ? "🅿️ " + G.mission.home.name : G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
-          ${I.term ? `<div class="bd-row depot"><i>🕐 이번 차</i><b>${I.term.dep}</b><small>출발 · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + '분 뒤' : I.term.left > -2 ? '지금' : Math.round(-I.term.left) + '분 늦음'}</small></div>` : ''}
-          ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row(I.term ? '▼ 다음 차' : '▼ 뒷차', I.rear)}
-          ${I.adv ? `<div class="bd-adv ${I.adv.k}">${I.adv.t}</div>` : ''}
-          ${G.mission.disp && G.mission.t - G.mission.disp.t < 40 ? `<div class="bd-msg"><i>📩 배차실 ${G.mission.disp.time}</i>${G.mission.disp.text}</div>` : ''}`;
-        void now;
-      }
-    } else if (!el.classList.contains('hidden')) el.classList.add('hidden');
+  // 🚌 운전석 오른쪽 태블릿: 실제 시각 · 다음 정류장 · 앞차 / 뒷차 · 배차실 문자 (늘 켜져 있어요)
+  if (P.obj.tablet && !P.onFoot && G.frame % 20 === 3) {
+    const M = G.mission, gp = M && M.gap, I = gp && gp.info, R = gp && gp.R, h = clockH(env.hour), hh = Math.floor(h), mm = Math.floor((h % 1) * 60), now = new Date();
+    const ns = I && gp.nextStop(), A = M && M.ai, far = A && Number.isFinite(A.routeDist) ? A.routeDist : null;
+    P.obj.tablet.draw({
+      clock: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, ap: hh < 12 ? '오전' : '오후', date: `${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일`,
+      sky: { clear: '☀️ 맑음', cloudy: '☁️ 흐림', rain: '🌧️ 비', storm: '⛈️ 폭우', snow: '❄️ 눈', fog: '🌫️ 안개' }[env.weather] || '', temp: Math.round({ snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF)),
+      info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
+      dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
+    });
   }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
   if (S.settings.realTime !== false && !G.demo && !G.stage && !G.shiftHour) { const d = new Date(); env.hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; } // 기본: 지금 실제 시각
@@ -2008,22 +2029,48 @@ function updatePlay(dt) {
       G.lka = true;
     }
   }
+  // 🛞 긴급 조향 중: 핸들을 대신 돌려 옆으로 비켜 가고, 다 비키면 바로 돌려줘요. 반대로 꺾으면 언제든 취소
+  let esaNow = false;
+  if (G.esa) {
+    const e = G.esa, r = evadeSteer(sim, e); e.t += dt;
+    e.opp = Math.abs(steerT) > 0.55 && Math.sign(steerT) !== e.side && !e.back ? e.opp + dt : 0;
+    const stop = P.onFoot || ad || sim.vl < 1.5 || r.end || e.t > 4.5 || e.opp > 0.35 || (G.impS || 0) > 1.2;
+    if (e.cross && !e.back && r.done && r.s - e.s0 > e.gap + P.len + 7) { const o0 = e.oT; Object.assign(e, { back: true, o0, oT: e.oOwn, s0: r.s, t: 0 }); r.done = false; } // 중앙선을 넘었으면 지나간 뒤 원래 차로로
+    if (stop || (r.done && (!e.cross || e.back))) { G.esa = null; G.esaCool = G.simT + 2.5; if (!stop) toast('✅ 잘 피했어요 — 핸들을 돌려드릴게요', 'good', 1400); }
+    else { steerT = r.steer; esaNow = true; }
+  } else if (!P.onFoot && !ad && P.spec.type !== 'bus' && S.settings.esa !== false && hasOpt(P.own, 'esa') && sim.vl > 5.5) {
+    // 옆 차 쪽으로 붙으면 살짝 반대로 밀어 줘요 (후측방 충돌 방지)
+    if (G.frame % 4 === 0) {
+      G.sideHold = 0; const L = G.road && G.road.link, drift = L ? sim.vl * Math.sin(angDiff(L.heading, sim.heading)) : 0; // + 왼쪽으로 흐르는 중
+      if (L && Math.abs(drift) > 0.3 && Math.abs(angDiff(L.heading, sim.heading)) < 0.35) { const sd = drift > 0 ? 1 : -1, w = watchSide(sim, P, traffic.cars, sd); if (w && w.d < 0.5 && w.lat < 1.1 && w.lat / Math.abs(drift) < 1) { G.sideHold = sd; if ((G.sideToast || 0) < G.simT) { G.sideToast = G.simT + 4; toast('🛞 옆 차와 부딪힐 뻔했어요 — 핸들을 살짝 돌렸어요', 'warn', 1700); audio.tone(1760, 0.09, 'square', 0.07); } } }
+    }
+    if (G.sideHold) { const L = G.road && G.road.link, err = L ? angDiff(sim.heading, L.heading - G.sideHold * 0.03) : 0; steerT = clamp(err * 2.2, -0.45, 0.45); esaNow = true; }
+  }
   if (!control) G.wheelSteer = 0;
-  const sr = steerT === 0 ? 5 : Math.sign(steerT) !== Math.sign(G.steerIn) ? 6 : (P.spec.type === 'bus' ? 2.2 : 3.2);
+  const sr = esaNow ? 8 : steerT === 0 ? 5 : Math.sign(steerT) !== Math.sign(G.steerIn) ? 6 : (P.spec.type === 'bus' ? 2.2 : 3.2);
   G.steerIn += clamp(steerT - G.steerIn, -sr * dt, sr * dt);
   if (G.wheelSteer && !G.wheelHeld) G.wheelSteer *= 1 - Math.min(1, dt * 2.5);
   $('#wheelpad svg') && ($('#wheelpad svg').style.transform = `rotate(${-G.steerIn * 450}deg)`); // 2.5바퀴 핸들
   const pa = G.pedalAmt || {};
   let thrT = uThr ? (G.touch.KeyW && !G.keys.KeyW && !G.keys.ArrowUp ? pa.KeyW ?? 1 : 1) : 0, brkT = uBrk ? (G.touch.KeyS && !G.keys.KeyS && !G.keys.ArrowDown ? pa.KeyS ?? 1 : 1) : 0;
   if (ad && !uThr) { thrT = ad.throttle; brkT = ad.brake; }
+  if (G.esa) { thrT = 0; brkT = Math.max(brkT, 0.22); }
   // 🛡️ 충돌방지 (자율주행이 아니어도 늘): 지금 가는 방향에 차 · 사람이 있으면 먼저 경고, 부딪히기 직전이면 자동으로 급브레이크
   //    설정(🚀 판)에서 끌 수 있어요. 쉬운 운전 모드는 더 일찍 잡아 줘요
   let aebNow = false;
-  if (!P.onFoot && !ad && S.settings.aeb !== false && sim.vl > 1.5 && P.gearMode !== 'R') {
+  const esaOpt = P.spec.type !== 'bus' && S.settings.esa !== false && hasOpt(P.own, 'esa');
+  if (!P.onFoot && !ad && (S.settings.aeb !== false || esaOpt) && sim.vl > 1.5 && P.gearMode !== 'R') {
     if (G.frame % 2 === 0 || !G.fwd) G.fwd = scanPath(arcPath(sim, P, P.len / 2 + 10 + sim.vl * 3.2), 1, sim, P, traffic.cars.concat(mp.active ? mp.agents() : [], hazards.obstacles, (G.mission && G.mission.obst) || []), traffic.peds, {});
     const sc = G.fwd, cap = (sim.brakeDecel || 7) * Math.min(1.5, globalThis.__brakeMul || 1), need = needDecel(sim.vl, sc.gap, sc.v, 1.0);
     const easy = !!S.settings.easy, trig = cap * (easy ? 0.4 : 0.62), warnAt = cap * (easy ? 0.28 : 0.42);
     aebNow = need > trig || (G.aebOn && need > cap * 0.2 && sim.vl > 0.8);
+    // 🛞 긴급 조향 (옵션): 세게 부딪힐 상황인데 옆이 비어 있으면, 멈추는 대신 핸들을 꺾어 비켜 가요
+    if (esaOpt && !G.esa && !G.aebOn && need > trig * 0.92 && sim.vl - sc.v > 7 && Math.abs(G.steerIn) < 0.5 && (G.esaCool || 0) < G.simT) {
+      const list = mp.active ? traffic.cars.concat(mp.agents()) : traffic.cars, ob = list.concat(hazards.obstacles, (G.mission && G.mission.obst) || []);
+      const e = evadePlan(sim, P, G.road && G.road.link ? roadInfoAt(sim.x, sim.z, sim.level === 'hwy' ? 'hwy' : 'surface') : null, ob, traffic.peds, sc, lanePos, (sd) => { const w = watchSide(sim, P, list, sd); return !!w && (w.d < 5 || w.ttc < 2.4); });
+      if (e) { G.esa = { ...e, t: 0, gap: sc.gap, kind: sc.kind, opp: 0 }; try { audio.tone(1500, 0.09, 'square', 0.07); audio.tone(2000, 0.12, 'square', 0.07, 0.11); } catch (er) { /* 무시 */ } toast(`🛞 긴급 조향! ${e.side > 0 ? '왼쪽' : '오른쪽'}으로 피해요`, 'warn', 1800); }
+    }
+    if (G.esa || S.settings.aeb === false) aebNow = false;
     const warn = !aebNow && need > warnAt && sim.vl > 4;
     if (warn && !G.fcw) toast(sc.kind === 'ped' ? '⚠️ 앞에 사람! 브레이크!' : '⚠️ 앞차 충돌 주의! 브레이크!', 'bad', 1400);
     if (warn || aebNow) { G.fcwT = (G.fcwT || 0) - dt * 3; if (G.fcwT <= 0) { G.fcwT = 0.25; try { audio.tone(2200, 0.08, 'square', 0.05); } catch (e) { /* 무시 */ } } }
@@ -2499,7 +2546,7 @@ function syncPlayerModel(dt, blinkOn = false) {
   const dashHiOn = dashHi.style.display === 'block';
   const dashDrv = CAMS[G.camMode][0] === 'driver'; // 운전석 시점: 바늘이 부드럽게 움직이게 자주 그림 (다른 시점은 가끔)
   if (o.dash && G.frame % (dashHiOn ? 2 : dashDrv ? (Q === 'low' ? 4 : 2) : Q === 'low' ? 10 : 5) === 0) {
-    o.dash.draw({ kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
+    o.dash.draw({ cam: G.dashCam, kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
     if (G.sweepT > 0) G.sweepT -= dt;
   }
   // 작은 화면: 왼쪽 내비 카드가 미션 카드를 가리면 미션 카드를 내비 카드 오른쪽으로
@@ -2514,12 +2561,8 @@ function syncPlayerModel(dt, blinkOn = false) {
     // 내비 카드는 숨기지 않고 오른쪽으로 (BIS 단말기가 있으면 그 아래)
     const side = drvM || (short && hasM);
     document.body.classList.toggle('navside', side); document.body.classList.toggle('short', short);
-    { // BIS 단말기는 HUD 와 같이 줄어드는데, 너무 작으면 글자가 안 보여서 최소 크기를 둬요
-      const b0 = document.getElementById('bisdock'); if (b0) { const hz0 = parseFloat(getComputedStyle(b0.parentElement).zoom) || 1, zz = hz0 < 0.75 ? (0.75 / hz0).toFixed(3) : ''; if (b0.style.zoom !== zz) b0.style.zoom = zz; }
-    }
     if (side && nv) {
-      const bd = document.getElementById('bisdock'), tr = document.getElementById('topRight');
-      const ref = bd && !bd.classList.contains('hidden') && bd.offsetParent ? bd : tr;
+      const ref = document.getElementById('topRight');
       const rr = ref && ref.getBoundingClientRect(), hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1;
       let bot = rr && rr.height ? rr.bottom : 102;
       // 미니맵이 내비 카드 위쪽에 걸쳐 있으면 미니맵 아래로 (지도 안 가리게)
@@ -2533,16 +2576,6 @@ function syncPlayerModel(dt, blinkOn = false) {
       if (document.body.classList.contains('hud-s')) { const tl = document.getElementById('topLeft'), r = tl && tl.offsetParent ? tl.getBoundingClientRect() : null, hz = parseFloat(getComputedStyle(nv.parentElement).zoom) || 1; if (r && r.height) t = Math.round((r.bottom + 10) / hz) + 'px'; }
       if (nv.style.top !== t) nv.style.top = t;
       const cw = document.getElementById('camwarn'); if (cw && cw.style.top !== t) cw.style.top = t;
-    }
-    // 패드(터치) 화면: 미니맵이 오른쪽 위라 BIS 단말기 · 내비 카드에 가려짐 → 단말기 왼쪽으로 비켜 줌
-    const mmE = document.getElementById('minimap'), bdE = document.getElementById('bisdock');
-    if (mmE) {
-      let mr = '';
-      if (document.body.classList.contains('pads') && bdE && !bdE.classList.contains('hidden') && bdE.offsetParent) {
-        const z = parseFloat(getComputedStyle(mmE.parentElement).zoom) || 1, br = bdE.getBoundingClientRect();
-        if (br.width) mr = Math.round((innerWidth - br.left + 10) / z) + 'px';
-      }
-      if (mmE.style.right !== mr) { mmE.style.right = mr; requestAnimationFrame(() => { try { layoutMirrors(); } catch (e) { /* */ } }); }
     }
     if (mc && drvM) {
       const tl = document.getElementById('money'), box = tl && (tl.closest('.panel') || tl.parentElement), r = box && box.getBoundingClientRect();
@@ -2747,14 +2780,15 @@ function render() {
   if (window.__camPose) { const q = window.__camPose; camera.position.set(q[0], q[1], q[2]); camera.lookAt(q[3], q[4], q[5]); camera.updateMatrixWorld(); } // 개발용 촬영 시점
   if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
   if (window.__camOV) { const o = window.__camOV; camera.position.set(o[0], o[1], o[2]); camera.lookAt(o[3], o[4], o[5]); camera.updateMatrixWorld(); } // 시험용 카메라
+  sideCamFrame(Math.min(0.1, (performance.now() - (G.scT || performance.now())) / 1000)); G.scT = performance.now();
   if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF); } else renderer.render(scene, camera);
   dashOverlay();
-  if (G.state === 'play') camv.render(scene, LITE);
   if (G.shotCb) { const cb = G.shotCb; G.shotCb = null; try { cb(renderer.domElement.toDataURL('image/jpeg', 0.92)); } catch (e) { toast('사진을 찍지 못했어요', 'bad'); } }
   const mirOn = showMirrors && !G.photo;
   mirrorQuads.forEach((m) => (m.visible = mirOn)); mirrorFrames.forEach((m) => (m.visible = mirOn));
   if (!mirOn) bcaIcons.forEach((m) => (m.visible = false));
-  if ((mirOn || showAround || showDoor) && !G.photo && G.state === 'play') {
+  const popOn = sidec.pool.some((p) => p.host === overlay && p.mesh.visible);
+  if ((mirOn || showAround || showDoor || popOn) && !G.photo && G.state === 'play') {
     if (mirOn && G.bcaDemo) forceBlindCar(P);
     if (mirOn && (G.frame % 3 === 0 || G.bcaDemo)) updateBCA(P, { l: P.blink === -1 && !P.hazard, r: P.blink === 1 && !P.hazard });
     renderer.autoClear = false;
@@ -2963,7 +2997,7 @@ function updateHud(dt) {
   if (G.frame % 10 === 0) {
     if (adminInf() && S.money < 1e12) S.money = 1e13; // 관리자: 써도 줄지 않게 계속 채워요
     $('#money').textContent = moneyTxt();
-    const h = env.hour;
+    const h = clockH(env.hour); // 늘 지금 실제 시각 (첫차 · 막차 놀이만 게임 시각)
     $('#clock').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${env.timeLabel()} · ${{ clear: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', snow: '❄️', fog: '🌫️' }[env.weather]} ${env.weatherName}`;
     const st = [];
     const blinkOn = (G.simT % 0.75) < 0.4;
@@ -2997,11 +3031,11 @@ function updateHud(dt) {
   const hs = $('#hudspeed'), showHs = !P.onFoot && showPads && camN !== 'driver' && (camN !== 'interior' || S.settings.hudSimple !== false) && camN !== 'svm'; // 실내 시점: 계기판이 안 보이니 작은 속도 알약은 보여 줘요
   hs.classList.toggle('hidden', !showHs);
   if (showHs) { hs.firstChild.textContent = Math.round(kmh); $('#hudgear').textContent = gear; }
-  if (G.frame % 10 === 0) {
+  if (G.frame % 10 === 0 || ((P.blink || P.hazard) && G.frame % 3 === 0)) {
     const bo = (G.simT % 0.75) < 0.4;
     const on = { scc: autod.mode === 1, auto: autod.mode === 2, key: P.engine, park: P.park, lights: P.lights, wiper: P.wiper > 0, cabin: P.cabin, door0: P.obj.doors[0]?.target > 0, door1: P.obj.doors[1]?.target > 0, blinkL: (P.blink === -1 || P.hazard) && bo, hazard: P.hazard, blinkR: (P.blink === 1 || P.hazard) && bo, mirror: G.mirrorsOn, ret: !!P.retarder };
     $('#btn-scc').classList.toggle('on', autod.mode === 1); $('#btn-auto').classList.toggle('on', autod.mode === 2);
-    document.querySelectorAll('#ctrlbar [data-act]').forEach((b) => { b.classList.toggle('on', !!on[b.dataset.act]); if (b.classList.contains('busonly')) b.style.display = P.obj.doors.length ? '' : 'none'; else if (b.classList.contains('retonly')) b.style.display = P.spec.type === 'bus' && !P.spec.ev ? '' : 'none'; });
+    document.querySelectorAll('#ctrlbar [data-act], #blinkpad [data-act]').forEach((b) => { b.classList.toggle('on', !!on[b.dataset.act]); if (b.classList.contains('busonly')) b.style.display = P.obj.doors.length ? '' : 'none'; else if (b.classList.contains('retonly')) b.style.display = P.spec.type === 'bus' && !P.spec.ev ? '' : 'none'; });
     const eff = P.gearMode !== 'auto' ? P.gearMode : (P.park || key('Space')) && sim.kmh < 0.5 ? 'P' : sim.gear === 'R' ? 'R' : sim.kmh < 0.3 && G.thrIn < 0.05 ? 'N' : 'D';
     document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.classList.toggle('sel', b.dataset.g === eff || (b.dataset.g === 'auto' && P.gearMode === 'auto')));
   }
