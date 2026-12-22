@@ -35,8 +35,10 @@ export class VehicleSim {
     this.ev = !!spec.ev;
     this.gears = isBus ? 6 : 7;
     // 수동 변속 (뉴 슈퍼 에어로시티 고상급: 1~5단 + R) — 단마다 엔진이 최고 회전수에 닿는 속도(km/h)
-    this.manual = spec.manual || 0;
-    this.mTop = this.manual ? [0, 17, 30, 47, 66, 92] : null;
+    //  🛠️ 버스 만들기에서 고른 변속기가 있으면 그걸 따라요 (자동 · 수동 5단 · 수동 6단) — 전기 · 수소 버스는 기어가 없어요
+    const gsel = !spec.ev && own && own.busCfg && own.busCfg.gear;
+    this.manual = gsel === 'auto' ? 0 : gsel === 'm5' ? 5 : gsel === 'm6' ? 6 : spec.manual || 0;
+    this.mTop = this.manual === 6 ? [0, 15, 26, 40, 56, 76, 100] : this.manual ? [0, 17, 30, 47, 66, 92] : null;
     this.mg = 0; this.shiftT = 0;
     this.redline = isBus ? 2600 : spec.hp > 400 ? 7200 : 6500;
     // ---- 구성(튜닝 설정): 최고속력 · 최대 브레이크 · 최대토크 · 니트로 · 터보 · 컷리미터 · 팝콘배기 · 변속/클러치 임계 값 ----

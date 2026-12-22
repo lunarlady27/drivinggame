@@ -17,7 +17,7 @@ const toXZ = (lat, lon) => ({ x: -(lon - 126.885) * 91060, z: (lat - 35.155) * 1
 
 // ---------- 준비 ----------
 export function initRegion(id, map, sceneRef, mats, opts = {}) {
-  scene = sceneRef; M = mats;
+  scene = sceneRef; M = mats; DECO_LITE = !!opts.lite;
   const b = map.bounds;
   const R = { id, name: opts.name || id, D: map, B: { x0: b[0], x1: b[1], z0: b[2], z1: b[3] }, cells: new Map(), water: null, tower: null, towerAt: null, built: 0 };
   const B = R.B;
@@ -175,6 +175,77 @@ function onRoad(x, z, pad) {
   }
   return false;
 }
+// 이 점이 어떤 길 위(또는 바로 옆)인지: 0 = 아님, 1 = 골목, 2 = 보통 길 · 큰길
+function roadKindAt(x, z, pad) {
+  let k = 0;
+  for (const e of edgesNear(x, z)) {
+    if (e.elevated || e.kind === 'highway' || e.kind === 'ic') continue;
+    const s = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z;
+    if (s < -2 || s > e.len + 2) continue;
+    if (Math.abs((x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x) < e.hw + pad) k = Math.max(k, e.kind === 'alley' ? 1 : 2);
+  }
+  return k;
+}
+// 🏪 길가 건물 꾸미기 (간판 띠 · 세로 간판 · 차양 · 옥상 물탱크 · 옥상 광고판): 건물 사이사이가 밋밋하지 않게
+//   한 칸의 꾸밈은 모두 한 덩어리(색은 꼭짓점 색)라 그리기 횟수는 칸마다 1번뿐. 밤에도 간판은 밝게 보여요.
+const SIGN_PAL = [0xd8362e, 0x1e63c8, 0x1f9a55, 0xf2c21a, 0xf07a1a, 0xf4f4f0, 0x23262b, 0xe8508c, 0x2bc4b0, 0x7a4ad0, 0x0f4c9a, 0xb5121b];
+let SIGN_MAT = null, DECO_LITE = false;
+function decoBld(D, S, k, h, mi, ox, oz, pts, ccw) {
+  if (mi !== 0 && mi !== 2) return; // 상가 · 사무실 건물만 (아파트 · 공장은 간판이 거의 없음)
+  const n = pts.length;
+  const quad = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, col) => { // a-b-c-d (네모) 두 삼각형, 양면으로 보이게 재질에서 처리
+    const r = ((col >> 16) & 255) / 255, g = ((col >> 8) & 255) / 255, b = (col & 255) / 255;
+    S.pos.push(ax - ox, ay, az - oz, bx - ox, by, bz - oz, cx - ox, cy, cz - oz, ax - ox, ay, az - oz, cx - ox, cy, cz - oz, dx - ox, dy, dz - oz);
+    for (let q = 0; q < 6; q++) S.col.push(r, g, b);
+  };
+  let fronts = 0, cxs = 0, czs = 0;
+  for (const p of pts) { cxs += p[0]; czs += p[1]; } cxs /= n; czs /= n;
+  for (let q = 0; q < n; q++) {
+    const q2 = (q + 1) % n, px = pts[q][0], pz = pts[q][1], qx = pts[q2][0], qz = pts[q2][1];
+    const len = Math.hypot(qx - px, qz - pz); if (len < (DECO_LITE ? 8 : 6)) continue;
+    let nx = (qz - pz) / len, nz = -(qx - px) / len; if (!ccw) { nx = -nx; nz = -nz; }
+    const mx = (px + qx) / 2, mz = (pz + qz) / 2;
+    const rk = Math.max(roadKindAt(mx + nx * 6, mz + nz * 6, 3), roadKindAt(mx + nx * 13, mz + nz * 13, 2));
+    if (!rk || (DECO_LITE && rk < 2)) continue;
+    fronts++;
+    const ux = (qx - px) / len, uz = (qz - pz) / len;
+    const ns = Math.max(1, Math.min(DECO_LITE ? 4 : 7, Math.round(len / 7))), sw = (len * 0.92) / ns, s0 = len * 0.04;
+    for (let i = 0; i < ns; i++) {
+      const r1 = hrand(k * 7 + q * 3 + i, 11), r2 = hrand(k * 5 + q + i * 13, 12), r3 = hrand(k + q * 17 + i, 13);
+      const a0 = s0 + sw * i + 0.25, a1 = s0 + sw * (i + 1) - 0.25, col = SIGN_PAL[Math.floor(r1 * SIGN_PAL.length) % SIGN_PAL.length];
+      const y0 = 2.95 + r2 * 0.3, y1 = y0 + (h < 8 ? 0.7 : 0.95), o = 0.14;
+      const P = (a, off) => [px + ux * a + nx * off, pz + uz * a + nz * off];
+      // 가게 간판 띠 + 안쪽 글씨 자리 (밝은 줄)
+      { const [x0, z0] = P(a0, o), [x1, z1] = P(a1, o); quad(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0, col); const lt = col === 0xf4f4f0 || col === 0xf2c21a ? 0x23262b : 0xffffff, m0 = a0 + (a1 - a0) * 0.16, m1 = a1 - (a1 - a0) * 0.16, [x2, z2] = P(m0, o + 0.02), [x3, z3] = P(m1, o + 0.02), yy0 = y0 + (y1 - y0) * 0.33, yy1 = y0 + (y1 - y0) * 0.67; quad(x2, yy0, z2, x3, yy0, z3, x3, yy1, z3, x2, yy1, z2, lt); }
+      // 2층 · 3층 가게 간판 (높은 건물)
+      if (!DECO_LITE && h > 9 && r3 < 0.6) { const yb = 6.1 + r2 * 0.4, c2 = SIGN_PAL[Math.floor(r3 * 97) % SIGN_PAL.length], [x0, z0] = P(a0 + 0.3, o), [x1, z1] = P(a1 - 0.3, o); quad(x0, yb, z0, x1, yb, z1, x1, yb + 0.8, z1, x0, yb + 0.8, z0, c2); }
+      if (!DECO_LITE && h > 12.5 && r3 > 0.45) { const yb = 9.3 + r1 * 0.4, c2 = SIGN_PAL[Math.floor(r2 * 89) % SIGN_PAL.length], [x0, z0] = P(a0 + 0.5, o), [x1, z1] = P(a1 - 0.5, o); quad(x0, yb, z0, x1, yb, z1, x1, yb + 0.75, z1, x0, yb + 0.75, z0, c2); }
+      // 세로 간판 (벽에서 튀어나온 긴 간판)
+      if (h > 8 && r2 < (DECO_LITE ? 0.16 : 0.34)) {
+        const a = a0 + (a1 - a0) * 0.12, top = Math.min(h - 0.8, 4.6 + 2.5 + r1 * 5), bot = 4.4, c2 = SIGN_PAL[Math.floor(r3 * 53) % SIGN_PAL.length];
+        const [x0, z0] = P(a, 0.1), [x1, z1] = P(a, 1.0), [x2, z2] = P(a + 0.16, 0.1), [x3, z3] = P(a + 0.16, 1.0);
+        quad(x0, bot, z0, x1, bot, z1, x1, top, z1, x0, top, z0, c2); quad(x2, bot, z2, x3, bot, z3, x3, top, z3, x2, top, z2, c2); quad(x1, bot, z1, x3, bot, z3, x3, top, z3, x1, top, z1, c2);
+      }
+      // 차양 (가게 앞 천막)
+      if (!DECO_LITE && r3 < 0.28) { const c2 = [0xb5121b, 0x1f6f4a, 0x1e4f9a, 0xe8e2d0, 0x8a5a2a][Math.floor(r1 * 5) % 5], [x0, z0] = P(a0, 0.05), [x1, z1] = P(a1, 0.05), [x2, z2] = P(a0, 1.15), [x3, z3] = P(a1, 1.15); quad(x0, 2.85, z0, x1, 2.85, z1, x3, 2.45, z3, x2, 2.45, z2, c2); }
+    }
+    // 옥상 광고판 (길 쪽 옥상 끝)
+    if (!DECO_LITE && h > 14 && h < 70 && len > 9 && hrand(k * 3 + q, 21) < 0.22) {
+      const bw = Math.min(len * 0.6, 9), a = (len - bw) / 2, c2 = SIGN_PAL[Math.floor(hrand(k, 22) * SIGN_PAL.length) % SIGN_PAL.length];
+      const x0 = px + ux * a - nx * 0.4, z0 = pz + uz * a - nz * 0.4, x1 = px + ux * (a + bw) - nx * 0.4, z1 = pz + uz * (a + bw) - nz * 0.4;
+      quad(x0, h + 0.8, z0, x1, h + 0.8, z1, x1, h + 4.2, z1, x0, h + 4.2, z0, c2);
+      quad(x0 + ux * 0.6, h + 1.7, z0 + uz * 0.6 + 0, x1 - ux * 0.6, h + 1.7, z1 - uz * 0.6, x1 - ux * 0.6, h + 3.3, z1 - uz * 0.6, x0 + ux * 0.6, h + 3.3, z0 + uz * 0.6, 0xffffff);
+      for (const t of [0.12, 0.88]) { const lx = x0 + (x1 - x0) * t, lz = z0 + (z1 - z0) * t; quad(lx - ux * 0.08, h, lz - uz * 0.08, lx + ux * 0.08, h, lz + uz * 0.08, lx + ux * 0.08, h + 0.8, lz + uz * 0.08, lx - ux * 0.08, h + 0.8, lz - uz * 0.08, 0x50565e); }
+    }
+  }
+  // 옥상 물탱크 (노랑 · 파랑 통) — 길가 건물만
+  if (fronts && h > 6 && h < 40 && hrand(k, 31) < (DECO_LITE ? 0.25 : 0.5)) {
+    const c2 = hrand(k, 32) < 0.5 ? 0xf2c21a : 0x2a7fd0, w = 0.9, tx = cxs + (hrand(k, 33) - 0.5) * 2, tz = czs + (hrand(k, 34) - 0.5) * 2, y0 = h, y1 = h + 1.7;
+    quad(tx - w, y0, tz - w, tx + w, y0, tz - w, tx + w, y1, tz - w, tx - w, y1, tz - w, c2); quad(tx + w, y0, tz - w, tx + w, y0, tz + w, tx + w, y1, tz + w, tx + w, y1, tz - w, c2);
+    quad(tx + w, y0, tz + w, tx - w, y0, tz + w, tx - w, y1, tz + w, tx + w, y1, tz + w, c2); quad(tx - w, y0, tz + w, tx - w, y0, tz - w, tx - w, y1, tz - w, tx - w, y1, tz + w, c2);
+    quad(tx - w, y1, tz - w, tx + w, y1, tz - w, tx + w, y1, tz + w, tx - w, y1, tz + w, c2);
+  }
+}
 // 건물 충돌 상자 (가장 긴 변 방향, 도로에 걸치면 줄임)
 function bldCollider(bb) {
   const n = (bb.length - 1) >> 1;
@@ -264,6 +335,15 @@ function buildCell(R, c) {
     geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, [M.shop, M.apt, M.office, M.factory, M.roof][mi]); m.castShadow = mi !== 4; m.receiveShadow = true; g.add(m); disp.push(geo);
   }
+  if (bA[5] && bA[5].pos.length) { // 🏪 간판 · 차양 · 옥상 물건 (한 덩어리)
+    const sg = bA[5];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(sg.pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(sg.col, 3));
+    geo.computeBoundingSphere();
+    if (!SIGN_MAT) SIGN_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(geo, SIGN_MAT); g.add(m); disp.push(geo);
+  }
   scene.add(g);
   let roads = null;
   if (W.drawRoadCell && (c.edges.length || c.nodes.length)) {
@@ -352,6 +432,7 @@ function addBld(D, acc, k, h, mi, ox, oz) {
   const pts = []; for (let q = 0; q < n; q++) pts.push([bb[1 + q * 2], bb[2 + q * 2]]);
   const ids = earcut(pts);
   for (const id of ids) { const p = pts[id]; R.pos.push(p[0] - ox, h, p[1] - oz); R.nrm.push(0, 1, 0); R.uv.push(p[0] / 8, p[1] / 8); R.col.push(cr * 0.8, cg * 0.8, cbl * 0.8); }
+  try { decoBld(D, acc[5] || (acc[5] = { pos: [], col: [] }), k, h, mi, ox, oz, pts, ccw); } catch (e) { /* 꾸밈은 없어도 됨 */ }
 }
 
 // 롯데월드타워 (555m, 위로 갈수록 가늘어지는 탑)

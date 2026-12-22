@@ -3,7 +3,7 @@ import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
 import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
-import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS } from './models.js';
+import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
@@ -515,7 +515,7 @@ function setPlayer(own) {
   const route = G.routeForSign;
   const obj = buildVehicle(spec, {
     color: own.color, wheel: own.wheel, plate: own.plate, livery: own.livery, company: own.company, interior: own.interior, cluster: own.cluster, busCfg: S.settings.busCluster && !(own.busCfg && own.busCfg.cluster && own.busCfg.cluster.style) ? { ...(own.busCfg || {}), cluster: { ...S.settings.busCluster } } : own.busCfg,
-    route: route ? route.id : '회송', dest: route ? route.dest : '차고지', routeColor: route ? ROUTE_COLORS[route.type] : '#555',
+    route: route ? (route.region && route.name ? route.name : route.id) : '회송', dest: route ? route.dest : '차고지', routeColor: route ? ROUTE_COLORS[route.type] : '#555',
   });
   scene.add(obj.group);
   // 가운데 내비 화면 (차종별 인포테인먼트) + 와이드 화면 · 앰비언트 옵션
@@ -560,7 +560,7 @@ function setPlayer(own) {
   if (old) { sim.reset(old.sim.x, old.sim.z, old.sim.heading); }
   syncPlayerModel(0);
   mShiftUI(); retUI();
-  if (sim.manual) setTimeout(() => toast('⚙️ 수동 5단 버스예요! 클러치(왼쪽 페달 · 왼쪽 Shift)를 밟고 → 기어 1단 → 클러치를 천천히 떼면서 엑셀. 변속도 클러치를 밟고 (R 윗단 · F 아랫단 · 화면 기어판)', 'info', 6500), 1200);
+  if (sim.manual) setTimeout(() => toast('⚙️ 수동 ' + sim.manual + '단 버스예요! 클러치(왼쪽 페달 · 왼쪽 Shift)를 밟고 → 기어 1단 → 클러치를 천천히 떼면서 엑셀. 변속도 클러치를 밟고 (R 윗단 · F 아랫단 · 화면 기어판)', 'info', 6500), 1200);
 }
 // 출발 지점이 없으면 (태블릿 가벼운 지도에서 그 길이 빠진 경우 등) 다른 출발 지점 → 지금 자리
 function placeAt(sp) {
@@ -756,26 +756,64 @@ const CLU_ICON = {
   center: '<circle cx="9" cy="14" r="6.5"/><circle cx="51" cy="14" r="6.5"/><rect x="19" y="4" width="22" height="18" rx="2"/>',
   big: '<circle cx="28" cy="13" r="11"/><circle cx="8" cy="15" r="6"/><rect x="45" y="8" width="12" height="11" rx="1.5"/>',
   screen: '<rect x="3" y="3" width="54" height="20" rx="3"/><path d="M8 8h44" stroke-dasharray="3 2"/><path d="M10 13h7v6h-7zM20 13h7v6h-7z"/><rect x="33" y="11" width="12" height="9" rx="1.5"/>',
+  free: '<circle cx="12" cy="10" r="7"/><circle cx="44" cy="16" r="8"/><rect x="22" y="13" width="11" height="9" rx="1.5"/><path d="M30 3l3 3-3 3M33 6h-7" stroke-width="1.2"/>',
   strip: '<rect x="3" y="4" width="54" height="8" rx="2"/><path d="M8 12v-4M16 12v-3M24 12v-4M32 12v-3M40 12v-4M48 12v-3"/><circle cx="12" cy="19" r="4.5"/><rect x="24" y="15" width="12" height="8" rx="1.5"/>',
 };
-let cluPrevT = 0;
+let cluPrevT = 0, cluSel = 'sp';
+const CLU_ITEMS = [['sp', '속도계'], ['rp', '회전계'], ['a1', '공기압 1'], ['a2', '공기압 2'], ['lcd', '가운데 화면']];
+// 내 마음대로 배치의 자리 (없으면 지금 고른 배치 — 통 화면 · 띠는 둥근 두 개 — 에서 시작)
+function cluPos(c) {
+  const base = CLU_LAY[c.layout] && c.layout !== 'screen' && c.layout !== 'strip' ? CLU_LAY[c.layout] : CLU_LAY.twin, out = {};
+  for (const [k] of CLU_ITEMS) { const v = c.pos && Array.isArray(c.pos[k]) && c.pos[k].length === 3 ? c.pos[k] : (base[k][2] ? base[k] : CLU_LAY.twin[k]); out[k] = v.map(Number); }
+  if (!c.pos) for (const k of ['a1', 'a2']) if (!base[k][2]) out[k] = [CLU_LAY.twin[k][0], CLU_LAY.twin[k][1], 0];
+  return out;
+}
 function renderClu() {
   const c = curClu(), el = $('#clupanel');
   const seg = (key, list, def, title) => `<div class="clu-step"><b>${title}</b><div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
   const row = (key, list, def) => `<div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const open = el.querySelector('.clu-det') && el.querySelector('.clu-det').open, top = el.scrollTop;
   el.innerHTML = `<div class="sw-head">📟 계기판 만들기 <small>하나씩 골라 조립해요</small><button class="clu-rand" title="아무렇게나 섞기">🎲 섞기</button><button class="clu-x">✕</button></div>
-    <canvas class="clu-prev" width="512" height="200"></canvas>
+    <canvas class="clu-prev${c.layout === 'free' ? ' free' : ''}" width="512" height="200"></canvas>
+    ${c.layout === 'free' ? `<div class="clu-free"><small>👆 위 그림에서 계기를 손가락으로 끌어 옮겨요</small><div class="clu-row">${CLU_ITEMS.map(([k, n]) => `<button class="${cluSel === k ? 'sel' : ''}" data-fi="${k}">${n}${cluPos(c)[k][2] > (k === 'lcd' ? 0.05 : 8) ? '' : ' ✕'}</button>`).join('')}</div><div class="clu-row"><button data-fz="-1">－ 작게</button><button data-fz="1">＋ 크게</button><button data-fh>${cluPos(c)[cluSel][2] > (cluSel === 'lcd' ? 0.05 : 8) ? '🙈 숨기기' : '👀 보이기'}</button><button data-fr>↺ 처음 자리</button></div></div>` : ''}
     <div class="clu-step"><b>① 배치</b><div class="clu-lay">${CL_OPTS.layout.map(([v, n, d]) => `<button class="${(c.layout || 'twin') === v ? 'sel' : ''}" data-co="layout" data-v="${v}"><svg viewBox="0 0 60 26" fill="none" stroke="currentColor" stroke-width="1.6">${CLU_ICON[v]}</svg><b>${n}</b><small>${d}</small></button>`).join('')}</div></div>
     ${seg('sweep', CL_OPTS.sweep, 'round', '② 눈금 모양')}${seg('needle', CL_OPTS.needle, 'point', '③ 바늘')}${seg('ticks', CL_OPTS.ticks, 'line', '④ 눈금 표시')}
     <div class="clu-step"><b>⑤ 색 테마</b><div class="clu-row">${BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}" title="${k.d}">${k.name.replace(/ \(.*\)/, '')}</button>`).join('')}</div></div>
-    <div class="clu-step"><b>⑥ 바늘 · 막대 색</b><div class="clu-acc">${CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('')}</div></div>
+    <div class="clu-step"><b>⑥ 바늘 · 막대 색</b><div class="clu-acc">${CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('')}<label class="clu-pick" title="아무 색이나 직접 고르기">🎨<input type="color" data-cc="accent" value="${c.accent || '#ff5a1a'}"></label></div></div>
     <details class="clu-det"${open ? ' open' : ''}><summary>⑦ 더 자세히 (막대 · 큰 숫자 · 글씨 · 화면 색)</summary><div class="clu-more">${row('mode', CL_OPTS.mode, '') + row('big', CL_OPTS.big, '') + row('max', CL_OPTS.max, 120) + row('font', CL_OPTS.font, 'norm') + row('lcd', CL_OPTS.lcd, '') + row('air', CL_OPTS.air, 1) + row('glow', CL_OPTS.glow, '')}
-      <div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div></div></details>`;
+      <div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22'], ['lcdbg', '화면', '#050607'], ['lcdfg', '화면 글씨', '#ffffff']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div>
+      <div class="clu-row"><label class="clu-txt">✏️ 계기판에 쓸 글씨 <input type="text" maxlength="14" data-cl value="${(c.label || '').replace(/"/g, '&quot;')}" placeholder="예: 우리 버스 28번"></label></div></div></details>`;
   el.scrollTop = top;
-  $$('#clupanel [data-co]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ [b.dataset.co]: b.dataset.v }); });
+  $$('#clupanel [data-co]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const v = b.dataset.v; if (b.dataset.co === 'layout' && v === 'free') { const cur = curClu(); setClu({ layout: 'free', pos: cur.pos || cluPos({ ...cur, pos: null }) }); } else setClu({ [b.dataset.co]: v }); });
   $$('#clupanel [data-cc]').forEach((inp) => { inp.onclick = (e) => e.stopPropagation(); inp.onchange = () => setClu({ [inp.dataset.cc]: inp.value }); });
-  const rb = $('#clupanel [data-ccr]'); if (rb) rb.onclick = (e) => { e.stopPropagation(); setClu({ face: '', rim: '', tick: '', house: '' }); };
+  const rb = $('#clupanel [data-ccr]'); if (rb) rb.onclick = (e) => { e.stopPropagation(); setClu({ face: '', rim: '', tick: '', house: '', lcdbg: '', lcdfg: '' }); };
+  const li = $('#clupanel [data-cl]'); if (li) { li.onclick = (e) => e.stopPropagation(); li.onkeydown = (e) => e.stopPropagation(); li.onchange = () => setClu({ label: li.value.trim() }); }
+  // 🖐️ 내 마음대로: 계기 고르기 · 크기 · 숨기기 · 처음 자리 + 미리보기에서 끌어 옮기기
+  $$('#clupanel [data-fi]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); cluSel = b.dataset.fi; renderClu(); });
+  const posSet = (fn) => { const p = cluPos(curClu()); fn(p); setClu({ layout: 'free', pos: p }); };
+  $$('#clupanel [data-fz]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const d = +b.dataset.fz; posSet((p) => { const it = p[cluSel]; if (cluSel === 'lcd') it[2] = clamp(+(Math.max(0.5, it[2]) + d * 0.1).toFixed(2), 0.5, 1.6); else it[2] = clamp(Math.max(30, it[2]) + d * 12, 30, 196); }); });
+  { const hb = $('#clupanel [data-fh]'); if (hb) hb.onclick = (e) => { e.stopPropagation(); posSet((p) => { const it = p[cluSel], on = it[2] > (cluSel === 'lcd' ? 0.05 : 8); it[2] = on ? 0 : CLU_LAY.twin[cluSel][2]; }); }; }
+  { const fr = $('#clupanel [data-fr]'); if (fr) fr.onclick = (e) => { e.stopPropagation(); setClu({ layout: 'free', pos: JSON.parse(JSON.stringify({ sp: CLU_LAY.twin.sp, rp: CLU_LAY.twin.rp, a1: CLU_LAY.twin.a1, a2: CLU_LAY.twin.a2, lcd: CLU_LAY.twin.lcd })) }); }; }
+  { const cv = $('#clupanel .clu-prev.free');
+    if (cv) {
+      let drag = null, last = 0;
+      const at = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 1024, (e.clientY - r.top) / r.height * 400]; };
+      cv.onpointerdown = (e) => {
+        e.stopPropagation(); e.preventDefault(); const [x, y] = at(e), p = cluPos(curClu()); let best = null, bd = 1e9;
+        for (const [k] of CLU_ITEMS) { const it = p[k]; let d; if (k === 'lcd') { if (it[2] <= 0.05) continue; const cx = it[0] + 120 * it[2], cy = it[1] + 101 * it[2]; d = Math.abs(x - cx) < 126 * it[2] && Math.abs(y - cy) < 107 * it[2] ? 20 : 1e9; } else { if (it[2] <= 8) continue; d = Math.hypot(x - it[0], y - it[1]); if (d > Math.max(46, it[2])) d = 1e9; else d = it[2]; } if (d < bd) { bd = d; best = k; } }
+        if (!best) return;
+        cluSel = best; drag = { k: best, p, ox: x - p[best][0], oy: y - p[best][1] }; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ }
+      };
+      cv.onpointermove = (e) => {
+        if (!drag) return; e.preventDefault(); const [x, y] = at(e), it = drag.p[drag.k];
+        it[0] = Math.round(clamp(x - drag.ox, drag.k === 'lcd' ? 0 : 20, drag.k === 'lcd' ? 1024 - 240 * it[2] : 1004)); it[1] = Math.round(clamp(y - drag.oy, drag.k === 'lcd' ? 0 : 20, drag.k === 'lcd' ? 400 - 202 * it[2] : 380));
+        const now = performance.now(); if (now - last < 70) return; last = now;
+        const P = G.P; if (P && P.obj && P.obj.dashMesh) { swapBusCluster(P.obj, { ...curClu(), layout: 'free', pos: drag.p }); P.obj.dash.draw({ kmh: P.sim.kmh, rpm: P.sim.rpm, gear: 'D', fuel: P.own.fuel }); cluPreview(); }
+      };
+      const up = () => { if (!drag) return; const p = drag.p; drag = null; setClu({ layout: 'free', pos: p }); };
+      cv.onpointerup = up; cv.onpointercancel = up;
+    }
+  }
   $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); });
   $$('#clupanel [data-ca]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ accent: b.dataset.ca }); });
   $('#clupanel .clu-x').onclick = (e) => { e.stopPropagation(); toggleClu(false); };
@@ -1107,7 +1145,7 @@ function mShiftUI() {
   const P = G.P, el = $('#mshift'); if (!el) return;
   const on = !!(P && P.sim.manual && !P.onFoot);
   el.classList.toggle('hidden', !on); document.body.classList.toggle('manual', on);
-  if (on) { const g = String(P.sim.mg === -1 ? 'R' : P.sim.mg === 0 ? 'N' : P.sim.mg); el.querySelectorAll('[data-hg]').forEach((b) => b.classList.toggle('sel', b.dataset.hg === g)); }
+  if (on) { const g = String(P.sim.mg === -1 ? 'R' : P.sim.mg === 0 ? 'N' : P.sim.mg); el.querySelector('.hg').classList.toggle('g6', P.sim.manual >= 6); el.querySelectorAll('[data-hg]').forEach((b) => b.classList.toggle('sel', b.dataset.hg === g)); }
 }
 $('#mshift').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-hg]'); if (b) { e.preventDefault(); const g = b.dataset.hg; mShift(0, g === 'R' ? -1 : g === 'N' ? 0 : +g); } });
 // 🔑 시동 버튼: 브레이크를 밟은 채로 눌러야 걸려요 · 걸리면 계기판 바늘이 끝까지 한 번 올라갔다 내려와요
@@ -1642,7 +1680,10 @@ function desiredTraffic() {
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.45 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1; // 출퇴근 시간엔 차가 훨씬 많아요
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
-  return Math.min(traffic ? traffic.cars.length : 60, Math.round(base * m * hw));
+  const seoul = G.road && G.road.edge && G.road.edge.reg === 'seoul' && h >= 7 && h <= 22 ? 1.4 : 1; // 🏙️ 서울 시내: 낮 내내 차가 빽빽 (가까운 막히는 길에 몰려 서요)
+  // 서울 낮: 교통량 설정이 '적게'여도 꽉 막힌 느낌이 나게 최소 대수를 둬요 (기기 성능에 맞춰)
+  const floor = seoul > 1 && !G.shiftHour ? (ULTRA ? 38 : LITE ? 56 : Q === 'low' ? 70 : 110) : 0;
+  return Math.min(traffic ? traffic.cars.length : 60, Math.max(floor, Math.round(base * Math.max(m, seoul) * hw)));
 }
 // 아직 지도를 받지 않은 도시: 그림으로 그린 도시 풍경
 function skylineThumb(id, w, h) {
@@ -1914,7 +1955,7 @@ function updatePlay(dt) {
           : o.left ? `<div class="bd-row ok"><i>${lab}</i><b>${o.left}</b><small>출발 · ${Math.round(o.min)}분 전</small></div>`
           : `<div class="bd-row ${o.st}"><i>${lab}</i><b>${mn(o.min)}</b><small>${o.stops}정류장${o.real ? ' <span class="bd-real">👀</span>' : ''}</small></div>`;
         const ns = gp.nextStop();
-        el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
+        el.innerHTML = `<div class="bd-top"><span class="bd-no" style="background:${R.color}">${R.region && R.name ? R.name : R.id}</span><span>배차 ${I.interval}분</span><span class="bd-clock">${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span></div>
           <div class="bd-next">다음 정류장<b>${G.mission && G.mission.home ? "🅿️ " + G.mission.home.name : G.mission && G.mission.stop ? G.mission.stop.name : ns ? ns.st.name : '-'}</b></div>
           ${I.term ? `<div class="bd-row depot"><i>🕐 이번 차</i><b>${I.term.dep}</b><small>출발 · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + '분 뒤' : I.term.left > -2 ? '지금' : Math.round(-I.term.left) + '분 늦음'}</small></div>` : ''}
           ${row('▲ 앞차', I.front)}${I.front2 ? row('▲▲ 그다음', I.front2) : ''}${row(I.term ? '▼ 다음 차' : '▼ 뒷차', I.rear)}

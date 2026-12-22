@@ -333,12 +333,12 @@ export const BUS_CLUSTERS = [
 // 계기판 세부 설정 (버스 만들기 · 운전 중 📟): 색은 직접 고를 수 있어요
 export const CL_OPTS = {
   // 🧩 계기판 만들기: 배치 · 눈금 모양 · 바늘 · 눈금 표시를 따로따로 골라 조립해요 (색만 다른 게 아니라 생김새가 달라짐)
-  layout: [['twin', '둥근 두 개', '속도계 · 회전계'], ['center', '가운데 큰 화면', '양옆 작은 계기'], ['big', '큰 속도계 하나', '가운데 크게'], ['screen', '통 화면', '큰 숫자 · 막대'], ['strip', '옛날 띠 속도계', '가로로 긴 눈금']],
+  layout: [['twin', '둥근 두 개', '속도계 · 회전계'], ['center', '가운데 큰 화면', '양옆 작은 계기'], ['big', '큰 속도계 하나', '가운데 크게'], ['screen', '통 화면', '큰 숫자 · 막대'], ['free', '내 마음대로', '끌어서 놓기'], ['strip', '옛날 띠 속도계', '가로로 긴 눈금']],
   sweep: [['round', '둥근 눈금'], ['half', '반달 눈금'], ['fan', '부채꼴 눈금']],
   needle: [['point', '뾰족 바늘'], ['thin', '가는 바늘'], ['wide', '굵은 바늘'], ['tri', '세모 표시']],
   ticks: [['line', '선 눈금'], ['dot', '점 눈금'], ['block', '굵은 눈금'], ['fine', '촘촘한 눈금']],
   mode: [['needle', '바늘'], ['bar', '빛 막대']],
-  max: [[100, '100km/h'], [120, '120km/h'], [140, '140km/h']],
+  max: [[80, '80km/h'], [100, '100km/h'], [120, '120km/h'], [140, '140km/h'], [160, '160km/h'], [200, '200km/h']],
   font: [['norm', '기본 글씨'], ['bold', '굵은 글씨'], ['mono', '디지털 글씨']],
   lcd: [['', '테마 색'], ['white', '흰 화면'], ['green', '초록 액정'], ['amber', '주황 액정'], ['blue', '파란 화면'], ['red', '빨강 화면']],
   big: [[0, '숫자 안 보임'], [1, '큰 숫자 보임']],
@@ -366,6 +366,14 @@ const CL_THEME = {
   carbon: { rim: ['#f0f2f4', '#9aa2aa', '#4a5058', '#d8dce0'], face: ['#202326', '#16181a', '#0c0d0e'], tick: '#e8eaec', num: '#ffffff', lab: '#b8bec4', sub: '#8a9096', house: ['#111214', '#1c1e21', '#151719'], lcdB: '#060708', lcdF: '#e8f0f8', lcdM: '#7a848e', needle: '#ffd23a', carbon: true },
   evlcd: { rim: ['#1e3a38', '#11221f', '#0b1614', '#1a3330'], face: ['#081615', '#050f0e', '#030807'], tick: '#2c4d4a', num: '#8fd8cc', lab: '#6fc4b6', sub: '#5aa497', house: ['#030807', '#071211', '#050c0b'], lcdB: '#020706', lcdF: '#dcfff8', lcdM: '#5c9a90', needle: '#2ee0b8', digital: true },
 };
+// 배치마다 계기 자리: [가운데 x, y, 반지름] · 가운데 화면 [왼쪽 위 x, y, 배율] · 방향등 · 상향등 자리 (그림 크기 1024 × 400)
+export const CLU_LAY = {
+  twin: { sp: [196, 208, 170], rp: [828, 208, 170], a1: [452, 78, 50], a2: [572, 78, 50], lcd: [392, 148, 1], lt: [[398, 18], [626, 18], [512, 18]] },
+  center: { sp: [166, 216, 138], rp: [858, 216, 138], a1: [306, 58, 32], a2: [718, 58, 32], lcd: [362, 70, 1.25], lt: [[420, 20], [604, 20], [512, 20]] },
+  big: { sp: [512, 190, 156], rp: [160, 226, 126], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [762, 116, 0.92], lt: [[330, 22], [694, 22], [872, 60]] },
+  screen: { sp: [0, 0, 0], rp: [0, 0, 0], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [414, 112, 1], lt: [[40, 18], [984, 18], [512, 18]] },
+  strip: { sp: [0, 0, 0], rp: [170, 256, 84], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [404, 164, 0.9], lt: [[40, 18], [984, 18], [512, 18]] },
+};
 export function makeBusCluster(ev, cfg = {}) {
   const TH = { ...(CL_THEME[cfg.style] || CL_THEME.analog) }; if (cfg.accent) TH.needle = cfg.accent;
   { // 세부 설정 덮어쓰기
@@ -384,16 +392,18 @@ export function makeBusCluster(ev, cfg = {}) {
     TH.fw = cfg.font === 'bold' ? 900 : cfg.font === 'mono' ? 800 : 0;
   }
   // 🧩 배치: 게이지 · 가운데 화면 · 방향등 자리 (twin = 예전 그대로)
-  const LAYN = ['twin', 'center', 'big', 'screen', 'strip'].includes(cfg.layout) ? cfg.layout : 'twin';
+  const LAYN = ['twin', 'center', 'big', 'screen', 'strip', 'free'].includes(cfg.layout) ? cfg.layout : 'twin';
   const FLAT = LAYN === 'screen' || LAYN === 'strip'; // 둥근 큰 게이지 없이 통 화면
-  const LAY = {
-    twin: { sp: [196, 208, 170], rp: [828, 208, 170], a1: [452, 78, 50], a2: [572, 78, 50], lcd: [392, 148, 1], lt: [[398, 18], [626, 18], [512, 18]] },
-    center: { sp: [166, 216, 138], rp: [858, 216, 138], a1: [306, 58, 32], a2: [718, 58, 32], lcd: [362, 70, 1.25], lt: [[420, 20], [604, 20], [512, 20]] },
-    big: { sp: [512, 190, 156], rp: [160, 226, 126], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [762, 116, 0.92], lt: [[330, 22], [694, 22], [872, 60]] },
-    screen: { sp: [0, 0, 0], rp: [0, 0, 0], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [414, 112, 1], lt: [[40, 18], [984, 18], [512, 18]] },
-    strip: { sp: [0, 0, 0], rp: [170, 256, 84], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [404, 164, 0.9], lt: [[40, 18], [984, 18], [512, 18]] },
-  }[LAYN];
+  let LAY = CLU_LAY[LAYN] || CLU_LAY.twin;
+  if (LAYN === 'free') { // 🖐️ 내 마음대로: 계기마다 자리 · 크기를 직접 정함 (크기 0 = 숨김)
+    const P0 = cfg.pos || {}, ok = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => Number.isFinite(+v));
+    LAY = { lt: [[40, 18], [984, 18], [512, 18]] };
+    for (const k of ['sp', 'rp', 'a1', 'a2', 'lcd']) LAY[k] = ok(P0[k], 3) ? P0[k].map(Number) : CLU_LAY.twin[k];
+    TH.air = LAY.a1[2] > 8 || LAY.a2[2] > 8;
+  }
   if (LAYN === 'big') TH.air = false; // 큰 속도계 하나: 공기압은 가운데 화면에 숫자로
+  if (cfg.lcdbg) TH.lcdB = cfg.lcdbg;
+  if (cfg.lcdfg) { TH.lcdF = cfg.lcdfg; }
   if (cfg.big == null && (cfg.sweep === 'half' || cfg.sweep === 'fan')) TH.big = true; // 반달 · 부채꼴은 아래가 비니까 큰 숫자
   // 뉴 슈퍼 에어로시티 저상 실제 계기판처럼: 검은 문자판 · 흰 눈금 · 주황 바늘 (빛나는 화면이 아니라 인쇄된 아날로그 게이지)
   // 왼쪽 큰 속도계(+연료 작은 게이지) · 오른쪽 큰 회전계(+수온 작은 게이지) · 가운데 위 공기압 게이지 2개 · 가운데 작은 LCD (D1~D6) · 아래 경고등 줄
@@ -452,33 +462,43 @@ export function makeBusCluster(ev, cfg = {}) {
     if (TH.carbon) { for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) { g.fillStyle = ((x + y) / 8) % 2 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.12)'; g.fillRect(x, y, 8, 8); } }
     if (FLAT) faceFlat(g); else {
     // ── 속도계
-    let [cx, cy, r] = L.sp; ring(g, cx, cy, r);
-    ticks(g, cx, cy, r, SPD, 20, 5, null, 0.68, 0.15);
-    ticks(g, cx, cy, r, SPD, 20, 20, undefined, 0.68, 0.15);
+    let [cx, cy, r] = L.sp;
+    if (r > 8) {
+    ring(g, cx, cy, r);
+    ticks(g, cx, cy, r, SPD, SPD.max > 150 ? 40 : 20, SPD.max > 150 ? 10 : 5, null, 0.68, 0.15);
+    ticks(g, cx, cy, r, SPD, SPD.max > 150 ? 40 : 20, SPD.max > 150 ? 40 : 20, undefined, 0.68, 0.15);
     txt(g, 'km/h', cx, cy - r * 0.38, r * 0.09, TH.lab);
     // 연료 작은 게이지 (아래)
     const SF = { ...SUB, min: 0, max: 1 };
     ticks(g, cx, cy + r * 0.8, r * 0.34, SF, 0.5, 0.25, (v) => (v === 0 ? 'E' : v === 1 ? 'F' : ''), 0.66, 0.28, [0, 0.12]);
     txt(g, ev ? '배터리' : '연료', cx, cy + r * 0.93, r * 0.065, TH.sub);
+    }
     // ── 회전계 / 전기버스 출력계
-    [cx, cy, r] = L.rp; ring(g, cx, cy, r);
+    [cx, cy, r] = L.rp;
+    if (r > 8) {
+    ring(g, cx, cy, r);
     if (ev) { ticks(g, cx, cy, r, RPM, 20, 5, (v) => String(Math.abs(v)), 0.68, 0.15); g.strokeStyle = '#2aa84f'; g.lineWidth = r * 0.05; g.beginPath(); g.arc(cx, cy, r * 0.9, angOf(RPM, -40), angOf(RPM, 0)); g.stroke(); txt(g, 'CHARGE   POWER %', cx, cy - r * 0.38, r * 0.07, TH.lab); }
     else { ticks(g, cx, cy, r, RPM, 5, 1, undefined, 0.68, 0.15, [24, 30]); txt(g, 'r/min x100', cx, cy - r * 0.38, r * 0.08, TH.lab); }
     const ST = { ...SUB, min: 0, max: 1 };
     ticks(g, cx, cy + r * 0.8, r * 0.34, ST, 0.5, 0.25, (v) => (v === 0 ? 'C' : v === 1 ? 'H' : ''), 0.66, 0.28, [0.85, 1]);
     txt(g, '수온', cx, cy + r * 0.93, r * 0.065, TH.sub);
+    }
     // ── 공기압 게이지 2개 (브레이크 공기 탱크 1·2)
     for (const [k, lab] of TH.air ? [['a1', 'AIR 1'], ['a2', 'AIR 2']] : []) {
-      const [x, y, rr2] = L[k]; ring(g, x, y, rr2);
+      const [x, y, rr2] = L[k]; if (rr2 <= 8) continue; ring(g, x, y, rr2);
       ticks(g, x, y, rr2, AIR, 5, 1, undefined, 0.62, 0.24, [0, 5.5]);
       txt(g, lab, x, y + rr2 * 0.42, rr2 * 0.18, TH.lab); txt(g, 'bar', x, y - rr2 * 0.36, rr2 * 0.15, TH.sub);
     }
     }
     // 가운데 LCD 테두리 (작은 흑백 TFT)
+    if (L.lcd[2] > 0.05) {
     g.save(); g.translate(L.lcd[0] - 392 * L.lcd[2], L.lcd[1] - 148 * L.lcd[2]); g.scale(L.lcd[2], L.lcd[2]);
     g.fillStyle = '#3a3f44'; rr(g, 386, 142, 252, 214, 12); g.fill();
     g.fillStyle = TH.lcdB; rr(g, 392, 148, 240, 202, 8); g.fill();
     g.restore();
+    }
+    // ✏️ 내가 쓴 글씨 (버스 이름 · 회사 이름 등)
+    if (cfg.label) txt(g, String(cfg.label).slice(0, 14), W / 2, H - 46, 17, TH.lab, 800);
   }
   // ── 통 화면 배치 (둥근 큰 게이지 없음): screen = 큰 숫자 + 막대, strip = 옛날 차의 가로 띠 속도계
   const FX = { x0: 70, x1: 954 };
@@ -574,7 +594,7 @@ export function makeBusCluster(ev, cfg = {}) {
       st.spdN += (kmh - st.spdN) * k(6);
       const rv = s.off ? (ev ? 0 : 0) : ev ? (s.power || 0) * 100 - (s.brake || 0) * 40 : (s.rpm || 0) / 100;
       st.rpmN += (rv - st.rpmN) * k(5);
-      if (s.sweep > 0) { st.spdN = 120 * s.sweep; st.rpmN = (ev ? 100 : 30) * s.sweep; st.fN = 100 * s.sweep; st.tN = 40 + 80 * s.sweep; } // 시동: 바늘이 끝까지 한 번
+      if (s.sweep > 0) { st.spdN = SPD.max * s.sweep; st.rpmN = (ev ? 100 : 30) * s.sweep; st.fN = 100 * s.sweep; st.tN = 40 + 80 * s.sweep; } // 시동: 바늘이 끝까지 한 번
       st.a1N += (st.air1 - st.a1N) * k(3); st.a2N += (st.air2 - st.a2N) * k(3);
       st.fN += ((s.fuel || 0) - st.fN) * k(1); st.tN += (st.temp - st.tN) * k(1);
       st.pageT += dt; if (st.pageT > 8) { st.pageT = 0; st.page = (st.page + 1) % (s.gap ? 4 : 3); }
@@ -585,13 +605,17 @@ export function makeBusCluster(ev, cfg = {}) {
       // ── 바늘
       if (FLAT) drawFlat(g); else {
       let [cx, cy, r] = L.sp;
+      if (r > 8) {
       needle(g, cx, cy + r * 0.8, r * 0.34, SUB.a0 + SUB.sw * clamp(st.fN / 100, 0, 1), 0.85, 0.07, undefined, SUB.a0);
       needle(g, cx, cy, r, angOf(SPD, st.spdN), 0.86, 0.045, undefined, SPD.a0);
+      }
       [cx, cy, r] = L.rp;
+      if (r > 8) {
       needle(g, cx, cy + r * 0.8, r * 0.34, SUB.a0 + SUB.sw * clamp((st.tN - 40) / 80, 0, 1), 0.85, 0.07, undefined, SUB.a0);
       needle(g, cx, cy, r, angOf(RPM, st.rpmN), 0.86, 0.045, undefined, RPM.a0);
-      if (TH.air) { needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a', AIR.a0); needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a', AIR.a0); }
-      if (TH.big) { // 큰 숫자 (속도 · 출력/회전)
+      }
+      if (TH.air) { if (L.a1[2] > 8) needle(g, L.a1[0], L.a1[1], L.a1[2], angOf(AIR, st.a1N), 0.82, 0.07, '#ff3a2a', AIR.a0); if (L.a2[2] > 8) needle(g, L.a2[0], L.a2[1], L.a2[2], angOf(AIR, st.a2N), 0.82, 0.07, '#ff3a2a', AIR.a0); }
+      if (TH.big && L.sp[2] > 8 && L.rp[2] > 8) { // 큰 숫자 (속도 · 출력/회전)
         const half = cfg.sweep === 'half' || cfg.sweep === 'fan', ny = half ? 0.25 : 0.05, nk = half ? 0.72 : 1; // 반달 · 부채꼴: 숫자를 바늘 축 아래 빈 곳에 (바늘 · 눈금 숫자와 안 겹치게)
         txt(g, String(Math.round(st.spdN)), L.sp[0], L.sp[1] + L.sp[2] * ny, Math.round(L.sp[2] * 0.46 * nk), TH.digital ? TH.lcdF : TH.num, 900);
         txt(g, ev ? Math.round(st.rpmN) + '%' : (st.rpmN / 10).toFixed(1), L.rp[0], L.rp[1] + L.rp[2] * ny, Math.round(L.rp[2] * 0.34 * nk), TH.digital ? TH.lcdF : TH.num, 900);
@@ -1998,56 +2022,89 @@ const BOTS = ['#111214', '#1f2633', '#2d3e66', '#46505f', '#5b5f66', '#7a5c3a', 
 const SHOES = ['#f2f2f2', '#111111', '#5a3b22', '#2a2f3a'].map((c) => pm(c, 0.6));
 const BAGS = ['#1b1b1d', '#6b3e26', '#2a4b7c', '#b23a48'].map((c) => pm(c, 0.7));
 const EYE = pm('#0d0d0f', 0.4);
+const PMC = new Map(), pmC = (hex) => { let m = PMC.get(hex); if (!m) PMC.set(hex, (m = pm(hex))); return m; }; // 같은 색 재질은 하나만
 const capsuleT = new THREE.CapsuleGeometry(0.19, 0.42, 4, 10);
 const limbG = new THREE.CapsuleGeometry(0.055, 0.32, 3, 6);
 const legG = new THREE.CapsuleGeometry(0.07, 0.34, 3, 6);
 export function buildPed(seed = Math.random()) {
+  // 🧍 손님 · 보행자: 어깨 → 허리 → 엉덩이로 이어지는 몸, 굽는 팔꿈치 · 무릎, 얼굴(눈 · 코 · 입), 머리 모양, 옷차림(평상복 · 교복 · 정장 · 어린이)
   let k = Math.floor(seed * 1e6) || 1;
   const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
   const P = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
   const g = new THREE.Group();
+  const add = (geo, mat, sx, sy, sz, x, y, z, par = g) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); par.add(m); return m; };
   const female = rnd() < 0.5, kid = rnd() < 0.08, old = !kid && rnd() < 0.15;
-  const scale = kid ? 0.7 : (female ? 0.93 : 1.0) + (rnd() - 0.5) * 0.08;
-  const sk = P(SKINS), top = P(TOPS), bot = P(BOTS), shoe = P(SHOES);
+  const scale = kid ? 0.72 : (female ? 0.94 : 1.0) + (rnd() - 0.5) * 0.08;
+  const style = kid ? 'kid' : rnd() < 0.14 ? 'student' : rnd() < 0.22 ? 'office' : 'casual';
+  const sk = P(SKINS), shoe = P(SHOES);
+  let top = P(TOPS), bot = P(BOTS);
+  if (style === 'student') { top = TOPS[0]; bot = P([BOTS[1], BOTS[2], BOTS[3]]); }
+  else if (style === 'office') { top = P([TOPS[5], TOPS[10], TOPS[12]]); bot = P([BOTS[0], BOTS[1], BOTS[3]]); }
   const hairM = old ? HAIRS[5] : P(HAIRS.slice(0, 5));
-  // 몸통 (어깨가 넓고 앞뒤로 얇게)
-  const torso = new THREE.Mesh(capsuleT, top); torso.position.y = 1.2; torso.scale.set(female ? 0.95 : 1.05, 1, 0.72); torso.castShadow = true; g.add(torso);
-  if (rnd() < 0.35) { const coat = new THREE.Mesh(GEO.box, P(TOPS)); coat.scale.set(0.42, 0.62, 0.3); coat.position.set(0, 1.12, 0); g.add(coat); }
-  const neck = new THREE.Mesh(GEO.cyl8, sk); neck.scale.set(0.055, 0.08, 0.055); neck.position.y = 1.53; g.add(neck);
-  const head = new THREE.Mesh(GEO.sph, sk); head.scale.set(0.115, 0.135, 0.125); head.position.y = 1.67; head.castShadow = true; g.add(head);
-  for (const sx of [-0.042, 0.042]) { const e = new THREE.Mesh(GEO.sph, EYE); e.scale.setScalar(0.013); e.position.set(sx, 1.685, 0.112); g.add(e); }
+  const shortSl = style !== 'office' && rnd() < 0.42, skirt = female && style !== 'kid' && rnd() < 0.3, shorts = !skirt && !old && style === 'casual' && rnd() < 0.16;
+  const hq = !globalThis.__rkLite; // 태블릿: 팔꿈치는 따로 움직이지 않게 (그리기 횟수 아끼기)
+  // 몸통: 가슴(어깨 쪽이 넓음) + 허리 + 엉덩이
+  const shW = female ? 0.86 : 1.0;
+  add(capsuleT, top, shW, 0.62, 0.6, 0, 1.3, 0).castShadow = true;                 // 가슴
+  add(capsuleT, top, shW * 0.86, 0.42, 0.56, 0, 1.08, 0);                           // 허리
+  add(GEO.sph, skirt ? top : bot, female ? 0.185 : 0.175, 0.12, 0.125, 0, 0.93, 0); // 엉덩이
+  for (const sd of [1, -1]) add(GEO.sph, top, 0.075, 0.07, 0.075, sd * 0.19 * shW, 1.47, 0); // 둥근 어깨
+  // 옷 디테일: 열린 겉옷 안의 셔츠 · 교복 넥타이 · 정장 셔츠 깃
+  if (style === 'office') { add(GEO.box, TOPS[0], 0.1, 0.3, 0.02, 0, 1.36, 0.113); add(GEO.box, P([pmC(0x8a1f2a), pmC(0x1f3a6a), pmC(0x2a2a2e)]), 0.035, 0.26, 0.025, 0, 1.34, 0.118); }
+  else if (style === 'student') { add(GEO.box, pmC(0x8a1f2a), 0.04, 0.2, 0.022, 0, 1.38, 0.116); add(GEO.box, bot, 0.3, 0.03, 0.2, 0, 1.0, 0); }
+  else if (rnd() < 0.35) add(GEO.box, P(TOPS), 0.13, 0.5, 0.02, 0, 1.25, 0.112);
+  // 목 · 머리 · 얼굴
+  add(GEO.cyl8, sk, 0.052, 0.09, 0.052, 0, 1.545, 0);
+  const head = add(GEO.sph, sk, 0.116, 0.136, 0.126, 0, 1.68, 0); head.castShadow = true;
+  for (const sx of [-0.043, 0.043]) { add(GEO.sph, EYE, 0.013, 0.015, 0.012, sx, 1.695, 0.112); add(GEO.sph, sk, 0.022, 0.03, 0.012, sx * 2.7, 1.68, 0.0); }
+  add(GEO.sph, sk, 0.016, 0.02, 0.02, 0, 1.662, 0.124);                               // 코
+  const mask = rnd() < 0.16, glasses = !mask && rnd() < 0.18;
+  if (mask) add(GEO.box, pmC(rnd() < 0.7 ? 0xf2f4f6 : 0x23262b), 0.15, 0.075, 0.05, 0, 1.635, 0.095);
+  else add(GEO.box, pmC(0x8a4a44), 0.04, 0.008, 0.01, 0, 1.626, 0.118);               // 입
+  if (glasses) { add(GEO.box, EYE, 0.2, 0.012, 0.012, 0, 1.697, 0.118); for (const sx of [-0.045, 0.045]) add(GEO.box, EYE, 0.06, 0.045, 0.008, sx, 1.695, 0.122); }
   // 머리 모양
   const hs = rnd();
-  const hair = new THREE.Mesh(GEO.sph, hairM); hair.scale.set(0.125, 0.1, 0.132); hair.position.set(0, 1.735, -0.012); g.add(hair);
-  if (female && hs < 0.6) { const lh = new THREE.Mesh(GEO.box, hairM); lh.scale.set(0.24, hs < 0.3 ? 0.34 : 0.2, 0.1); lh.position.set(0, hs < 0.3 ? 1.55 : 1.62, -0.08); g.add(lh); }
-  else if (female) { const bun = new THREE.Mesh(GEO.sph, hairM); bun.scale.setScalar(0.06); bun.position.set(0, 1.76, -0.12); g.add(bun); }
-  if (!female && hs < 0.18) { const cap = new THREE.Mesh(GEO.cyl, P(TOPS)); cap.scale.set(0.13, 0.07, 0.13); cap.position.set(0, 1.77, 0); g.add(cap); const br = new THREE.Mesh(GEO.box, cap.material); br.scale.set(0.17, 0.018, 0.12); br.position.set(0, 1.745, 0.13); g.add(br); }
-  // 팔 (어깨에서 흔들림)
-  const arms = [];
+  add(GEO.sph, hairM, 0.126, 0.1, 0.134, 0, 1.745, -0.014);
+  if (female && hs < 0.34) { add(capsuleT, hairM, 0.6, 0.42, 0.3, 0, 1.56, -0.085); }                         // 긴 머리
+  else if (female && hs < 0.62) { add(GEO.sph, hairM, 0.132, 0.12, 0.12, 0, 1.67, -0.05); }                   // 단발
+  else if (female && hs < 0.82) { add(GEO.sph, hairM, 0.05, 0.05, 0.05, 0, 1.76, -0.135); add(capsuleT, hairM, 0.16, 0.26, 0.16, 0, 1.6, -0.16); } // 묶은 머리
+  else if (female) add(GEO.sph, hairM, 0.06, 0.06, 0.06, 0, 1.8, -0.1);                                       // 올림 머리
+  else if (hs < 0.4) add(GEO.box, hairM, 0.2, 0.035, 0.06, 0.01, 1.765, 0.095);                                // 앞머리
+  if (style === 'kid') { add(GEO.cyl, pmC(0xf2c21a), 0.135, 0.06, 0.135, 0, 1.785, 0); add(GEO.box, pmC(0xf2c21a), 0.2, 0.014, 0.13, 0, 1.762, 0.11); } // 노란 모자
+  else if (!female && hs > 0.82) { const cm = P(TOPS); add(GEO.cyl, cm, 0.128, 0.065, 0.128, 0, 1.78, 0); add(GEO.box, cm, 0.17, 0.014, 0.12, 0, 1.76, 0.12); } // 야구 모자
+  else if (old && hs > 0.5) { const hm = pmC(0xc9b79c); add(GEO.cyl, hm, 0.12, 0.07, 0.12, 0, 1.79, 0); add(GEO.cyl, hm, 0.19, 0.012, 0.19, 0, 1.762, 0); } // 챙 모자
+  // 팔: 어깨 → 팔꿈치 → 손 (반팔이면 아래팔은 살색)
+  const arms = [], elbows = [];
   for (const sd of [1, -1]) {
-    const ar = new THREE.Group(); ar.position.set(sd * 0.25, 1.43, 0);
-    const up = new THREE.Mesh(limbG, top); up.position.y = -0.22; ar.add(up);
-    const hand = new THREE.Mesh(GEO.sph, sk); hand.scale.setScalar(0.05); hand.position.y = -0.45; ar.add(hand);
-    ar.rotation.z = sd * 0.06; g.add(ar); arms.push(ar);
+    const ar = new THREE.Group(); ar.position.set(sd * (0.225 * shW + 0.02), 1.46, 0);
+    add(limbG, top, 1, 0.72, 1, 0, -0.13, 0, ar);
+    const el = hq ? new THREE.Group() : ar; if (hq) { el.position.y = -0.27; ar.add(el); elbows.push(el); }
+    const y0 = hq ? 0 : -0.27;
+    add(limbG, shortSl ? sk : top, 0.86, 0.66, 0.86, 0, y0 - 0.12, 0.004, el);
+    add(GEO.sph, sk, 0.044, 0.055, 0.04, 0, y0 - 0.26, 0.006, el);
+    ar.rotation.z = sd * 0.07; g.add(ar); arms.push(ar);
   }
-  // 다리: 엉덩이 → 무릎 (앉으면 굽힘)
-  const legs = [], knees = [];
+  // 다리: 엉덩이 → 무릎 → 발 (앉으면 굽힘). 반바지 · 치마면 종아리는 살색
+  const legs = [], knees = [], bare = skirt || shorts;
   for (const sd of [1, -1]) {
-    const hip = new THREE.Group(); hip.position.set(sd * 0.09, 0.88, 0);
-    const th = new THREE.Mesh(legG, bot); th.position.y = -0.21; th.castShadow = true; hip.add(th);
+    const hip = new THREE.Group(); hip.position.set(sd * 0.088, 0.88, 0);
+    const th = add(legG, skirt ? sk : bot, 1.14, 1, 1.14, 0, -0.21, 0, hip); th.castShadow = true;
     const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-    const sh = new THREE.Mesh(legG, bot); sh.position.y = -0.2; sh.scale.set(0.9, 1, 0.9); knee.add(sh);
-    const foot = new THREE.Mesh(GEO.box, shoe); foot.scale.set(0.11, 0.07, 0.24); foot.position.set(0, -0.42, 0.05); knee.add(foot);
+    add(legG, bare ? sk : bot, 0.88, 1, 0.88, 0, -0.2, 0, knee);
+    add(GEO.box, shoe, 0.1, 0.075, 0.2, 0, -0.42, 0.03, knee); add(GEO.sph, shoe, 0.052, 0.04, 0.07, 0, -0.425, 0.13, knee);
     g.add(hip); legs.push(hip); knees.push(knee);
   }
-  if (female && rnd() < 0.3) { const sk2 = new THREE.Mesh(GEO.cyl, bot); sk2.scale.set(0.2, 0.28, 0.16); sk2.position.y = 0.8; g.add(sk2); }
-  // 가방 (백팩 · 숄더백)
-  const bag = rnd();
-  if (bag < 0.3) { const bp = new THREE.Mesh(GEO.box, P(BAGS)); bp.scale.set(0.3, 0.38, 0.15); bp.position.set(0, 1.22, -0.2); g.add(bp); }
-  else if (bag < 0.5) { const sb = new THREE.Mesh(GEO.box, P(BAGS)); sb.scale.set(0.08, 0.24, 0.3); sb.position.set(0.3, 1.0, 0); g.add(sb); }
+  if (skirt) add(GEO.cyl, bot, 0.215, 0.36, 0.17, 0, 0.76, 0);
+  // 가방: 책가방(끈 포함) · 어깨 가방 · 서류 가방
+  const bag = rnd(), bm = P(BAGS);
+  if (bag < (style === 'student' || style === 'kid' ? 0.85 : 0.22)) {
+    add(capsuleT, bm, 0.66, 0.4, 0.46, 0, 1.23, -0.185);
+    for (const sx of [-0.1, 0.1]) add(GEO.box, bm, 0.035, 0.36, 0.02, sx * shW, 1.31, 0.112);
+  } else if (bag < 0.45) { add(GEO.box, bm, 0.07, 0.2, 0.26, 0.26 * shW, 0.98, 0.02); const st = add(GEO.box, bm, 0.025, 0.62, 0.02, 0.06, 1.24, 0.118); st.rotation.z = 0.62; }
+  else if (style === 'office' && bag < 0.75) add(GEO.box, bm, 0.06, 0.24, 0.34, -0.29, 0.74, 0.03);
   g.scale.setScalar(scale);
-  g.userData.legs = legs; g.userData.knees = knees; g.userData.arms = arms;
-  flattenSegments(g, [...legs, ...arms, ...knees]);
+  g.userData.legs = legs; g.userData.knees = knees; g.userData.arms = arms; if (hq) g.userData.elbows = elbows;
+  flattenSegments(g, [...legs, ...arms, ...knees, ...elbows]);
   return g;
 }
 export function animPed(p, phase, moving) {
@@ -2070,6 +2127,7 @@ export function sitPed(p, on = true) {
   for (const h of u.legs) h.rotation.x = on ? -1.45 : 0;
   for (const k of u.knees || []) k.rotation.x = on ? 1.45 : 0;
   for (const a of u.arms || []) a.rotation.x = on ? -0.5 : 0;
+  for (const e of u.elbows || []) e.rotation.x = on ? -1.0 : -0.08; // 앉으면 손을 무릎 위에
 }
 
 // ===== 내 캐릭터 =====

@@ -51,6 +51,19 @@ const MODS = {
   rp_gwangju: () => import('./rp_gwangju.js'),
   rp_incheon: () => import('./rp_incheon.js'),
   rp_seoul: () => import('./rp_seoul.js'),
+  rp_cheonan: () => import('./rp_cheonan.js'),
+  rp_cheongju: () => import('./rp_cheongju.js'),
+  rp_gimpo: () => import('./rp_gimpo.js'),
+  rp_gumi: () => import('./rp_gumi.js'),
+  rp_gyeongju: () => import('./rp_gyeongju.js'),
+  rp_jeju: () => import('./rp_jeju.js'),
+  rp_jeonju: () => import('./rp_jeonju.js'),
+  rp_pohang: () => import('./rp_pohang.js'),
+  rp_pyeongtaek: () => import('./rp_pyeongtaek.js'),
+  rp_sejong: () => import('./rp_sejong.js'),
+  rp_seogwipo: () => import('./rp_seogwipo.js'),
+  rp_suwon: () => import('./rp_suwon.js'),
+  rp_wonju: () => import('./rp_wonju.js'),
 };
 export function loadData(path) {
   const name = path.replace(/^.*\//, '').replace(/\.js$/, '');

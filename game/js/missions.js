@@ -92,6 +92,7 @@ export class BusRouteMission {
   }
   get title() { return this.opts.precision ? '정류장 정차 미션' : this.opts.schedule ? '승객 운송 미션' : '버스 운전 모드'; }
   start(ctx) {
+    this.no = this.route.region && this.route.name ? this.route.name : this.route.id; // 화면에 보이는 번호 (다른 도시 노선은 뒤에 붙인 도시 이름을 뺌)
     try { this.gap = new BusGap(this.route, { hour: () => (SAVE.world && SAVE.world.hour != null ? SAVE.world.hour : 12), ts: () => (SAVE.settings.realTime !== false ? 1 : SAVE.settings.timeSpeed || 1), cfg: SAVE.admin && SAVE.admin.routes ? SAVE.admin.routes[this.route.id] : null, atStart: () => this.idx === 0 }); } catch (e) { this.gap = null; }
     this.ctx = ctx;
     const R = this.route;
@@ -429,11 +430,11 @@ export class BusRouteMission {
 
     // HUD
     if (this.gap) { try { this.gap.update(dt, sim.x, sim.z, ctx.traffic, sim.heading); } catch (e) { this.gap = null; } }
-    if (this.gap && this.gap.info && this.gap.info.term && !this.depToast) { this.depToast = true; const T = this.gap.info.term; ctx.toast(`🕐 ${this.route.id}번 이번 차 <b>${T.dep} 출발</b> · 배차 ${this.gap.info.interval}분${T.next ? ` · 다음 차 ${T.next}` : ' · 막차'}${this.gap.info.first ? ' · 오늘 첫차' : ''}`, 'info', 5000); }
+    if (this.gap && this.gap.info && this.gap.info.term && !this.depToast) { this.depToast = true; const T = this.gap.info.term; ctx.toast(`🕐 ${this.no}번 이번 차 <b>${T.dep} 출발</b> · 배차 ${this.gap.info.interval}분${T.next ? ` · 다음 차 ${T.next}` : ' · 막차'}${this.gap.info.first ? ' · 오늘 첫차' : ''}`, 'info', 5000); }
     const guide = this.guide(ctx);
     const sched = this.opts.schedule && this.schedule[this.idx] !== undefined ? this.t - this.schedule[this.idx] : null;
     ctx.setMission(`
-      <div class="m-route" style="background:${this.route.color}">${this.route.id}</div>
+      <div class="m-route" style="background:${this.route.color}">${this.no}</div>
       <div class="m-body">
         <div class="m-title">${this.title} · ${this.route.name}</div>
         <div class="m-main">다음 정류장 <b>${st.name}</b> <span class="m-dist">${this.state === 'stopped' ? '정차 중' : Math.max(0, Math.round(-along)) + 'm'}</span>${this.bell ? ' <span class="bell bell-s">🔔 내려요</span>' : ''}</div>
@@ -666,9 +667,9 @@ export class BusRouteMission {
         ...(this.route.express ? [['⏩ 급행 통과 정류장', (this.stats.pass || 0) + '곳']] : []),
         ['승객 요금', `${this.stats.board}명 × ${won(busFare())} = ${won(this.stats.fare || 0)}`], ['벌금', won(this.stats.fines)],
         ...(shiftPay ? [[this.opts.shift === 'first' ? '🌅 첫차 수당' : '🌙 막차 수당', won(shiftPay)]] : []),
-        ...(this.route.real ? [['🚏 실제 노선 완주', `${this.route.id}번 · ${(ctx.save.realDone || {})[this.route.id] || 1}번째`]] : []),
+        ...(this.route.real ? [['🚏 실제 노선 완주', `${this.no}번 · ${(ctx.save.realDone || {})[this.route.id] || 1}번째`]] : []),
         ['번 돈', won(this.stats.earned)]],
-      depot: !this.opts.precision, busName: this.route.id,
+      depot: !this.opts.precision, busName: this.no,
     });
   }
   minimap() {

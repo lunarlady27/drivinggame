@@ -13,18 +13,25 @@ export { rushCurve };
 
 // 🚦 막히는 길: 시간대(출근 · 퇴근 봉우리, 주말은 덜) × 길 크기 × 실제로 자주 막히는 광주 큰길 × 길마다 조금씩 다르게
 const JAM_ROADS = ['무진대로', '상무대로', '대남대로', '금남로', '필문대로', '서암대로', '하남대로', '죽봉대로', '제봉로', '경열로', '우치로', '북문대로', '빛고을대로', '무등로', '독립로', '백제로', '군분로', '회재로', '운천로', '상무중앙로', '내방로', '화정로', '남문로', '중앙로', '첨단중앙로', '임방울대로', '광산로', '송정로', '동문대로', '서문대로'];
+// 🏙️ 서울 (강남 · 도심): 낮 내내 꽉 막혀요 — 출퇴근 봉우리뿐 아니라 아침 7시 ~ 밤 10시는 늘 가다 서다 (버스전용차로만 뚫려 있음)
+const SEOUL_JAM = ['강남대로', '테헤란로', '영동대로', '올림픽대로', '강변북로', '남부순환로', '송파대로', '반포대로', '언주로', '논현로', '도산대로', '봉은사로', '사평대로', '서초대로', '한남대로', '삼성로', '선릉로', '역삼로', '압구정로', '양재대로', '경부고속도로', '종로', '을지로', '퇴계로', '세종대로', '한강대로', '천호대로', '동작대로', '시흥대로', '마포대로'];
+export const regionJam = (reg, h, dow) => (reg === 'seoul' ? (h >= 7 && h <= 22 ? (dow === 0 || dow === 6 ? 0.66 : 0.86) : h >= 6 && h < 7 || h > 22 && h <= 23.5 ? 0.4 : 0.12) : 0);
+export const jamLevel = (reg, h, dow) => Math.max(rushCurve(h, dow), regionJam(reg, h, dow));
 const JAMC = new Map();
 export function jamOf(edge, h, dow) {
   if (!edge) return 0;
   const k = edge.id; let c = JAMC.get(k);
   if (!c) {
     const big = edge.kind === 'city' && ((edge.osm || 9) <= 3 || (edge.hw || 0) >= 7); // 큰길 (간선 · 왕복 4차로 이상)
-    const named = edge.name && JAM_ROADS.some((r) => edge.name.indexOf(r) === 0);
+    const seoul = edge.reg === 'seoul';
+    const named = edge.name && (seoul ? SEOUL_JAM : JAM_ROADS).some((r) => edge.name.indexOf(r) === 0);
     let hs = 0; const id = String(k); for (let i = 0; i < id.length; i++) hs = (hs * 31 + id.charCodeAt(i)) >>> 0;
-    c = { w: (edge.kind === 'highway' || edge.kind === 'ic' ? 0.55 : edge.kind === 'alley' ? 0.05 : big ? 0.72 : edge.kind === 'city' ? 0.3 : 0.15) + (named ? 0.35 : 0), r: 0.6 + ((hs % 1000) / 1000) * 0.8 };
+    c = seoul
+      ? { w: (edge.kind === 'highway' || edge.kind === 'ic' ? 0.8 : edge.kind === 'alley' ? 0.12 : big ? 0.95 : edge.kind === 'city' ? 0.62 : 0.3) + (named ? 0.2 : 0), r: 0.88 + ((hs % 1000) / 1000) * 0.24 }
+      : { w: (edge.kind === 'highway' || edge.kind === 'ic' ? 0.55 : edge.kind === 'alley' ? 0.05 : big ? 0.72 : edge.kind === 'city' ? 0.3 : 0.15) + (named ? 0.35 : 0), r: 0.6 + ((hs % 1000) / 1000) * 0.8 };
     JAMC.set(k, c);
   }
-  return Math.max(0, Math.min(1, rushCurve(h, dow) * c.w * c.r));
+  return Math.max(0, Math.min(1, jamLevel(edge.reg, h, dow) * c.w * c.r));
 }
 const CELL = 40;
 export const BRAND_W = { hanbit: 34, sora: 30, zenith: 10, bayern: 12, stern: 14 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
@@ -179,7 +186,7 @@ export class Traffic {
       }
       if (L.s1 - L.s0 < 6 || (L.edge.parked && !a.isBus)) continue;
       // 막히는 시간: 막히는 길에 차가 더 몰려요 (안 막히는 길 후보는 앞쪽 시도에서 자주 건너뜀)
-      if (!a.isBus && tries < 16) { const jl = jamOf(L.edge, this.hour ?? 12, this.dow); if (jl < 0.35 && Math.random() < rushCurve(this.hour ?? 12, this.dow) * 0.7) continue; }
+      if (!a.isBus && tries < 16) { const jl = jamOf(L.edge, this.hour ?? 12, this.dow); if (jl < 0.35 && Math.random() < jamLevel(L.edge.reg, this.hour ?? 12, this.dow) * 0.7) continue; }
       const s = L.s0 + 5 + Math.random() * Math.max(1, L.s1 - L.s0 - 20);
       let lane = Math.floor(Math.random() * L.n);
       if (L.bus && !a.isBus && lane === L.n - 1 && L.n > 1) lane = L.n - 2;
@@ -188,10 +195,10 @@ export class Traffic {
       if (a.isBus && !a.R && L.edge.kind === 'highway') continue;
       const p = lanePos(L, lane, s);
       const d = Math.hypot(p.x - px, p.z - pz);
-      if (jf ? d < 25 || d > 210 : d < minD || d > maxD) continue; // 막히는 길: 가까이에도 줄을 세워요 (화면 앞쪽은 아래에서 피함)
-      if (cam && d < (jf ? 90 : 260)) { const dx = p.x - cam.x, dz = p.z - cam.z; if ((dx * cam.fx + dz * cam.fz) / Math.max(1, Math.hypot(dx, dz)) > 0.35) continue; }
+      if (jf ? d < 25 || d > (this.regNow === 'seoul' ? 150 : 210) : d < minD || d > maxD) continue; // 막히는 길: 가까이에도 줄을 세워요 (화면 앞쪽은 아래에서 피함)
+      if (cam && d < (jf ? (this.regNow === 'seoul' ? 55 : 90) : 260)) { const dx = p.x - cam.x, dz = p.z - cam.z; if ((dx * cam.fx + dz * cam.fz) / Math.max(1, Math.hypot(dx, dz)) > 0.35) continue; } // 서울 정체: 앞쪽 멀리(55m 밖)에도 줄이 서 있게
       let ok = true;
-      const spc = jamOf(L.edge, this.hour ?? 12, this.dow) > 0.5 ? 8.5 : 14; // 막히는 길은 차 사이가 좁게
+      const spc = jamOf(L.edge, this.hour ?? 12, this.dow) > 0.5 ? (L.edge.reg === 'seoul' ? 7.4 : 8.5) : 14; // 막히는 길은 차 사이가 좁게
       for (const o of this.cars) if (o.active && o !== a && Math.hypot(o.x - p.x, o.z - p.z) < spc) { ok = false; break; }
       if (!ok) continue;
       this.spawnOnLink(a, L, s, lane);
@@ -260,7 +267,9 @@ export class Traffic {
     if (this.jfT <= 0) {
       this.jfT = 2;
       const px = player.cx ?? player.x, pz = player.cz ?? player.z, seen = new Set(), out = [];
-      if (rushCurve(this.hour, this.dow) > 0.45) for (let r = 0; r <= 280; r += 70) for (let k = 0; k < (r ? 8 : 1); k++) {
+      for (const e0 of edgesNear(px, pz)) { this.regNow = e0.reg; break; }
+      const rMax = this.regNow === 'seoul' ? 140 : 280; // 서울: 더 가까이에 몰아 세워 빽빽하게
+      if (jamLevel(this.regNow, this.hour, this.dow) > 0.45) for (let r = 0; r <= rMax; r += 70) for (let k = 0; k < (r ? 8 : 1); k++) {
         const an = (k / 8) * Math.PI * 2;
         for (const e of edgesNear(px + Math.cos(an) * r, pz + Math.sin(an) * r)) {
           if (seen.has(e)) continue; seen.add(e);
@@ -280,7 +289,7 @@ export class Traffic {
       for (const a of this.cars) {
         if (!a.active || a.keep) continue;
         const d = Math.hypot(a.x - (player.cx ?? player.x), a.z - (player.cz ?? player.z));
-        if (d > (a.gapOwned ? 950 : this.jamFocus && this.jamFocus.length > 4 ? 240 : 620)) {
+        if (d > (a.gapOwned ? 950 : this.jamFocus && this.jamFocus.length > 4 ? (this.regNow === 'seoul' ? 190 : 240) : 620)) {
           a.gapOwned = false; // 내 노선 앞차 · 뒷차 역할 끝
           if (active > desired) { a.active = false; a.obj.group.visible = false; active--; }
           else this.placeNear(a, player.x, player.z, cam, 150, 520);
@@ -303,7 +312,9 @@ export class Traffic {
     if (this.hazards && L.edge.bumps && this.hazards.bumpAhead(L, a.s, 22 + a.v * 1.5)) vDes = Math.min(vDes, (L.edge.school ? 15 : 20) / 3.6); // 과속방지턱 앞 감속
     if (W.toll && L.edge.kind === 'highway' && Math.abs(a.z - W.toll.z) + Math.abs(a.x - W.toll.x) < 90) vDes = Math.min(vDes, 12);
     { // 🚦 정체: 가다 서다 (속도가 물결처럼 오르내려요)
-      const jl = jamOf(L.edge, this.hour ?? 12, this.dow);
+      // 버스전용차로(가로변 맨 오른쪽 · 중앙 1차로)를 달리는 버스는 정체와 상관없이 쭉 가요
+      const inBusLane = a.isBus && ((L.cbus && a.lane === 0) || (L.bus && a.lane === L.n - 1));
+      const jl = inBusLane ? 0 : jamOf(L.edge, this.hour ?? 12, this.dow);
       if (jl > 0.3) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025); vDes *= Math.max(0.05, 1 - jl * 1.1 * (0.55 + 0.45 * (1 - wave))); }
     }
     let gap = 1e9, lv = 0;

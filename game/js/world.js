@@ -4621,20 +4621,71 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     // 바닥: 보도블록 판 + 연석 쪽 노란 점자블록
     A(GEO.box, mats.basic, mx(-0.1, -0.06, 0, 0, 0, 0, 3.3, 0.14, 7.2), 0xa7abb0);
     A(GEO.box, mats.basic, mx(1.3, 0.02, 0, 0, 0, 0, 0.4, 0.03, 5.0), 0xf2c418);
+    // 🚏 정류장 모양은 곳마다 달라요: 길 크기 · 도시 · 서는 노선 수 · 자리(해시)에 따라
+    //   std 유리 쉘터 / wing 날개 지붕(기둥 한 줄) / old 옛날 둥근 지붕 / smart 닫힌 유리방(스마트쉼터) / double 두 칸짜리 큰 쉘터 / pole 표지판 + 긴 의자만
+    const hsh = Math.abs(Math.floor(c.x * 7.3 + c.z * 3.1 + st.s * 1.7)), reg = L.edge.reg || 'gwangju';
+    const bigRd = (L.edge.osm || 9) <= 3 || L.n >= 3, minor = L.edge.kind === 'alley' || (L.n <= 1 && (L.edge.osm || 9) >= 4);
+    const nR = (st.routes || []).length;
+    const kind = isl ? 'std' : minor ? ['pole', 'old', 'pole', 'std', 'wing'][hsh % 5] : nR >= 7 && bigRd ? 'double' : bigRd && ['seoul', 'busan', 'incheon', 'daegu', 'daejeon', 'suwon'].includes(reg) && hsh % 10 < 2 ? 'smart' : ['std', 'wing', 'std', 'old', 'wing', 'std', 'wing', 'std', 'old', 'std'][hsh % 10];
+    st.shelterKind = kind;
+    const TONE = { gwangju: [0x3a4048, 0xffa23a], seoul: [0x2b3340, 0x3d8bff], busan: [0x1d4f8a, 0x6fd0ff], daegu: [0x2e6a4a, 0x9cff8a], daejeon: [0x35606e, 0xffe14d], incheon: [0x2f4f7a, 0x5ad0ff] }[reg] || [[0x3a4048, 0x4a4038, 0x2f4a44, 0x3c3f5a][hsh % 4], [0xffa23a, 0x5ad0ff, 0xfff0a0][hsh % 3]];
+    const FR = TONE[0], LED = TONE[1], adCol = [0x2e86de, 0xe84a5f, 0x1fb57a, 0xf39c12][hsh % 4];
+    const bench = (z0, len, wood = 0xa0703f) => { A(GEO.box, mats.basic, mx(-0.5, 0.5, z0, 0, 0, 0, 0.42, 0.06, len), wood); for (let zz = z0 - len / 2 + 0.2; zz <= z0 + len / 2 - 0.1; zz += Math.max(0.8, (len - 0.4) / 2)) A(GEO.box, mats.basic, mx(-0.5, 0.25, zz, 0, 0, 0, 0.06, 0.5, 0.06), 0x50565e); };
+    const board = (z0) => { A(GEO.box, mats.basic, mx(-0.83, 1.6, z0, 0, 0, 0, 0.02, 0.9, 1.1), 0xf7f8fa); A(GEO.box, mats.basic, mx(-0.82, 1.98, z0, 0, 0, 0, 0.02, 0.12, 1.1), 0x174ea6); };
+    if (kind === 'pole') {
+      // 표지판만 있는 작은 정류장: 둥근 표지 기둥 + 긴 의자 (골목 · 한적한 길)
+      A(GEO.box, mats.basic, mx(0.9, 1.3, -1.6, 0, 0, 0, 0.09, 2.6, 0.09), 0x8a9099);
+      A(GEO.box, mats.basic, mx(0.9, 2.45, -1.6, 0, 0, 0, 0.06, 0.62, 0.62), 0x174ea6);
+      A(GEO.box, mats.basic, mx(0.9, 1.75, -1.6, 0, 0, 0, 0.05, 0.6, 0.46), 0xf7f8fa);
+      bench(0.6, 1.8);
+    } else if (kind === 'old') {
+      // 옛날 정류장: 둥글게 휜 색 지붕 + 막힌 뒷벽 + 나무 의자
+      const RC = [0x2a6f9f, 0x2e8a57, 0xb5472e, 0x6a5a3a][hsh % 4];
+      for (let i = -2; i <= 2; i++) A(GEO.box, mats.basic, mx(0.05 + i * 0.44, 2.72 - Math.abs(i) * Math.abs(i) * 0.06, 0, 0, 0, -i * 0.13, 0.5, 0.06, 4.4), RC);
+      for (const zz of [-2.0, 2.0]) { A(GEO.box, mats.basic, mx(-0.85, 1.3, zz, 0, 0, 0, 0.1, 2.6, 0.1), 0x6b7078); A(GEO.box, mats.basic, mx(0.9, 1.3, zz, 0, 0, 0, 0.08, 2.6, 0.08), 0x6b7078); }
+      A(GEO.box, mats.basic, mx(-0.86, 1.25, 0, 0, 0, 0, 0.05, 1.9, 4.0), 0xd9d4c4);
+      A(GEO.box, mats.basic, mx(-0.83, 1.5, -0.9, 0, 0, 0, 0.02, 1.0, 1.5), adCol);
+      bench(0.2, 3.2, 0x8a5a30); board(1.3);
+    } else if (kind === 'wing') {
+      // 날개 지붕: 뒤쪽 기둥 한 줄 + 앞으로 뻗은 기울어진 유리 지붕 (요즘 얇은 쉘터)
+      A(GEO.box, mats.basic, mx(0.15, 2.72, 0, 0, 0, 0.09, 2.5, 0.07, 4.6), FR);
+      A(GEO.box, mats.glassWall, mx(0.25, 2.66, 0, 0, 0, 0.09, 2.1, 0.03, 4.3));
+      for (const zz of [-1.9, 0, 1.9]) A(GEO.box, mats.basic, mx(-0.8, 1.3, zz, 0, 0, 0, 0.14, 2.6, 0.14), FR);
+      A(GEO.box, mats.glassWall, mx(-0.82, 1.35, 0, 0, 0, 0, 0.03, 1.9, 3.7));
+      A(GEO.box, mats.basic, mx(1.3, 2.84, 0, 0, 0, 0, 0.03, 0.16, 4.4), 0x15181c); A(GEO.box, mats.basic, mx(1.32, 2.84, 0, 0, 0, 0, 0.01, 0.09, 4.1), LED);
+      bench(-0.4, 2.6, 0xb9bec4); board(1.35);
+    } else if (kind === 'smart') {
+      // 스마트쉼터: 사방이 유리인 닫힌 방 (냉난방) + 두꺼운 지붕 + 문틀 + 안내 화면
+      A(GEO.box, mats.basic, mx(0.05, 2.75, 0, 0, 0, 0, 2.3, 0.22, 5.4), 0xf1f3f5); A(GEO.box, mats.basic, mx(0.05, 2.88, 0, 0, 0, 0, 2.0, 0.04, 5.0), 0x1c2430);
+      for (const [xx, zz] of [[-0.95, -2.6], [-0.95, 2.6], [1.05, -2.6], [1.05, 2.6], [1.05, -0.6], [1.05, 0.6]]) A(GEO.box, mats.basic, mx(xx, 1.33, zz, 0, 0, 0, 0.1, 2.66, 0.1), 0xf1f3f5);
+      A(GEO.box, mats.glassWall, mx(-0.95, 1.4, 0, 0, 0, 0, 0.03, 2.4, 5.1)); A(GEO.box, mats.glassWall, mx(0.05, 1.4, -2.6, 0, 0, 0, 1.9, 2.4, 0.03)); A(GEO.box, mats.glassWall, mx(0.05, 1.4, 2.6, 0, 0, 0, 1.9, 2.4, 0.03));
+      A(GEO.box, mats.glassWall, mx(1.05, 1.4, -1.6, 0, 0, 0, 0.03, 2.4, 1.9)); A(GEO.box, mats.glassWall, mx(1.05, 1.4, 1.6, 0, 0, 0, 0.03, 2.4, 1.9));
+      A(GEO.box, mats.basic, mx(1.07, 2.5, 0, 0, 0, 0, 0.03, 0.2, 5.2), 0x15181c); A(GEO.box, mats.basic, mx(1.09, 2.5, 0, 0, 0, 0, 0.01, 0.12, 4.8), LED);
+      A(GEO.box, mats.basic, mx(-0.9, 1.55, -1.5, 0, 0, 0, 0.04, 1.0, 1.5), 0x0f1c2e); A(GEO.box, mats.basic, mx(-0.87, 1.55, -1.5, 0, 0, 0, 0.01, 0.84, 1.34), 0x5ad0ff);
+      bench(1.0, 2.6, 0xd8dce0); board(2.0);
+    } else if (kind === 'double') {
+      // 큰 정류장: 두 칸 이어 붙인 긴 쉘터 (노선이 많이 서는 곳) + 광고판 2개
+      A(GEO.box, mats.basic, mx(0.1, 2.8, 0, 0.05, 0, 0, 2.4, 0.16, 7.0), FR); A(GEO.box, mats.basic, mx(0.1, 2.7, 0, 0.05, 0, 0, 2.3, 0.03, 6.9), 0xeef1f4);
+      A(GEO.box, mats.basic, mx(1.27, 2.76, 0, 0, 0, 0, 0.04, 0.24, 6.8), 0x15181c); A(GEO.box, mats.basic, mx(1.295, 2.76, 0, 0, 0, 0, 0.01, 0.13, 6.4), LED);
+      for (const zz of [-3.3, 0, 3.3]) { A(GEO.box, mats.basic, mx(-0.85, 1.35, zz, 0, 0, 0, 0.13, 2.7, 0.13), FR); A(GEO.box, mats.basic, mx(0.98, 1.35, zz, 0, 0, 0, 0.07, 2.7, 0.07), FR); }
+      A(GEO.box, mats.glassWall, mx(-0.86, 1.45, 0, 0, 0, 0, 0.03, 2.3, 6.5));
+      for (const zz of [-3.35, 3.35]) { A(GEO.box, mats.basic, mx(-0.1, 1.3, zz, 0, 0, 0, 1.3, 1.9, 0.12), 0x2a2f36); A(GEO.box, mats.basic, mx(-0.1, 1.3, zz - Math.sign(zz) * 0.07, 0, 0, 0, 1.15, 1.7, 0.02), 0xfff6e2); A(GEO.box, mats.basic, mx(-0.1, 1.55, zz - Math.sign(zz) * 0.085, 0, 0, 0, 0.9, 0.6, 0.01), zz < 0 ? adCol : 0x8a5ad0); }
+      bench(-1.4, 2.6); bench(1.6, 2.4); A(GEO.box, mats.basic, mx(-0.5, 0.5, -2.4, 0, 0, 0, 0.42, 0.07, 0.8), 0xff7a2a); board(0.1);
+    } else {
     // 지붕: 두꺼운 캐노피 (위 진회색 · 아래 흰색) + 앞쪽 LED 노선 띠
-    A(GEO.box, mats.basic, mx(0.1, 2.78, 0, 0.06, 0, 0, 2.3, 0.14, 4.8), 0x3a4048);
+    A(GEO.box, mats.basic, mx(0.1, 2.78, 0, 0.06, 0, 0, 2.3, 0.14, 4.8), FR);
     A(GEO.box, mats.basic, mx(0.1, 2.69, 0, 0.06, 0, 0, 2.2, 0.03, 4.7), 0xeef1f4);
     A(GEO.box, mats.basic, mx(1.22, 2.74, 0, 0, 0, 0, 0.04, 0.22, 4.6), 0x15181c);
-    A(GEO.box, mats.basic, mx(1.245, 2.74, 0, 0, 0, 0, 0.01, 0.12, 4.3), 0xffa23a);
+    A(GEO.box, mats.basic, mx(1.245, 2.74, 0, 0, 0, 0, 0.01, 0.12, 4.3), LED);
     // 기둥 (뒤쪽 두 개 + 앞 가는 두 개)
-    for (const zz of [-2.2, 2.2]) { A(GEO.box, mats.basic, mx(-0.85, 1.35, zz, 0, 0, 0, 0.12, 2.7, 0.12), 0x3a4048); A(GEO.box, mats.basic, mx(0.95, 1.35, zz, 0, 0, 0, 0.07, 2.7, 0.07), 0x3a4048); }
+    for (const zz of [-2.2, 2.2]) { A(GEO.box, mats.basic, mx(-0.85, 1.35, zz, 0, 0, 0, 0.12, 2.7, 0.12), FR); A(GEO.box, mats.basic, mx(0.95, 1.35, zz, 0, 0, 0, 0.07, 2.7, 0.07), FR); }
     // 뒷벽 유리 + 한쪽 옆벽 유리
     A(GEO.box, mats.glassWall, mx(-0.86, 1.45, 0, 0, 0, 0, 0.03, 2.3, 4.3));
     A(GEO.box, mats.glassWall, mx(-0.1, 1.45, 2.2, 0, 0, 0, 1.4, 2.3, 0.03));
     // 광고판 (불 켜진 옆 패널)
     A(GEO.box, mats.basic, mx(-0.1, 1.3, -2.25, 0, 0, 0, 1.3, 1.9, 0.12), 0x2a2f36);
     A(GEO.box, mats.basic, mx(-0.1, 1.3, -2.18, 0, 0, 0, 1.15, 1.7, 0.02), 0xfff6e2);
-    A(GEO.box, mats.basic, mx(-0.1, 1.55, -2.165, 0, 0, 0, 0.9, 0.6, 0.01), [0x2e86de, 0xe84a5f, 0x1fb57a, 0xf39c12][Math.floor(Math.abs(c.x * 7 + c.z * 3)) % 4]);
+    A(GEO.box, mats.basic, mx(-0.1, 1.55, -2.165, 0, 0, 0, 0.9, 0.6, 0.01), adCol);
     // 의자: 금속 다리 + 나무 판 + 주황 온열의자
     A(GEO.box, mats.basic, mx(-0.5, 0.5, 0.5, 0, 0, 0, 0.42, 0.06, 2.4), 0xa0703f);
     A(GEO.box, mats.basic, mx(-0.5, 0.5, -1.2, 0, 0, 0, 0.42, 0.07, 0.9), 0xff7a2a);
@@ -4642,6 +4693,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     A(GEO.box, mats.basic, mx(-0.72, 0.8, 0.0, 0, 0, 0, 0.04, 0.5, 3.6), 0x8f6236);
     // 노선 안내판 (뒷벽 안쪽)
     A(GEO.box, mats.basic, mx(-0.83, 1.6, 1.3, 0, 0, 0, 0.02, 0.9, 1.1), 0xf7f8fa);
+    A(GEO.box, mats.basic, mx(-0.82, 1.98, 1.3, 0, 0, 0, 0.02, 0.12, 1.1), 0x174ea6);
+    }
     if (isl) {
       // 도로 가운데 승강장 섬: 길게 깔린 바닥 + 차도 쪽 안전 난간 + 양 끝 경사로
       const IW = LANE_W - 0.25;
@@ -4653,7 +4706,6 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const ic = LP(L, st.s - 1, curb + IW / 2);
       addOB(ic.x, ic.z, IW / 2, 14, L.heading, 'median');
     }
-    A(GEO.box, mats.basic, mx(-0.82, 1.98, 1.3, 0, 0, 0, 0.02, 0.12, 1.1), 0x174ea6);
     if (!shelterStatOpen) { into.build(g); scene.add(g); }
     const sp = LP(L, st.s + 1.6, curb + 0.45);
     // 앞 · 뒤 두 장을 한 덩어리로, 글자는 가까이 올 때만 그림 (메모리 절약)
@@ -4663,7 +4715,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     if (!onAnyRoad(c.x, c.z, L.edge)) addOBox(c.x, c.z, 0.9, 2.2, L.heading, 'shelter');
     st.wait = LP(L, st.s - 0.5, curb + 0.9);
     // 도착 안내 전광판 자리 (지붕 아래 앞쪽 끝, 도로를 따라 보이게)
-    { const h = L.heading, lx = 0.25, lz = 1.55; st.bisAt = { x: c.x + lx * Math.cos(h) + lz * Math.sin(h), y: 0.15 + 2.1, z: c.z - lx * Math.sin(h) + lz * Math.cos(h), ry: h }; }
+    if (st.shelterKind === 'pole') st.bisAt = null; else { const h = L.heading, lx = 0.25, lz = 1.55; st.bisAt = { x: c.x + lx * Math.cos(h) + lz * Math.sin(h), y: 0.15 + 2.1, z: c.z - lx * Math.sin(h) + lz * Math.cos(h), ry: h }; }
   }
 
   // ---------- 나무 ----------
@@ -4915,7 +4967,7 @@ function realRoute(r) {
 }
 // 지역 노선 정의 → 노선 자료 (지도를 받기 전에도 목록에 보이게)
 function regionRoutes(def, withReal) {
-  const real = withReal ? (def.real || []).map(([type, id, dest]) => ({ type, id, name: id, dest, company: def.id === 'seoul' ? 's_hg' : 'd_hb', ll: null, real: true, region: def.id, regionName: def.name, color: ROUTE_COLORS[type], livery: BUS_TYPES[type].livery, express: BUS_TYPES[type].stopEvery > 1 })) : [];
+  const real = withReal ? (def.real || []).map(([type, id, dest]) => ({ type, id, name: id.length > def.name.length && id.endsWith(def.name) ? id.slice(0, -def.name.length) : id, dest, company: def.id === 'seoul' ? 's_hg' : 'd_hb', ll: null, real: true, region: def.id, regionName: def.name, color: ROUTE_COLORS[type], livery: BUS_TYPES[type].livery, express: BUS_TYPES[type].stopEvery > 1 })) : [];
   return real.concat((def.routes || []).map(([type, id, name, dest, co, ll]) => ({ type, id, name, dest, company: co, ll, region: def.id, regionName: def.name, color: ROUTE_COLORS[type], livery: BUS_TYPES[type].livery, express: BUS_TYPES[type].stopEvery > 1 })));
 }
 // 어린이 보호구역 재질 (빨간 노면 · 표지판)

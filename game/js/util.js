@@ -93,7 +93,9 @@ function geoKey(g, mat) {
   let h = 2166136261 >>> 0, n = 0;
   for (const name of ['position', 'color', 'uv']) {
     const a = g.attributes[name]; if (!a) continue; const arr = a.array; n += arr.length;
-    for (let i = 0; i < arr.length; i += 3) { h ^= Math.round(arr[i] * 1000) | 0; h = Math.imul(h, 16777619) >>> 0; }
+    // 모든 좌표를 다 봐요 — 예전엔 세 칸씩 건너뛰어 x 만 봤고, 그래서 폭은 같고 높이 · 길이만 다른 차(시내버스 ↔ 고속버스)의
+    //  운전석 부품이 서로 '같은 모양'으로 잘못 묶여, 고속버스 대시보드 · 계기판 집이 엉뚱한 자리(바닥 아래)에 가 있었어요
+    for (let i = 0; i < arr.length; i++) { h ^= Math.round(arr[i] * 1000) | 0; h = Math.imul(h, 16777619) >>> 0; }
   }
   return mat.uuid + ':' + n + ':' + h;
 }
