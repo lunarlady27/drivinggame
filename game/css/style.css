@@ -85,7 +85,8 @@ h3 { font-size: 15px; color: var(--muted); margin: 14px 0 8px; font-weight: 700;
 .brand { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px 10px; }
 .brand i { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-weight: 900; color: #fff; flex: none; }
 .brand b { display: block; font-size: 14px; } .brand small { display: block; font-size: 11px; color: var(--muted); }
-#shop-list, .g-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; align-content: start; max-height: 66vh; overflow: auto; padding-right: 4px; }
+@media (min-width: 901px) { #shop-list { position: sticky; top: 0; } }
+#shop-list, .g-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; align-content: start; max-height: calc(100vh - 140px); overflow: auto; padding-right: 4px; }
 .vcard { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px; }
 .vcard b { font-size: 16px; } .vcard small { color: var(--muted); font-size: 12px; } .vcard .ref { color: #7fbab3; }
 .vcard em { font-style: normal; font-weight: 800; color: var(--warn); margin-top: 4px; }

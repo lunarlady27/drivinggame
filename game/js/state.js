@@ -1,5 +1,7 @@
-import { BY_ID, trimStd, setCustomBrand } from './data.js';
+import { BY_ID, trimStd, setCustomBrand, optAlso } from './data.js';
 import { randomPlate } from './models.js';
+import { TRIM_FIX } from './trimfix.js';
+import { REAL } from './realcars.js';
 
 const KEY = 'hanbit_drive_save_v1';
 export const S = {
@@ -26,7 +28,7 @@ export function newOwned(id, opts = {}) {
     wheel: 'std', plate: randomPlate(spec.type === 'bus' ? 'bus' : 'car'),
     tune: { engine: 0, brake: 0, handling: 0 },
     livery: spec.livery || 'teal', company: '광주 시내버스', fuel: 100,
-    trim: 0, opts: [],
+    trim: 0, opts: [], tv: 2,
     ...opts,
   };
 }
@@ -35,7 +37,8 @@ export function hasOpt(own, id) {
   if (!own) return false;
   const spec = BY_ID[own.id]; if (!spec) return false;
   if (spec.type === 'bus') return id !== 'roof';
-  return (own.opts || []).includes(id) || trimStd(spec, own.trim || 0).includes(id);
+  const has = (k) => (own.opts || []).includes(k) || trimStd(spec, own.trim || 0).includes(k), al = optAlso(id, spec);
+  return has(id) || (!!al && has(al));
 }
 export const trimName = (own) => { const spec = BY_ID[own.id]; const t = spec?.trims?.[own.trim || 0]; return t ? (spec.trims.some((x) => x.pt !== t.pt) ? t.pt + ' ' : '') + t.n : ''; };
 
@@ -53,6 +56,18 @@ export function load() {
   } catch (e) { /* 저장소 사용 불가 */ }
   fixup();
 }
+// 실제 가격표로 트림 표가 바뀌기 전에 산 차 → 같은 이름의 새 트림으로 · 갖고 있던 기본 옵션은 그대로
+function fixTrims() {
+  if (!REAL) return;
+  for (const o of S.owned) {
+    if (o.tv === 2) continue;
+    o.tv = 2;
+    const spec = BY_ID[o.id], r = (TRIM_FIX[o.id] || '').split('|')[o.trim || 0];
+    if (!spec || spec.type === 'bus' || !r) continue;
+    const [ti, add] = r.split(':'), list = add ? add.split(',') : [];
+    o.trim = Number(ti); o.opts = [...new Set([...(o.opts || []), ...list])];
+  }
+}
 function fixup() {
   if (!S.owned.length) {
     // 처음 시작: 모닝 1대 지급 (헤드업 디스플레이·고속도로 주행 보조 2 포함)
@@ -64,6 +79,7 @@ function fixup() {
     S.optV = 1;
     S.owned.forEach((o, i) => { if (!Array.isArray(o.opts)) { o.opts = ['hda2']; o.trim = 0; if (i === 0) o.opts.push('hud'); } });
   }
+  fixTrims();
   if (!S.owned.find((o) => o.uid === S.current)) S.current = S.owned[0].uid;
   if (!S.mp || typeof S.mp !== 'object') S.mp = { name: '', ch: 1 };
   if (!S.avatar || typeof S.avatar !== 'object') S.avatar = { skin: '#f1d0b5', hair: '#1a1410', style: 'short', top: '#f4f4f2', bottom: '#111214' };

@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { W } from './world.js';
 import { basemap } from './mapdraw.js';
 import { TURN_WORD } from './nav.js';
+import { STORE } from './data.js';
 
-const STORE = true; // 가상 이름 고정
+// STORE = 가상 이름 판 (realcars.js 의 REAL 로 바꿔요)
 // 화면 테마 (이름은 스토어판에서 가상 이름으로 바뀌어요)
 export const HU = {
   pleos: { name: 'Pleos Connect', store: '한빛 링크 2', accent: '#3b82f6', accent2: '#22c3a6', dark: { bg: '#0f141a', land: '#1a222b', road: '#56616d', alley: '#3c4650', casing: '#0b0f13', hwy: '#d9a640', text: '#e8edf2', sub: '#8a97a5', card: 'rgba(24,31,40,.92)' }, light: { bg: '#e9edf1', land: '#f4f6f8', road: '#ffffff', alley: '#fbfbfc', casing: '#c9d0d8', hwy: '#f2c25b', text: '#18202a', sub: '#5d6976', card: 'rgba(255,255,255,.94)' }, layout: 'full' },
@@ -12,7 +13,7 @@ export const HU = {
   ccnc_k: { name: 'ccNC', store: '소라 커넥트', accent: '#5fb7ff', accent2: '#e8e8e8', dark: { bg: '#101113', land: '#1a1c1f', road: '#676c73', alley: '#41454b', casing: '#0a0b0c', hwy: '#c9a050', text: '#f1f2f3', sub: '#9a9ea4', card: 'rgba(22,23,26,.93)' }, light: { bg: '#e6e8ea', land: '#f2f3f4', road: '#ffffff', alley: '#f8f9fa', casing: '#c2c6cb', hwy: '#eec46a', text: '#16191d', sub: '#5c636b', card: 'rgba(255,255,255,.95)' }, layout: 'split' },
   bmw: { name: 'iDrive', store: '벨덴 드라이브', accent: '#1c69d4', accent2: '#7fb2ff', dark: { bg: '#05080d', land: '#0f151d', road: '#59636e', alley: '#363f49', casing: '#020304', hwy: '#c79a42', text: '#eef3f8', sub: '#8392a3', card: 'rgba(10,16,24,.9)' }, layout: 'tiles' },
 };
-const PLEOS_CARS = new Set(['hb_grandia', 'hb_adel']); // 2026년 신형 그랜저 · 아반떼: 차세대 화면
+const PLEOS_CARS = new Set(['hb_grandia', 'hb_adel', 'hb_tour', 'hb_santaro']); // 2026년 신형 그랜저 · 아반떼 · 투싼 · 싼타페: 차세대 화면
 export function huTheme(spec) {
   if (!spec) return 'ccnc_h';
   if (spec.brand === 'bayern') return 'bmw';
@@ -20,7 +21,8 @@ export function huTheme(spec) {
   if (PLEOS_CARS.has(spec.id)) return 'pleos';
   return 'ccnc_h';
 }
-export const huName = (id) => (STORE ? HU[id].store : HU[id].name);
+const BR_HU = { zenith: 'ccIC', stern: 'MBUX', volta: '터치스크린', kgm: 'KGM 링크' }; // 화면 이름 (글자만)
+export const huName = (id, spec) => (STORE ? HU[id].store : (spec && BR_HU[spec.brand]) || HU[id].name);
 export const huAccent = (id) => HU[id].accent;
 
 // 도로 격자 (빨리 찾기)
@@ -59,7 +61,7 @@ function turnGlyph(g, t, x, y, s, col) {
 const fmtD = (m) => (m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.max(0, Math.round(m / 10) * 10) + 'm');
 const T = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t);
 
-export function makeHeadUnit(theme = 'ccnc_h', wide = false) {
+export function makeHeadUnit(theme = 'ccnc_h', wide = false, spec = null) {
   const TH = HU[theme] || HU.ccnc_h;
   const CW = 1280, CH = wide ? 448 : 720;
   const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
@@ -230,7 +232,7 @@ export function makeHeadUnit(theme = 'ccnc_h', wide = false) {
       g.fillStyle = C.card; g.fillRect(0, 0, CW, bar);
       g.fillStyle = C.text; g.font = `700 ${wide ? 24 : 28}px sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(clock(s.hour), 24, bar / 2);
       g.textAlign = 'right'; g.fillStyle = C.sub; g.fillText(`📶 LTE  ${Math.round(s.outTemp ?? 18)}°C`, CW - 24, bar / 2);
-      g.textAlign = 'center'; g.fillStyle = TH.accent; g.fillText(huName(theme), CW / 2, bar / 2);
+      g.textAlign = 'center'; g.fillStyle = TH.accent; g.fillText(huName(theme, spec), CW / 2, bar / 2);
       const bb = wide ? 52 : 64;
       map(s, C, 0, bar, mw, CH - bar - bb, mw * 0.5, bar + (CH - bar - bb) * 0.72);
       turnCard(s, C, 16, bar + 16, Math.min(470, mw - 32));

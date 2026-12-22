@@ -85,7 +85,8 @@ h3 { font-size: 15px; color: var(--muted); margin: 14px 0 8px; font-weight: 700;
 .brand { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px 10px; }
 .brand i { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-weight: 900; color: #fff; flex: none; }
 .brand b { display: block; font-size: 14px; } .brand small { display: block; font-size: 11px; color: var(--muted); }
-#shop-list, .g-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; align-content: start; max-height: 66vh; overflow: auto; padding-right: 4px; }
+@media (min-width: 901px) { #shop-list { position: sticky; top: 0; } }
+#shop-list, .g-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; align-content: start; max-height: calc(100vh - 140px); overflow: auto; padding-right: 4px; }
 .vcard { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px; }
 .vcard b { font-size: 16px; } .vcard small { color: var(--muted); font-size: 12px; } .vcard .ref { color: #7fbab3; }
 .vcard em { font-style: normal; font-weight: 800; color: var(--warn); margin-top: 4px; }
@@ -495,7 +496,7 @@ body.pads #busride { top: 244px; }
 .mt-bar { position: absolute; right: 18px; top: 92px; display: flex; flex-direction: column; gap: 8px; }
 .mt-bar button { background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.25); padding: 10px 14px; border-radius: 12px; font-weight: 800; }
 #prompt { pointer-events: auto; cursor: pointer; }
-body.riding #wheelpad, body.riding #pedals, body.riding #gearsel, body.riding #ctrlbar, body.riding #hudspeed { display: none !important; }
+body.riding #wheelpad, body.riding #blinkpad, body.riding #pedals, body.riding #gearsel, body.riding #ctrlbar, body.riding #hudspeed { display: none !important; }
 /* ===== 운전 보조 (SCC · 자율주행) ===== */
 .adbtn { font-weight: 800; background: rgba(10,18,26,.8); border: 1px solid rgba(255,255,255,.18); }
 .adbtn.on { background: linear-gradient(135deg, #18b86a, #0e8a4d); border-color: #4fe39a; color: #fff; }
@@ -692,7 +693,7 @@ body.compact #toasts { top: 90px; }
 body.tiny #camname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.tiny #mission { max-width: 300px; }
 body.tiny #mission .m-route { display: none; }
-body.compact #wheelpad, body.compact #pedals { zoom: var(--uz, 1); }
+body.compact #wheelpad, body.compact #blinkpad, body.compact #pedals { zoom: var(--uz, 1); }
 body.compact #ctrlbar, body.compact #gearsel { zoom: var(--tz, 1); }
 
 /* 정비소 · 세차 */
@@ -833,24 +834,7 @@ body.stage #skypop { display: none !important; }
 body[data-state="play"] #hanpanHome { display: none !important; }
 body.compact #mission { transition: left .2s, top .2s; }
 
-/* 📹 후방 카메라 · 서라운드뷰 */
-#camview { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
-#camview.hidden { display: none; }
-#camview .cv-pane { position: absolute; border: 2px solid rgba(255,255,255,.85); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.45); overflow: hidden; }
-#camview .cv-pane > span { position: absolute; left: 6px; top: 4px; font: 700 11px sans-serif; color: #fff; background: rgba(0,0,0,.5); padding: 1px 6px; border-radius: 6px; }
-#camview .cv-car { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(54,163,255,.0); }
-#camview svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-#camview svg path { fill: none; stroke-width: 1.1; vector-effect: non-scaling-stroke; }
-#camview svg path { stroke-width: 3px; }
-#camview .g-far { stroke: #2ee06a; } #camview .g-mid { stroke: #ffd43b; } #camview .g-near { stroke: #ff4d3d; }
-#camview .g-side { stroke: rgba(255,255,255,.75); stroke-dasharray: 6 5; } #camview .g-path { stroke: #36d1c4; }
-#camview .cv-dist { position: absolute; right: 8px; bottom: 6px; font: 800 18px sans-serif; color: #fff; text-shadow: 0 1px 4px #000; font-style: normal; }
-#camview.warn .cv-rear { border-color: #ffd43b; } #camview.stop .cv-rear { border-color: #ff4d3d; animation: cvBlink .4s steps(2) infinite; }
-#camview.stop .cv-dist { color: #ff6b5a; }
 @keyframes cvBlink { 50% { border-color: transparent; } }
-#camview.inscreen .cv-pane { border-width: 1px; border-radius: 4px; box-shadow: none; }
-#camview.inscreen .cv-pane > span { font-size: 9px; }
-#camview.inscreen .cv-dist { font-size: 13px; }
 
 /* ⚠️ 전방 충돌 경고: 화면 가장자리가 빨갛게 */
 body.fcw #game::after { content: ''; }
@@ -937,7 +921,6 @@ body:not([data-state="play"]) #hanpanHome { left: 16px !important; right: auto !
 .t2-brand small { display: block; margin-top: 2px; font-size: 12px; letter-spacing: 3px; color: rgba(190,225,240,.7); }
 @media (max-width: 1150px) { .t2-brand { top: auto; bottom: 96px; left: auto; right: 24px; transform: none; text-align: right; } .t2-brand b { font-size: 22px; letter-spacing: 4px; } }
 @media (max-width: 900px), (max-height: 520px) { .t2-brand { display: none; } }
-#camview.lite .cv-top { display: none; }
 
 /* ===================== 🚌 내 버스회사 키우기 ===================== */
 .t2-career { position: relative; } .t2-career em { position: absolute; left: 100%; margin-left: 6px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 11px; font-weight: 800; white-space: nowrap; background: #ffb020; color: #222; padding: 2px 7px; border-radius: 8px; }
@@ -991,17 +974,6 @@ body.tfull #s-title .t3-home { display: none; }
 .bs-fuel button.sel { background: #2f8cff; border-color: #2f8cff; } .bs-fuel small { width: 100%; color: var(--muted); }
 
 /* ===== 버스 BIS 단말기 (오른쪽 위) — 앞차 · 그다음 앞차 · 뒷차 ===== */
-#bisdock { position: absolute; right: 12px; top: 96px; width: 270px; z-index: 7; pointer-events: none; font-family: 'Noto Sans KR', sans-serif;
-  background: linear-gradient(180deg, #0b1117, #05080b); border: 2px solid #2a3540; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.04); color: #dfeaf2; overflow: hidden; }
-#bisdock .bd-top { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #111a22; border-bottom: 1px solid #22303c; }
-#bisdock .bd-no { font-weight: 900; font-size: 18px; padding: 1px 9px; border-radius: 7px; color: #fff; }
-#bisdock .bd-clock { margin-left: auto; font: 800 18px/1 'Noto Sans Mono', monospace; color: #7fe0ff; letter-spacing: 1px; }
-#bisdock .bd-next { padding: 6px 10px 4px; font-size: 13px; color: #8ea3b3; } #bisdock .bd-next b { display: block; color: #ffd43b; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#bisdock .bd-row { display: grid; grid-template-columns: 74px 1fr auto; align-items: baseline; gap: 6px; padding: 5px 10px; border-top: 1px solid #16212b; font-size: 13px; }
-#bisdock .bd-row i { font-style: normal; color: #8ea3b3; font-weight: 700; } #bisdock .bd-row b { font-size: 22px; font-weight: 900; font-family: 'Noto Sans Mono', monospace; } #bisdock .bd-row small { color: #8ea3b3; }
-#bisdock .bd-row.ok b { color: #2ee06a; } #bisdock .bd-row.close b { color: #ff6b5a; } #bisdock .bd-row.far b { color: #ffb21a; } #bisdock .bd-row.depot b { color: #8fb3ff; font-size: 16px; }
-#bisdock .bd-adv { padding: 7px 10px; font-weight: 800; font-size: 13px; background: #0f1f17; color: #8ff0c8; } #bisdock .bd-adv.slow { background: #2a1d0c; color: #ffcf7a; } #bisdock .bd-adv.hurry { background: #2a1212; color: #ff9a8a; }
-#bisdock .bd-real { font-size: 11px; color: #7fe0ff; }
 body.busroute #mission .m-gap { display: none; }
 
 /* ===== 📢 방송 판 ===== */
@@ -1045,8 +1017,6 @@ body.isbus #btn-sw { display: inline-flex; }
 #swpanel button.on .lamp { background: #ffb000; box-shadow: 0 0 6px #ffb000; }
 body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transform-origin: top center; }
 /* BIS 단말기: 배차실 문자 */
-#bisdock .bd-msg { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 210, 60, .12); border: 1px solid rgba(255, 210, 60, .35); color: #ffe7a0; font-size: 12px; line-height: 1.35; animation: bdmsg 1s ease 2; }
-#bisdock .bd-msg i { display: block; font-style: normal; color: #ffc93c; font-weight: 800; font-size: 11px; }
 @keyframes bdmsg { 50% { background: rgba(255, 210, 60, .35); } }
 /* 판매점: 엔진 성능 · 시트 고르기 */
 .ptrow .ptperf { margin-left: auto; color: #7fd6c9; font-weight: 700; }
@@ -1056,8 +1026,6 @@ body.short #swpanel { top: 48px; transform: translateX(-50%) scale(.86); transfo
 .scols .scol i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); }
 .scols .scol.sel { border-color: #3fd1c0; background: rgba(63,209,192,.14); font-weight: 800; }
 .seatbox { margin-bottom: 12px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04); }
-#btn-gap small { font-size: 10px; margin-left: 2px; }
-#btn-gap.ping { animation: gapPing .8s ease infinite; }
 @keyframes gapPing { 50% { box-shadow: 0 0 0 3px #ffc93c; } }
 /* 수동 변속: H자 기어판 (고상 버스) + 클러치 페달 */
 #mshift { position: absolute; left: 1.5vw; top: 31vh; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: auto; z-index: 6; }
@@ -1896,3 +1864,16 @@ body.hud-s #tr-more #btn-scc { font-size: 13px; font-weight: 800; }
 #mshift .hg.g6 [data-hg="R"] { grid-column: 1; grid-row: 1; } #mshift .hg.g6 [data-hg="1"] { grid-column: 2; grid-row: 1; } #mshift .hg.g6 [data-hg="3"] { grid-column: 3; grid-row: 1; } #mshift .hg.g6 [data-hg="5"] { grid-column: 4; grid-row: 1; }
 #mshift .hg.g6 [data-hg="2"] { grid-column: 2; grid-row: 3; } #mshift .hg.g6 [data-hg="4"] { grid-column: 3; grid-row: 3; } #mshift .hg.g6 [data-hg="6"] { grid-column: 4; grid-row: 3; }
 #mshift .hg.g6 button.n { grid-column: 2 / 4; grid-row: 2; justify-self: center; width: 44px; } #mshift .hg.g6 .hbar { grid-column: 1 / 5; }
+
+/* ===== 깜빡이: 왼쪽 핸들 바로 위 (유리 느낌 버튼 두 개) ===== */
+#blinkpad { position: absolute; left: 1.5vw; bottom: calc(min(27vw, 52vh) - 7vh + 0.8vh); width: min(27vw, 52vh); height: max(44px, 7.6vh); display: flex; justify-content: space-between; pointer-events: auto; z-index: 3; }
+#blinkpad.hidden { display: none; }
+#blinkpad button { width: 40%; height: 100%; padding: 0; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; color: rgba(222,234,242,.9); display: grid; place-items: center; touch-action: manipulation;
+  background: linear-gradient(180deg, rgba(74,86,98,.88) 0%, rgba(30,37,45,.9) 48%, rgba(14,18,23,.93) 100%); box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -8px 14px rgba(0,0,0,.35); transition: transform .08s, box-shadow .12s, background .12s, color .12s; }
+#blinkpad button svg { width: 46%; height: 58%; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+#blinkpad button:active { transform: scale(.95); }
+#blinkpad button.on { color: #f2fff6; border-color: rgba(150,255,190,.85); background: linear-gradient(180deg, #57f39a 0%, #18c062 50%, #0b8c43 100%); box-shadow: 0 0 22px rgba(46,224,106,.75), 0 6px 16px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.6); }
+body.pads #ctrlbar button.blink { display: none; }
+body.pads.onfoot #blinkpad { display: none; }
+/* 아주 낮은 화면(휴대폰 가로): 모드 고르기를 '바로 출발' 오른쪽으로 (버튼을 가리지 않게) */
+@media (max-height: 460px) and (min-width: 641px) { .t5-mode { left: 262px; bottom: 134px; width: 270px; } }

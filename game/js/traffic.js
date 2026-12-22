@@ -34,7 +34,7 @@ export function jamOf(edge, h, dow) {
   return Math.max(0, Math.min(1, jamLevel(edge.reg, h, dow) * c.w * c.r));
 }
 const CELL = 40;
-export const BRAND_W = { hanbit: 38, sora: 34, zenith: 8, bayern: 7, stern: 8, volta: 4 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
+export const BRAND_W = { hanbit: 38, sora: 34, zenith: 8, bayern: 7, stern: 8, volta: 6, kgm: 3 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
 function randomCarSpec() {
   const tot = Object.values(BRAND_W).reduce((a, b) => a + b, 0);
   let r = Math.random() * tot, brand = 'hanbit';

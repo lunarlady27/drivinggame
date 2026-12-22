@@ -1,4 +1,5 @@
 import { toXZ, DONGS } from './gwangju.js';
+import { REAL, REAL_BRAND, REAL_SPEC, REAL_TRIMS, REAL_BUS, EXTRA_BRANDS, OPT_REAL, OPT_BOTH, OPT_INC } from './realcars.js';
 // ===== 차량 카탈로그 =====
 // 실제 브랜드/로고 대신 비슷한 느낌의 가상 차량으로 구성 (ref = 모티브가 된 실제 차급)
 // 새 차량은 아래 배열에 한 줄만 추가하면 판매점·차고·교통에 자동으로 등장합니다.
@@ -14,11 +15,14 @@ export const BRANDS = [
   { id: 'kmobil', name: '케이모빌', en: 'K-MOBIL', color: '#c46a12', note: 'KGM 버스 느낌의 가상 상용차', kind: 'bus' },
   { id: 'nord', name: '노르트', en: 'NORD', color: '#444c8c', note: 'MAN 버스 느낌의 가상 독일 상용차', kind: 'bus' },
 ];
-// 스토어(게임 사이트 · 앱)판: 실제 회사 · 차 이름을 쓰지 않아요 (index.html 에서 window.HP_STORE = 1)
-export const STORE = true; // 올릴 판: 모든 판에서 실제 회사 · 차 · 상표 이름 대신 가상 이름
+// 차 이름: REAL 이면 실제 회사 · 차 · 트림 이름과 가격 (글자만). 게임 가게에 올릴 땐 realcars.js 의 REAL 을 false 로 → 가상 이름
+export const STORE = !REAL;
 if (STORE) {
   const RN = { hanbit: ['한빛 모터스', 'HANBIT'], sora: ['소라', 'SORA'], bayern: ['벨덴', 'VELDEN'] };
   for (const b of BRANDS) { if (RN[b.id]) [b.name, b.en] = RN[b.id]; b.note = b.kind === 'bus' ? '가상 상용차 브랜드' : '가상 자동차 브랜드 · 트림 선택'; }
+} else {
+  for (const b of BRANDS) if (REAL_BRAND[b.id]) [b.name, b.en, b.note] = REAL_BRAND[b.id];
+  BRANDS.splice(BRANDS.findIndex((b) => b.kind === 'bus'), 0, ...EXTRA_BRANDS);
 }
 
 // body: hatch sedan sedan_l coupe cuv suv suv_l mpv boxy gwagon
@@ -122,6 +126,7 @@ export const CARS = [
 ];
 // 스카이로드: 뒤쪽 추진기(압축공기 분사) — 니트로가 처음부터 달려 있고 더 세게 밀어줘요
 for (const c of CARS) if (c.id === 'vt_road') c.thrust = true;
+if (REAL) for (const c of CARS) if (REAL_SPEC[c.id]) Object.assign(c, REAL_SPEC[c.id]);
 
 // ===== 실제 차 이름 · 트림 · 가격 (원) =====
 // 출처: 현대자동차·기아 보도자료·공식 가격표, BMW 코리아 가격표 (2026년 기준, 발표된 기준 그대로: 개소세 3.5%·친환경차 세제혜택 반영 등)
@@ -194,7 +199,8 @@ export const TRIMS = {
   bm_i4: T('i4', 'BMW 코리아 2026년 10월 가격표', [P('전기', 'ev', [['eDrive40 그란 쿠페 M 스포츠', 79100000], ['M60 xDrive 그란 쿠페', 84900000], ['eDrive40 그란 쿠페 M 스포츠 프로', 85400000], ['M60 xDrive 그란 쿠페 프로', 91900000]])]),
   bm_i7: T('i7', 'BMW 코리아 2026년 가격표', [P('전기', 'ev', [['xDrive60 디자인 퓨어 엑설런스', 213500000]])]),
 };
-// 옵션 (가격은 게임용 — 실제 옵션가와 다를 수 있음)
+if (REAL) Object.assign(TRIMS, REAL_TRIMS);
+// 옵션: 실제 선택품목 표(realcars.js)가 있는 차는 그 이름 · 가격으로, 없는 차는 게임용 옵션으로
 // 실제처럼 차마다 고를 수 있는 옵션이 달라요: 값싼 차엔 없는 옵션, 전기차 전용, 브랜드 전용 옵션 등
 const PREMIUM = new Set(['zenith', 'bayern', 'stern']);
 const isEVc = (v) => !!(v.ev || (v.kinds || []).includes('ev'));
@@ -203,7 +209,7 @@ const bigCar = (v) => ['suv', 'suv_l', 'gwagon', 'pickup', 'mpv', 'sedan_l', 'cy
 export const OPTIONS = [
   { id: 'hud', name: '헤드업 디스플레이', icon: '🪟', price: 1000000, desc: '앞유리에 속도·제한속도·내비 화살표를 띄워요 (운전석 시점)', fit: (v) => v.price >= 24000000 },
   { id: 'hda2', name: '고속도로 주행 보조 2', icon: '🤖', price: 1200000, desc: '자율주행(U) 사용 가능 · 차로 변경·추월 보조' },
-  { id: 'esa', name: '긴급 조향 보조', icon: '🛞', price: 800000, desc: '부딪힐 것 같으면 핸들이 스스로 꺾여 옆으로 피해요 · 옆 차에 붙으면 살짝 밀어내요', fit: (v) => v.price >= 13000000 },
+  { id: 'esa', name: '긴급 조향 보조', icon: '🛞', price: 800000, game: true, desc: '부딪힐 것 같으면 핸들이 스스로 꺾여 옆으로 피해요 · 옆 차에 붙으면 살짝 밀어내요', fit: (v) => v.price >= 13000000 },
   { id: 'svm', name: '서라운드 뷰 모니터', icon: '🛰️', price: 900000, desc: '카메라(C)에 위에서 내려다보는 주차 시점 추가', fit: (v) => v.price >= 20000000 },
   { id: 'roof', name: '파노라마 선루프', icon: '☀️', price: 1200000, desc: '꾸밈 옵션 · 차고 정보에 표시돼요', fit: (v) => !['coupe', 'pickup', 'boxy', 'roadster'].includes(v.body) && v.price >= 18000000 },
   { id: 'sound', name: '프리미엄 사운드', icon: '🔊', price: 700000, desc: '엔진 소리가 조금 더 크고 풍성해져요', nameBy: { zenith: '렉시콘급 프리미엄 사운드', bayern: '하이파이 서라운드 사운드', stern: '부르마스터급 3D 사운드', hanbit: '보스급 프리미엄 사운드', sora: '메리디안급 프리미엄 사운드' } },
@@ -215,6 +221,10 @@ export const OPTIONS = [
   { id: 'vent', name: '1열 통풍·열선 시트', icon: '💺', price: 600000, desc: '택시 손님이 덜 불편해해요 (불편 감점 30% 줄어듦)' },
   { id: 'park', name: '원격 스마트 주차 보조', icon: '🅿️', price: 1300000, desc: '주차 미션 성공 보상 +20%', fit: (v) => v.price >= 38000000 },
   { id: 'v2l', name: '실내 V2L', icon: '🔌', price: 300000, desc: '차에서 전기를 꺼내 쓰는 콘센트 (전기차 전용)', fit: (v) => isEVc(v) },
+  // ---- 실제 선택품목 표에만 있는 것 ----
+  { id: 'connect', name: '스마트 커넥트', icon: '📲', price: 700000, desc: '디지털 키 · 무선 충전 같은 편의 장치 묶음', real: true },
+  { id: 'style', name: '스타일', icon: '✨', price: 900000, desc: '더 멋진 램프 · 휠 · 외장 꾸밈 묶음', real: true },
+  { id: 'rse', name: '후석 엔터테인먼트', icon: '📺', price: 2700000, desc: '뒷좌석 화면 — 택시 손님이 심심하지 않아요', real: true },
   // ---- 차종 · 브랜드 전용 ----
   { id: 'awd', name: '사륜구동 (AWD)', icon: '🏔️', price: 2500000, desc: '빗길·눈길에서 덜 미끄러져요 (접지력 +5%)', fit: (v) => bigCar(v) || PREMIUM.has(v.brand), nameBy: { hanbit: 'HTRAC 사륜구동', zenith: 'AWD 전자식 사륜구동', bayern: '인텔리전트 사륜구동', stern: '상시 사륜구동' } },
   { id: 'tow', name: '트레일러 견인 패키지', icon: '🪝', price: 900000, desc: '견인 고리 · 꾸밈 옵션', fit: (v) => ['suv_l', 'pickup', 'gwagon', 'suv', 'cyber'].includes(v.body) },
@@ -224,10 +234,14 @@ export const OPTIONS = [
   { id: 'rearsh', name: '뒷좌석 컴포트 패키지', icon: '🛋️', price: 2200000, desc: '뒷좌석 전동·열선 · 꾸밈 옵션', fit: (v) => v.body === 'sedan_l' || v.body === 'suv_l' },
   { id: 'rearwheel', name: '후륜 조향', icon: '↪️', price: 1600000, desc: '회전 반경이 작아져요 (회전 반경 -8%)', fit: (v) => PREMIUM.has(v.brand) && v.price >= 70000000 },
 ];
-export const optFits = (o, v) => !!v && v.type !== 'bus' && (!o.fit || o.fit(v));
+const realOpt = (o, v) => (REAL && v && OPT_REAL[v.id] ? OPT_REAL[v.id][o.id] : null);
+export const optFits = (o, v) => !!v && v.type !== 'bus' && (REAL && OPT_REAL[v.id] ? o.id === 'esa' || !!OPT_REAL[v.id][o.id] : !o.real && (!o.fit || o.fit(v)));
+// 한 품목에 두 기능이 든 것 (HUD + 빌트인 캠 2 → 빌트인 캠도 됨)
+export const optAlso = (id, v) => { const b = REAL && v && OPT_BOTH[v.id]; return b && b[1] === id ? b[0] : null; };
 // 프리미엄 브랜드는 같은 옵션도 더 비싸요
-export const optPrice = (o, v) => Math.round((o.price * (v && PREMIUM.has(v.brand) ? 1.6 : 1)) / 10000) * 10000;
-export const optName = (o, v) => (v && o.nameBy && o.nameBy[v.brand]) || o.name;
+export const optPrice = (o, v, ti) => { const r = realOpt(o, v); if (r) return ((r[2] && v.trims && v.trims[ti || 0] && /7인승/.test(v.trims[ti || 0].pt) ? r[2] : r[1]) * 10000); return optPrice0(o, v); };
+const optPrice0 = (o, v) => Math.round((o.price * (v && PREMIUM.has(v.brand) ? 1.6 : 1)) / 10000) * 10000;
+export const optName = (o, v) => (realOpt(o, v) || [])[0] || (v && o.nameBy && o.nameBy[v.brand]) || o.name;
 
 // ===== 시트 (가죽) · 실내 색 =====
 export const SEATS = [
@@ -265,6 +279,7 @@ export function ptPerf(v, ti) {
   const t = v && v.trims && v.trims[ti || 0];
   if (!t) return { mult: 1, hp: v ? v.hp : 0, acc: v ? v.acc : 0 };
   // 배기량이 적혀 있으면 배기량으로 마력을 어림 (자연흡기 1L ≈ 80마력 · 터보 ×1.3 · 하이브리드 ×1.3)
+  if (t.hp) { const mult = Math.max(0.5, Math.min(1.9, t.hp / v.hp)); return { mult, hp: t.hp, acc: Math.round((v.acc / Math.pow(mult, 0.7)) * 10) / 10 }; } // 실제 제원 마력
   const m = /(\d\.\d)/.exec(t.pt), nm = t.n0 || t.n;
   let hp;
   if (m && t.kind !== 'ev') {
@@ -272,7 +287,7 @@ export function ptPerf(v, ti) {
     if (t.kind === 'hev') hp *= 1.3; else if (t.kind === 'phev') hp *= 1.45; else if (t.kind === 'diesel') hp *= 0.9; else if (t.kind === 'lpg') hp *= 0.85;
   } else {
     hp = v.hp;
-    if (/컴페티션|M60|M70|^M\d|AMG|N$|GT$/.test(nm)) hp *= 1.4; else if (/M50|M40|N라인|GT 라인/.test(nm)) hp *= 1.12;
+    if (/컴페티션|M60|M70|^M\d|AMG|N$|GT$/.test(nm) && v.trims.length > 1) hp *= 1.4; else if (/M50|M40|N라인|GT 라인/.test(nm)) hp *= 1.12;
     if (t.kind === 'diesel') hp *= 0.95; else if (t.kind === 'phev') hp *= 1.15;
   }
   if (/N라인/.test(nm) && m) hp *= 1.05;
@@ -292,7 +307,13 @@ export function trimStd(v, ti) {
   if (/인스퍼레이션|캘리그래피|프레스티지|시그니처|프로/.test(t.n0 || t.n)) std.push('ambient', 'vent');
   if (/인스퍼레이션|캘리그래피/.test(t.n0 || t.n)) std.push('park');
   if (t.kind === 'ev' && r >= 0.5) std.push('v2l');
-  return [...new Set(std)];
+  const tb = REAL && OPT_REAL[v.id], inc = REAL ? (OPT_INC[v.id] || []).filter(([re]) => re.test(t.n)).flatMap(([, l]) => l) : [];
+  if (!tb) return [...new Set([...std, ...inc])];
+  // 실제 선택품목 표가 있는 차: 표에 있는 것은 따로 돈을 내고 고르는 품목 · 표에 없는 안전 장비는 기본
+  if (!tb.hda2) std.push('hda2');
+  if (!tb.svm && v.price >= 25000000) std.push('svm');
+  if (/7인승|9인승/.test(t.pt)) std.push('seat3');
+  return [...new Set([...std.filter((id) => !tb[id] && (id !== 'hud' || r >= 0.99)), ...inc])];
 }
 const TRIM_GEN = ['베이직', '스탠다드', '프리미엄', '익스클루시브', '시그니처', '플래티넘', '얼티밋', '블랙 에디션', '스페셜'];
 const STORE_NAMES = { hb_casper: '카스토', hb_caspere: '카스토 E', hb_ionix5: '루미온 5', hb_ionix6: '루미온 6', hb_ionix9: '루미온 9', hb_staria: '스텔라 밴', sr_niro: '니코 하이브리드', sr_ev4: 'SE4',
@@ -344,7 +365,7 @@ export const BUSES = [
   B('hb_artic', 'hanbitbus', '메가시티 굴절 (전기 · 18m)', '굴절 전기버스급', '굴절 저상 BRT 버스 · 전장 18m', 'hb', true, true, false, 1100000000, 12.0, 2.55, 3.35, 5.85, 19000, 469, 80, 24, 11.5, 'blue', { artic: true, lenR: 6.2 }),
   B('hb_country_e', 'hanbitbus', '컨트리 E (중형 전기)', '중형 전기버스급', '중형 전기 마을버스', 'country', false, true, false, 160000000, 7.7, 2.07, 2.8, 4.3, 6300, 180, 90, 15, 7.3, 'yellow'),
 ];
-if (STORE) for (const b of BUSES) b.ref = '';
+for (const b of BUSES) { b.ref = ''; if (REAL && REAL_BUS[b.id]) b.name = REAL_BUS[b.id]; }
 
 // 🚚 길에만 다니는 차 (전시장에는 없음): 1톤 트럭
 export const TRUCKS = [
@@ -459,8 +480,8 @@ export const COMPANY_INFO = [
   { id: 'dw', name: '대원버스', color: '#c2185b', depot: '일곡동 차고지', founded: 1988 },
   { id: 'dj', name: '대진운수', color: '#555b63', depot: '효덕동 차고지', founded: 1987 },
 ];
-// 스토어판: 실제 운수사 이름 대신 가상 이름 (색 · 차고지는 그대로)
-if (STORE) {
+// 실제 운수사 이름 대신 가상 이름 (색 · 차고지는 그대로)
+{ // 운수사는 늘 가상 이름
   const FAKE = { dc: '빛누리운수', rj: '하늘빛버스', sa: '청솔교통', hd: '솔바람교통', sy: '새벽별운수', er: '늘푸른운수', ci: '온누리버스', dh: '다솜운수', dw: '미르버스', dj: '한울운수' };
   for (const c of COMPANY_INFO) if (FAKE[c.id]) c.name = FAKE[c.id];
 }

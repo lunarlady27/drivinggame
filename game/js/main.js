@@ -560,7 +560,7 @@ function setPlayer(own) {
   // 가운데 내비 화면 (차종별 인포테인먼트) + 와이드 화면 · 앰비언트 옵션
   if (obj.huMesh) {
     const wide = hasOpt(own, 'wide');
-    const hu = makeHeadUnit(huTheme(spec), wide);
+    const hu = makeHeadUnit(huTheme(spec), wide, spec);
     obj.huMesh.material = hu.mat; obj.hu = hu;
     if (wide) {
       obj.huMesh.scale.set(0.44, 0.154, 1); obj.huMesh.position.x -= 0.09; obj.huMesh.position.y -= 0.01; // 계기판 집과 겹치지 않게 조수석 쪽으로

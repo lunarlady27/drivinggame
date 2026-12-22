@@ -33,7 +33,7 @@ export const STAMPS = PICK.map(([name, icon, desc, r], i) => {
 }).filter(Boolean);
 
 export const STAMP_REWARD = 300000; // 도장 하나 300만원
-export const GIFT_ID = 'vt_road'; // 다 모으면: 볼타 스카이로드 (금색 도장 에디션)
+export const GIFT_ID = 'vt_road'; // 다 모으면: 로드스터 (금색 도장 에디션)
 
 const book = () => S.stamps || (S.stamps = {});
 export const stampCount = () => STAMPS.filter((s) => book()[s.id]).length;
@@ -59,7 +59,7 @@ export function stampTick(dt, x, z, ctx) {
 function giveGift(ctx) {
   S.stampGift = Date.now();
   S.owned.push(newOwned(GIFT_ID, { color: '#d4af37', gift: '명소 도장 완성' }));
-  ctx.toast('🏆 광주 명소 도장을 다 모았어요! 선물로 <b>금색 볼타 스카이로드</b>가 차고에 들어왔어요!', 'good', 8000);
+  ctx.toast('🏆 광주 명소 도장을 다 모았어요! 선물로 <b>금색 스포츠카</b>가 차고에 들어왔어요!', 'good', 8000);
   ctx.audio.fanfare ? ctx.audio.fanfare() : ctx.audio.coin && ctx.audio.coin();
 }
 
@@ -68,7 +68,7 @@ export function renderStampBook(box, { onGo } = {}) {
   const B = book(), n = stampCount();
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   box.innerHTML = `<div class="stamp-top"><b>${n} / ${STAMPS.length}</b> 모음 <i style="--p:${Math.round((n / STAMPS.length) * 100)}%"></i>
-      <small>명소 가까이 가면 도장이 찍혀요 (차로도, 걸어서도) · 하나에 300만원 · <b>다 모으면 금색 볼타 스카이로드 선물!</b>${S.stampGift ? ' — 🏆 받았어요' : ''}</small></div>
+      <small>명소 가까이 가면 도장이 찍혀요 (차로도, 걸어서도) · 하나에 300만원 · <b>다 모으면 금색 스포츠카 선물!</b>${S.stampGift ? ' — 🏆 받았어요' : ''}</small></div>
     <div class="stamp-grid">${STAMPS.map((s) => {
       const got = B[s.id];
       return `<div class="stamp ${got ? 'got' : ''}"><div class="seal">${got ? s.icon : '?'}</div><b>${esc(s.name)}</b><small>${got ? esc(s.desc) + '<br><em>' + new Date(got).toLocaleDateString('ko-KR') + ' 찍음</em>' : '아직 안 가 봤어요'}</small>${got ? '' : `<button data-go="${s.id}" class="sm">🧭 안내</button>`}</div>`;
