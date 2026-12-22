@@ -60,7 +60,7 @@ export class SideCam {
   constructor(renderer, overlay, lite) {
     this.r = renderer; this.overlay = overlay; this.lite = lite;
     const rt = (w, h) => { const t = new THREE.WebGLRenderTarget(w, h, { samples: lite ? 0 : 4 }); t.texture.colorSpace = THREE.SRGBColorSpace; t.texture.generateMipmaps = false; return t; };
-    this.RT = { side: lite ? rt(300, 230) : rt(520, 400), rear: lite ? rt(340, 230) : rt(600, 400), top: lite ? rt(180, 260) : rt(320, 460) };
+    this.RT = { side: lite ? rt(460, 352) : rt(520, 400), rear: lite ? rt(520, 352) : rt(600, 400), top: lite ? rt(260, 374) : rt(320, 460) };
     const far = lite ? 120 : 320;
     this.cam = { side: new THREE.PerspectiveCamera(46, 1.3, 0.12, far), rear: new THREE.PerspectiveCamera(84, 1.5, 0.12, far), top: new THREE.PerspectiveCamera(50, 0.7, 0.5, 80) };
     this.pool = []; this.n = 0; this.mode = null; this.t = 0; this.near = null; this.watch = { l: null, r: null };

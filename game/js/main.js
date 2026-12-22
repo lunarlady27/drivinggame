@@ -49,6 +49,7 @@ import { Stage } from './stage.js';
 import { BisPanel } from './bis.js';
 import { StopBis } from './stopbis.js';
 import { PostFX } from './postfx.js';
+import { SharpView } from './sharp.js';
 import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
 import { Skyline } from './skyline.js';
 import { scanPath, arcPath, needDecel, evadePlan, evadeSteer } from './guard.js';
@@ -95,8 +96,11 @@ let ULTRA = false; try { const u = JSON.parse(localStorage.getItem('rk_ultra') |
 const QF = Q === 'high' ? 1 : Q === 'medium' ? 0.8 : ULTRA ? 0.32 : LITE ? 0.42 : 0.55; // 보이는 거리 비율
 
 // ===================== 렌더러 =====================
-const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low' || (LITE && !ULTRA), powerPreference: 'high-performance', stencil: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15)); // 앞 화면이 흐리지 않게 (예전보다 선명하게)
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: true }); // 테두리 부드럽게는 sharp.js 의 풍경 그림판에서 해요
+const worldPR = () => Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); // 풍경 해상도
+const NPR = Math.min(devicePixelRatio || 1, ULTRA ? 1.25 : 2); // 화면은 늘 기기의 진짜 화소로 (계기판 · 태블릿이 또렷하게)
+renderer.setPixelRatio(NPR);
+const view = new SharpView(renderer, { npr: NPR, samples: Q !== 'low' || (LITE && !ULTRA) ? 4 : 0, crisp: !ULTRA });
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1827,7 +1831,7 @@ const app = {
   navTo(d) { nav.start(d, app.playerPose(), 'fast'); },
   stampGo(s) { const go = () => { app.navTo({ name: s.name, x: s.x, z: s.z, icon: s.icon }); toast(`🧭 <b>${s.name}</b>까지 안내할게요`, 'info', 3000); }; if (G.state === 'play' || G.state === 'pause') { resume(); go(); } else { startMode('free', {}); setTimeout(go, 600); } },
   inGame: () => G.state === 'play' || G.state === 'pause',
-  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); applyHudSimple(); { const cap = Math.min(devicePixelRatio, S.settings.sharp ? 2 : Q === 'high' ? 1.6 : Q === 'medium' ? 1.35 : ULTRA ? 0.9 : LITE ? 1 : 1.15); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) { PERF.base = PERF.pr = cap; renderer.setPixelRatio(cap); renderer.setSize(innerWidth, innerHeight); } } G.mirrorsOn = S.settings.mirrors; },
+  applySettings() { audio.setVolume(S.settings.volume); audio.voice = S.settings.voice; applyMute(); applyEasy(); applyHudSimple(); { const cap = worldPR(); if (typeof PERF !== 'undefined' && Math.abs(cap - PERF.base) > 0.01) PERF.base = PERF.pr = cap; } G.mirrorsOn = S.settings.mirrors; },
   setTimeWeather(h, w) { if (env) { env.hour = h; env.setWeather(w); } },
   env: () => env,
   isLite: () => !!LITE,
@@ -1864,7 +1868,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, THREE, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -1980,7 +1984,7 @@ function updatePlay(dt) {
     const M = G.mission, gp = M && M.gap, I = gp && gp.info, R = gp && gp.R, h = clockH(env.hour), hh = Math.floor(h), mm = Math.floor((h % 1) * 60), now = new Date();
     const ns = I && gp.nextStop(), A = M && M.ai, far = A && Number.isFinite(A.routeDist) ? A.routeDist : null;
     P.obj.tablet.draw({
-      clock: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, ap: hh < 12 ? '오전' : '오후', date: `${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일`,
+      clock: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, ap: '', date: `${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일`,
       sky: { clear: '☀️ 맑음', cloudy: '☁️ 흐림', rain: '🌧️ 비', storm: '⛈️ 폭우', snow: '❄️ 눈', fog: '🌫️ 안개' }[env.weather] || '', temp: Math.round({ snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF)),
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
@@ -2702,11 +2706,11 @@ function updateCamera(dt) {
 
 // ===================== 렌더 =====================
 // ---- 성능 자동 조절: 해상도 · 먼 곳 작은 물체 숨기기 · 그림자/거울 갱신 주기 ----
-const PERF = { base: renderer.getPixelRatio(), pr: renderer.getPixelRatio(), acc: 0, n: 0, slow: 0 };
+const PERF = { base: worldPR(), pr: worldPR(), acc: 0, n: 0, slow: 0 };
 function perfTick(rawDt) {
   // 첫 화면(전시장)은 가벼워서 늘 또렷하게: 뒤에서 지도를 만드느라 잠깐 느려져도 해상도를 낮추지 않아요
-  if (G.state === 'menu') { const mp = Math.min(devicePixelRatio || 1, 2); PERF.acc = 0; PERF.n = 0; PERF.wasMenu = true; if (Math.abs(PERF.pr - mp) > 0.01) { PERF.pr = mp; renderer.setPixelRatio(mp); renderer.setSize(innerWidth, innerHeight); } return; }
-  if (PERF.wasMenu) { PERF.wasMenu = false; PERF.pr = PERF.base; renderer.setPixelRatio(PERF.base); renderer.setSize(innerWidth, innerHeight); } // 운전 시작: 원래 해상도로
+  if (G.state === 'menu') { const mp = Math.min(devicePixelRatio || 1, 2); PERF.acc = 0; PERF.n = 0; PERF.wasMenu = true; PERF.pr = mp; return; }
+  if (PERF.wasMenu) { PERF.wasMenu = false; PERF.pr = PERF.base; } // 운전 시작: 원래 해상도로
   PERF.acc += rawDt; PERF.n++;
   if (PERF.acc < 2) return;
   const fps = PERF.n / PERF.acc; PERF.acc = 0; PERF.n = 0;
@@ -2716,7 +2720,7 @@ function perfTick(rawDt) {
   if (fps < 45) pr = Math.max(S.settings.sharp ? 1 : LITE && fps < 24 ? 0.6 : 0.8, pr - (fps < 30 ? 0.12 : 0.06)); // 태블릿이 많이 버벅이면 더 낮춰요 // 너무 흐려지지 않게 아래 한계를 올렸어요
   else if (fps > 57) pr = Math.min(PERF.base, pr + 0.05);
   PERF.slow = fps < 40 ? Math.min(3, PERF.slow + 1) : Math.max(0, PERF.slow - 1);
-  if (Math.abs(pr - PERF.pr) > 0.01) { PERF.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); }
+  if (Math.abs(pr - PERF.pr) > 0.01) PERF.pr = pr; // 풍경 해상도만 바꿔요 (계기판 · 태블릿은 늘 또렷)
 }
 function lodTick() {
   const cx = camera.position.x, cz = camera.position.z, k = (PERF.slow >= 2 ? 0.7 : 1) * (0.4 + QF * 0.6);
@@ -2730,6 +2734,7 @@ function render() {
   const every = Q === 'high' && PERF.slow < 2 ? 1 : PERF.slow >= 2 || Q !== 'high' ? 3 : 2;
   if (G.frame % every === 0) renderer.shadowMap.needsUpdate = true;
   if (G.frame % 10 === 0 && G.state !== 'menu') lodTick();
+  if (env && env.stars) { const k = PERF.pr / NPR; env.stars.material.size = 2.2 * k; env.snow.material.size = 0.18 * k; } // 점은 화소 크기라 풍경 해상도에 맞춰요
   const P = G.P;
   const cam = CAMS[G.camMode][0];
   const showMirrors = G.state === 'play' && G.mirrorsOn && P && !P.onFoot && (cam === 'driver' || (P.spec.type === 'bus' && cam === 'interior'));
@@ -2775,13 +2780,16 @@ function render() {
   paneQuads.around.visible = paneFrames.around.visible = aroundMe.visible = !!showAround;
   paneQuads.door.visible = paneFrames.door.visible = !!showDoor;
   if (G.frame % 10 === 0) { const tg = (id, v) => { const e = document.getElementById(id); if (e) e.classList.toggle('hidden', !v); }; tg('pl-door', showDoor); tg('pl-around', showAround); tg('pl-mir', showMirrors && isBus && !G.photo); }
-  if (G.state === 'menu') { renderer.render(showroom.scene, showroom.cam || camera); return; }
+  if (G.state === 'menu') { view.world(showroom.scene, showroom.cam || camera, PERF.pr); return; }
   if (camera.view && camera.view.enabled) { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
   if (window.__camPose) { const q = window.__camPose; camera.position.set(q[0], q[1], q[2]); camera.lookAt(q[3], q[4], q[5]); camera.updateMatrixWorld(); } // 개발용 촬영 시점
   if (G.mission instanceof DuoMission && G.state !== 'menu') { renderDuo(G.mission); return; }
   if (window.__camOV) { const o = window.__camOV; camera.position.set(o[0], o[1], o[2]); camera.lookAt(o[3], o[4], o[5]); camera.updateMatrixWorld(); } // 시험용 카메라
   sideCamFrame(Math.min(0.1, (performance.now() - (G.scT || performance.now())) / 1000)); G.scT = performance.now();
-  if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF); } else renderer.render(scene, camera);
+  if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF, PERF.pr); view.pr = PERF.pr; } else view.world(scene, camera, PERF.pr);
+  { // 계기판 · 태블릿만 진짜 화소로 한 번 더
+    const o = P && P.obj; if (o && G.state !== 'loading' && !P.onFoot && !G.photo && (cam === 'driver' || cam === 'interior')) view.screens(scene, camera, o.group, [o.dashMesh, o.tablet && o.tablet.mesh, sidec.where.includes('hu') && o.huMesh]); else view.rects.length = 0;
+  }
   dashOverlay();
   if (G.shotCb) { const cb = G.shotCb; G.shotCb = null; try { cb(renderer.domElement.toDataURL('image/jpeg', 0.92)); } catch (e) { toast('사진을 찍지 못했어요', 'bad'); } }
   const mirOn = showMirrors && !G.photo;
@@ -2801,12 +2809,13 @@ function render() {
 function renderDuo(M) {
   const w = innerWidth, h = innerHeight, hw = Math.floor(w / 2);
   const a0 = camera.aspect;
-  renderer.setScissorTest(true);
+  view.world(null, null, PERF.pr, (rt) => {
+  const half = (x, ww) => { const k = PERF.pr; rt.scissorTest = true; rt.viewport.set(Math.floor(x * k), 0, Math.floor(ww * k), rt.height); rt.scissor.copy(rt.viewport); renderer.setRenderTarget(rt); };
   camera.aspect = hw / h; camera.updateProjectionMatrix();
-  renderer.setViewport(0, 0, hw, h); renderer.setScissor(0, 0, hw, h); renderer.render(scene, camera);
+  half(0, hw); renderer.render(scene, camera);
   M.cam.aspect = (w - hw) / h; M.cam.fov = camera.fov; M.cam.far = camera.far; M.cam.updateProjectionMatrix();
-  renderer.setViewport(hw, 0, w - hw, h); renderer.setScissor(hw, 0, w - hw, h); renderer.render(scene, M.cam);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
+  half(hw, w - hw); renderer.render(scene, M.cam);
+  });
   camera.aspect = a0; camera.updateProjectionMatrix();
 }
 // 도장 쾅! 효과

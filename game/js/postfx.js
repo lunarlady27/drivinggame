@@ -49,8 +49,8 @@ export class PostFX {
     });
     this.w = 0; this.h = 0;
   }
-  resize() {
-    const s = this.r.getDrawingBufferSize(new THREE.Vector2());
+  resize(pr) {
+    const s = { x: Math.floor(innerWidth * pr), y: Math.floor(innerHeight * pr) }; // 풍경 해상도
     if (s.x === this.w && s.y === this.h) return;
     this.w = s.x; this.h = s.y;
     this.main.setSize(s.x, s.y);
@@ -58,9 +58,9 @@ export class PostFX {
     this.a.setSize(hw, hh); this.b.setSize(hw, hh); this.c.setSize(qw, qh); this.d.setSize(qw, qh);
   }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
-  render(scene, camera, night = 0) {
+  render(scene, camera, night = 0, pr = this.r.getPixelRatio()) {
     const r = this.r;
-    this.resize();
+    this.resize(pr);
     r.setRenderTarget(this.main); r.clear(); r.render(scene, camera);
     // 밝은 부분 → 1/4 · 1/8 크기에서 흐리게
     this.bright.uniforms.tex.value = this.main.texture; this.bright.uniforms.thr.value = 1.05 - night * 0.45; this.pass(this.bright, this.a);

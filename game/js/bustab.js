@@ -2,6 +2,7 @@
 // 깜빡이를 켜면 이 화면 위에 그쪽 뒤 카메라가 떠요 (sidecam.js)
 import * as THREE from 'three';
 import { Merger, GEO, mx } from './util.js';
+import { crispTex } from './sharp.js';
 
 const F = '"Noto Sans KR", sans-serif', W = 960, H = 560;
 const T = (t) => (globalThis.HP_I18N ? globalThis.HP_I18N.tr(t) : t);
@@ -10,9 +11,9 @@ const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x
 function fit(g, t, max, size, weight = 800) { let s = size; g.font = `${weight} ${s}px ${F}`; while (g.measureText(t).width > max && s > size * 0.55) { s -= 2; g.font = `${weight} ${s}px ${F}`; } if (g.measureText(t).width > max) { while (t.length > 2 && g.measureText(t + '…').width > max) t = t.slice(0, -1); t += '…'; } return t; }
 
 export function makeBusTablet() {
-  const SC = globalThis.__rkLite ? 0.8 : 1.35, cv = document.createElement('canvas'); cv.width = Math.round(W * SC); cv.height = Math.round(H * SC);
+  const SC = globalThis.__rkLite ? 1.2 : 1.5, cv = document.createElement('canvas'); cv.width = Math.round(W * SC); cv.height = Math.round(H * SC);
   const g = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.95, roughness: 0.25 });
+  const mat = crispTex(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false }));
   let key = '';
   const bg = () => {
     const b = g.createLinearGradient(0, 0, W, H); b.addColorStop(0, '#0d1b2a'); b.addColorStop(0.55, '#081320'); b.addColorStop(1, '#050b13'); g.fillStyle = b; g.fillRect(0, 0, W, H);

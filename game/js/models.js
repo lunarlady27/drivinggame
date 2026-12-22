@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crispTex } from './sharp.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
 import { LIVERY_BY_ID } from './data.js';
 import { makeBusTablet, addBusTablet } from './bustab.js';
@@ -185,7 +186,7 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
   const W = 512, H = slim ? 88 : 256, SC = globalThis.__rkLite ? 2 : 3; // 태블릿: 그림을 조금 작게 (운전석에서 3D 계기판을 자주 다시 올리므로)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 });
+  const mat = crispTex(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 }));
   // 아날로그 게이지 (실제 계기처럼: 크롬 링 · 인쇄된 눈금 · 끝이 뾰족한 바늘 · 포인트 색 띠)
   function gauge(g, cx, cy, r, val, max, label, unit, color) {
     const A0 = Math.PI * 0.75, SW = Math.PI * 1.5, k = clamp(val / max, 0, 1);
@@ -423,7 +424,7 @@ export function makeBusCluster(ev, cfg = {}) {
   const W = 1024, H = 400, SC = globalThis.__rkLite ? 1.25 : 2; // 태블릿은 1280×500 (3D 계기판을 자주 다시 그려도 가볍게)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.3 });
+  const mat = crispTex(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.3 }));
   const st = { odo: 48213.4, trip: 0, air1: 9.2, air2: 9.0, temp: 40, last: performance.now(), t0: performance.now(), used: 0, page: 0, pageT: 0, spdN: 0, rpmN: 0, a1N: 9, a2N: 9, fN: 80, tN: 40 };
   const T = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t);
   const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
@@ -1213,6 +1214,8 @@ export function buildCar(spec, opts = {}) {
   // 산 차에서 고른 시트(가죽 종류 · 색)를 실내에 반영
   if (!lod && opts.interior && opts.interior.color) {
     const SC = { black: 0x1e1e20, gray: 0x7d8085, beige: 0xcdb894, brown: 0x6b4a35, white: 0xe9e5dd, red: 0x7f2f26, navy: 0x27324a }[opts.interior.color];
+    const own = { pleosR: ['red', 'brown'], pleosB: ['beige', 'brown', 'white'] }[cabinOf(spec.id)]; // 대시보드까지 색이 있는 실내: 다른 시트 색을 고르면 대시보드 · 운전대도 짙은 색으로
+    if (CB && own && !own.includes(opts.interior.color)) CB = { ...CB, dash: 0x26272a, top: 0x18191b, door: 0x2a2b2e, band: 0x6a6e73, rim: 0x1a1a1c, pad: 0x1a1a1c };
     if (SC !== undefined) CB = { ...(CB || { dash: 0x2a2b2e, top: 0x18191b, door: 0x2a2b2e, band: 0x55595e, amb: null, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'std', layout: 'std' }), seat: SC, quilt: opts.interior.seat === 'quilt' || (CB && CB.quilt && opts.interior.seat === 'nappa') };
   }
   if (!lod) {
