@@ -2291,6 +2291,7 @@ function shopSigns(acc, i, h, FR, store) {
     const ax = e.px + (e.qx - e.px) * t0 + e.nx * off, az = e.pz + (e.qz - e.pz) * t0 + e.nz * off, bx = e.px + (e.qx - e.px) * t1 + e.nx * off, bz = e.pz + (e.qz - e.pz) * t1 + e.nz * off;
     // 바깥(법선 쪽)에서 보이게: (b-a) × 위 = 법선 방향이면 a,b 순서로 감음
     const cw = (bx - ax) * e.nz - (bz - az) * e.nx > 0; // 위에서 봐서 법선이 진행 방향 오른쪽
+    if (!cw) { const t = u0; u0 = u1; u1 = t; } // 보는 쪽에서 왼→오른쪽으로 글씨가 읽히게 (반대로 감긴 벽은 글씨가 거울처럼 뒤집혀 보였어요)
     const w = (x, y, z, u, v) => { S.pos.push(x, y, z); S.nrm.push(e.nx, 0, e.nz); S.uv.push(u, v); S.col.push(1, 1, 1); };
     if (!cw) { w(ax, y0, az, u0, v0); w(bx, y0, bz, u1, v0); w(bx, y1, bz, u1, v1); w(ax, y0, az, u0, v0); w(bx, y1, bz, u1, v1); w(ax, y1, az, u0, v1); }
     else { w(ax, y0, az, u0, v0); w(bx, y1, bz, u1, v1); w(bx, y0, bz, u1, v0); w(ax, y0, az, u0, v0); w(ax, y1, az, u0, v1); w(bx, y1, bz, u1, v1); }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
 import { LIVERY_BY_ID } from './data.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ===== 공용 재질 =====
 export const MAT = {
@@ -53,7 +53,7 @@ export function setEnvIntensity(v) {
 function lightMats(shared) {
   return {
     head: shared ? AI_HEAD : new THREE.MeshStandardMaterial({ color: 0xeeeeee, emissive: 0xfff3d6, emissiveIntensity: 0.15, roughness: 0.2 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0x5a0808, emissive: 0xff1414, emissiveIntensity: 0.12, roughness: 0.3 }),
+    tail: new THREE.MeshStandardMaterial({ color: 0xa30d10, emissive: 0xff1414, emissiveIntensity: 0.12, roughness: 0.3 }),
     indL: new THREE.MeshStandardMaterial({ color: 0x6a4000, emissive: 0xffa000, emissiveIntensity: 0, roughness: 0.3 }),
     indR: new THREE.MeshStandardMaterial({ color: 0x6a4000, emissive: 0xffa000, emissiveIntensity: 0, roughness: 0.3 }),
     rev: new THREE.MeshStandardMaterial({ color: 0xbbbbbb, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }),
@@ -94,6 +94,7 @@ export function flattenLod(obj, keep = [], skip = [], key = null) {
     if (geos.length < 2) return;
     merged = mergeGeometries(geos, false); geos.forEach((x) => x.dispose());
     if (!merged) return;
+    { const q = mergeVertices(merged, 1e-4); merged.dispose(); merged = q; } // 겹치는 꼭짓점을 합쳐 메모리 · 계산을 줄임 (태블릿)
     if (key) FLAT_CACHE.set(key, merged);
   }
   for (const o of kill) { o.parent.remove(o); if (!Object.values(GEO).includes(o.geometry)) o.geometry.dispose(); }
@@ -719,7 +720,7 @@ function addWheels(obj, parent, positions, r, w, style, lod) {
     for (const p of positions) {
       const ww = p.w || w;
       M.add(GEO.cyl, MAT.wheel, mx(p.x, r, p.z, 0, 0, Math.PI / 2, r, ww, r), 0x151515);
-      M.add(GEO.cyl8, MAT.wheel, mx(p.x, r, p.z, 0, 0, Math.PI / 2, r * 0.5, ww + 0.02, r * 0.5), st.rim);
+      M.add(GEO.cyl8, MAT.wheel, mx(p.x, r, p.z, 0, 0, Math.PI / 2, r * 0.62, ww + 0.02, r * 0.62), st.rim);
       const pivot = new THREE.Object3D(), spin = new THREE.Object3D(); pivot.position.set(p.x, r, p.z); pivot.add(spin);
       obj.wheels.push({ pivot, spin, front: p.front, r });
     }
@@ -738,24 +739,24 @@ function addWheels(obj, parent, positions, r, w, style, lod) {
 
 // ===== 승용차 =====
 const PROFILES = {
-  sedan: { wb: 0.585, hood: 0.53, trunk: 0.6, low: [[0, 0], [0, 0.5], [0.03, 0.6], [0.24, 0.62], [0.7, 0.6], [0.95, 0.53], [1, 0.42], [1, 0]], cab: [[0.2, 0.6], [0.34, 0.97], [0.63, 0.97], [0.78, 0.6]] },
-  sedan_l: { wb: 0.585, hood: 0.54, trunk: 0.61, low: [[0, 0], [0, 0.5], [0.03, 0.61], [0.23, 0.63], [0.7, 0.61], [0.95, 0.54], [1, 0.43], [1, 0]], cab: [[0.19, 0.61], [0.33, 0.97], [0.64, 0.97], [0.79, 0.61]] },
-  coupe: { wb: 0.6, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.52], [0.03, 0.6], [0.2, 0.61], [0.7, 0.59], [0.95, 0.52], [1, 0.42], [1, 0]], cab: [[0.13, 0.6], [0.37, 0.96], [0.6, 0.96], [0.79, 0.59]] },
-  hatch: { wb: 0.67, hood: 0.54, trunk: 0.63, low: [[0, 0], [0, 0.6], [0.02, 0.64], [0.78, 0.62], [0.97, 0.54], [1, 0.43], [1, 0]], cab: [[0.03, 0.63], [0.1, 0.96], [0.6, 0.97], [0.79, 0.62]] },
-  cuv: { wb: 0.64, hood: 0.55, trunk: 0.63, low: [[0, 0], [0, 0.6], [0.03, 0.64], [0.8, 0.62], [0.98, 0.55], [1, 0.42], [1, 0]], cab: [[0.04, 0.63], [0.12, 0.95], [0.62, 0.96], [0.81, 0.62]] },
-  suv: { wb: 0.6, hood: 0.57, trunk: 0.63, low: [[0, 0], [0, 0.6], [0.02, 0.63], [0.82, 0.63], [0.98, 0.57], [1, 0.4], [1, 0]], cab: [[0.04, 0.63], [0.07, 0.97], [0.7, 0.98], [0.84, 0.63]] },
-  suv_l: { wb: 0.6, hood: 0.58, trunk: 0.63, low: [[0, 0], [0, 0.6], [0.02, 0.63], [0.83, 0.63], [0.98, 0.58], [1, 0.4], [1, 0]], cab: [[0.035, 0.63], [0.06, 0.97], [0.71, 0.98], [0.85, 0.63]] },
-  mpv: { wb: 0.6, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.86, 0.6], [0.99, 0.52], [1, 0.38], [1, 0]], cab: [[0.02, 0.6], [0.04, 0.97], [0.74, 0.98], [0.88, 0.6]] },
-  boxy: { wb: 0.7, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.88, 0.6], [0.99, 0.52], [1, 0.38], [1, 0]], cab: [[0.02, 0.6], [0.03, 0.98], [0.8, 0.98], [0.9, 0.6]] },
-  pickup: { wb: 0.62, hood: 0.6, trunk: 0.62, bed: 0.4, low: [[0, 0], [0, 0.58], [0.01, 0.62], [0.72, 0.62], [0.97, 0.58], [1, 0.42], [1, 0]], cab: [[0.4, 0.62], [0.42, 0.97], [0.66, 0.98], [0.79, 0.62]] },
+  sedan: { wb: 0.585, hood: 0.53, trunk: 0.6, low: [[0, 0], [0, 0.585], [0.025, 0.65], [0.12, 0.655], [0.3, 0.632], [0.72, 0.6], [0.8, 0.585], [0.955, 0.535], [1, 0.5], [1, 0]], cab: [[0.115, 0.6], [0.31, 0.965], [0.6, 0.97], [0.78, 0.6]] },
+  sedan_l: { wb: 0.585, hood: 0.54, trunk: 0.61, low: [[0, 0], [0, 0.59], [0.025, 0.652], [0.14, 0.66], [0.31, 0.638], [0.72, 0.61], [0.8, 0.595], [0.955, 0.545], [1, 0.51], [1, 0]], cab: [[0.13, 0.61], [0.305, 0.965], [0.615, 0.97], [0.79, 0.61]] },
+  coupe: { wb: 0.6, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.56], [0.03, 0.62], [0.14, 0.625], [0.7, 0.59], [0.8, 0.575], [0.955, 0.525], [1, 0.49], [1, 0]], cab: [[0.12, 0.6], [0.33, 0.96], [0.6, 0.96], [0.79, 0.59]] },
+  hatch: { wb: 0.67, hood: 0.54, trunk: 0.63, low: [[0, 0], [0, 0.57], [0.02, 0.64], [0.2, 0.64], [0.74, 0.62], [0.81, 0.605], [0.96, 0.56], [1, 0.525], [1, 0]], cab: [[0.03, 0.63], [0.1, 0.96], [0.6, 0.97], [0.79, 0.62]] },
+  cuv: { wb: 0.64, hood: 0.55, trunk: 0.63, low: [[0, 0], [0, 0.575], [0.02, 0.64], [0.2, 0.64], [0.76, 0.62], [0.83, 0.605], [0.965, 0.57], [1, 0.535], [1, 0]], cab: [[0.04, 0.63], [0.12, 0.95], [0.62, 0.96], [0.81, 0.62]] },
+  suv: { wb: 0.6, hood: 0.57, trunk: 0.63, low: [[0, 0], [0, 0.575], [0.02, 0.63], [0.2, 0.635], [0.8, 0.63], [0.86, 0.618], [0.97, 0.595], [1, 0.56], [1, 0]], cab: [[0.04, 0.63], [0.07, 0.97], [0.7, 0.98], [0.84, 0.63]], bow: [0.11, 0.07], lean: [0.12, 0.08] },
+  suv_l: { wb: 0.6, hood: 0.58, trunk: 0.63, low: [[0, 0], [0, 0.58], [0.02, 0.63], [0.2, 0.635], [0.81, 0.63], [0.87, 0.62], [0.97, 0.602], [1, 0.57], [1, 0]], cab: [[0.035, 0.63], [0.06, 0.97], [0.71, 0.98], [0.85, 0.63]], bow: [0.1, 0.07], lean: [0.1, 0.07] },
+  mpv: { wb: 0.6, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.55], [0.02, 0.6], [0.2, 0.605], [0.84, 0.6], [0.9, 0.588], [0.975, 0.555], [1, 0.51], [1, 0]], cab: [[0.02, 0.6], [0.04, 0.97], [0.74, 0.98], [0.88, 0.6]], bow: [0.11, 0.06], lean: [0.14, 0.06] },
+  boxy: { wb: 0.7, hood: 0.52, trunk: 0.6, low: [[0, 0], [0, 0.56], [0.02, 0.6], [0.2, 0.605], [0.86, 0.6], [0.92, 0.592], [0.98, 0.565], [1, 0.525], [1, 0]], cab: [[0.02, 0.6], [0.03, 0.98], [0.8, 0.98], [0.9, 0.6]], bow: [0.07, 0.05], lean: [0.08, 0.04] },
+  pickup: { wb: 0.62, hood: 0.6, trunk: 0.62, bed: 0.4, low: [[0, 0], [0, 0.585], [0.01, 0.62], [0.72, 0.62], [0.82, 0.612], [0.97, 0.595], [1, 0.56], [1, 0]], cab: [[0.4, 0.62], [0.42, 0.97], [0.66, 0.98], [0.79, 0.62]], bow: [0.09, 0.03], lean: [0.1, 0.02] },
   // 볼타(테슬라 느낌): 짧은 보닛 · 길게 흘러내리는 지붕 · 그릴 없는 매끈한 앞
-  fastback: { wb: 0.61, hood: 0.5, trunk: 0.6, low: [[0, 0], [0, 0.5], [0.03, 0.59], [0.16, 0.61], [0.72, 0.58], [0.94, 0.49], [1, 0.38], [1, 0]], cab: [[0.1, 0.6], [0.36, 0.97], [0.57, 0.97], [0.79, 0.58]] },
-  cuvf: { wb: 0.62, hood: 0.53, trunk: 0.62, low: [[0, 0], [0, 0.57], [0.03, 0.63], [0.78, 0.61], [0.96, 0.52], [1, 0.4], [1, 0]], cab: [[0.04, 0.62], [0.2, 0.95], [0.58, 0.96], [0.8, 0.61]] },
+  fastback: { wb: 0.61, hood: 0.5, trunk: 0.6, low: [[0, 0], [0, 0.555], [0.03, 0.6], [0.14, 0.61], [0.72, 0.58], [0.8, 0.565], [0.95, 0.51], [1, 0.465], [1, 0]], cab: [[0.1, 0.6], [0.33, 0.97], [0.57, 0.97], [0.79, 0.58]], bow: [0.16, 0.1] },
+  cuvf: { wb: 0.62, hood: 0.53, trunk: 0.62, low: [[0, 0], [0, 0.565], [0.03, 0.63], [0.2, 0.63], [0.78, 0.61], [0.85, 0.592], [0.96, 0.545], [1, 0.5], [1, 0]], cab: [[0.04, 0.62], [0.2, 0.95], [0.58, 0.96], [0.8, 0.61]], bow: [0.15, 0.09] },
   // 엣지트럭(사이버트럭 느낌): 각진 삼각형 지붕 하나 · 납작한 앞 · 스테인리스 판
-  cyber: { wb: 0.65, hood: 0.6, trunk: 0.6, low: [[0, 0], [0, 0.55], [0.01, 0.6], [0.9, 0.6], [0.995, 0.57], [1, 0.4], [1, 0]], cab: [[0.0, 0.6], [0.49, 0.985], [0.52, 0.985], [0.92, 0.6]] },
+  cyber: { wb: 0.65, hood: 0.6, trunk: 0.6, low: [[0, 0], [0, 0.585], [0.01, 0.6], [0.9, 0.6], [0.985, 0.588], [1, 0.575], [1, 0]], cab: [[0.0, 0.6], [0.49, 0.985], [0.52, 0.985], [0.92, 0.6]], bow: [0.03, 0.01], lean: [0.3, 0] },
   // 스카이로드(로드스터 느낌): 아주 낮고 넓은 2인승
-  roadster: { wb: 0.6, hood: 0.46, trunk: 0.55, low: [[0, 0], [0, 0.5], [0.03, 0.57], [0.2, 0.6], [0.62, 0.53], [0.92, 0.42], [1, 0.33], [1, 0]], cab: [[0.17, 0.57], [0.36, 0.95], [0.52, 0.95], [0.73, 0.52]] },
-  gwagon: { wb: 0.59, hood: 0.58, trunk: 0.6, low: [[0, 0], [0, 0.58], [0.02, 0.6], [0.82, 0.6], [0.99, 0.58], [1, 0.3], [1, 0]], cab: [[0.06, 0.6], [0.07, 0.98], [0.74, 0.98], [0.78, 0.6]] },
+  roadster: { wb: 0.6, hood: 0.46, trunk: 0.55, low: [[0, 0], [0, 0.5], [0.03, 0.575], [0.2, 0.61], [0.62, 0.565], [0.8, 0.555], [0.93, 0.48], [1, 0.42], [1, 0]], cab: [[0.17, 0.57], [0.36, 0.95], [0.52, 0.95], [0.73, 0.56]], bow: [0.17, 0.11] },
+  gwagon: { wb: 0.59, hood: 0.58, trunk: 0.6, low: [[0, 0], [0, 0.575], [0.02, 0.6], [0.82, 0.6], [0.9, 0.596], [0.99, 0.586], [1, 0.565], [1, 0]], cab: [[0.06, 0.6], [0.07, 0.98], [0.74, 0.98], [0.78, 0.6]], bow: [0.04, 0.02], lean: [0.03, 0.01] },
 };
 
 
@@ -803,8 +804,8 @@ function cabMat(color, opts = {}) {
 }
 // ===== 매끈한 차체 만들기 =====
 // 길이 방향(z)으로 정거장(단면)을 늘어놓고, 단면은 둥근 사각형 → 이어 붙이면 몸통 (법선을 공유해서 부드럽게 보임)
-function loftGeo(rings, K, caps) {
-  // rings: [{ pts: [[x,y],...] (K개, 닫힌 고리), z }]
+function loftGeo(rings, K, caps, nx = 8) {
+  // rings: [{ pts: [[x,y],...] (K개, 닫힌 고리: 오른쪽 반 아래→위, 이어서 왼쪽 반 위→아래), z }]
   const pos = [], idx = [];
   for (const R of rings) for (const [x, y] of R.pts) pos.push(x, y, R.z);
   for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < K; j++) {
@@ -814,29 +815,50 @@ function loftGeo(rings, K, caps) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   if (!caps) return g;
-  // 앞 · 뒤 마개 (평평한 면: 꼭짓점을 따로)
-  const parts = [g];
+  // 앞 · 뒤 마개: 가로 띠를 잘게 나눈 판 (나중에 차 앞 · 뒤를 둥글게 휘어도 접히지 않게)
+  const parts = [g], m = K / 2;
   for (const [ri, dir] of [[0, -1], [rings.length - 1, 1]]) {
-    const R = rings[ri], cp = [], ci = []; let cx = 0, cyy = 0; for (const [x, y] of R.pts) { cx += x; cyy += y; } cx /= K; cyy /= K;
-    cp.push(cx, cyy, R.z); for (const [x, y] of R.pts) cp.push(x, y, R.z);
-    for (let j = 0; j < K; j++) { const a = 1 + j, b = 1 + (j + 1) % K; if (dir > 0) ci.push(0, a, b); else ci.push(0, b, a); }
+    const R = rings[ri], cp = [], ci = [];
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= nx; i++) cp.push(R.pts[j][0] * (i / nx * 2 - 1), R.pts[j][1], R.z);
+    for (let j = 0; j < m; j++) for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 2, d = a + nx + 1;
+      if (dir > 0) ci.push(a, b, c, a, c, d); else ci.push(a, c, b, a, d, c);
+    }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci); cg.computeVertexNormals(); parts.push(cg);
   }
-  const m = mergeGeometries(parts.map((q) => q.toNonIndexed()), false); parts.forEach((q) => q.dispose()); return m;
+  const mg = mergeGeometries(parts.map((q) => q.toNonIndexed()), false); parts.forEach((q) => q.dispose()); return mg;
 }
-// 아래 몸통: topAt(z) 윗선, botAt(z) 아랫선(바퀴집에서 올라감), 단면은 아래 · 위 모서리가 둥근 사각형 + 옆구리 살짝 볼록
-export function carLoft({ L, W, lod, topAt, botAt, arches, ar }) {
-  const hw = W / 2 - 0.01, nb = lod ? 2 : 3, nt = lod ? 3 : 6;
+// 단면 치수: 그 자리(z)의 윗선 · 아랫선 · 반폭 · 모서리 둥글기. 앞뒤 끝 10cm 는 안으로 말아 넣어 범퍼 모서리를 둥글게
+export function carSection({ L, W, topAt, botAt, sharp = false, bevel = sharp ? 0.03 : 0.1, inset = sharp ? 0.015 : 0.07 }) {
+  const hw0 = W / 2 - 0.01;
+  return (z) => {
+    const d = L / 2 - Math.abs(z), q = d >= bevel ? 0 : 1 - Math.max(0, d) / bevel, ins = inset * (1 - Math.sqrt(Math.max(0, 1 - q * q)));
+    const yt0 = topAt(z), yt = yt0 - ins * 1.2, yb = Math.min(botAt(z), yt0 - 0.06) + ins * 0.5, h = Math.max(0.04, yt - yb);
+    const tz = Math.abs(z) / (L / 2), endR = 0.03 + 0.06 * Math.max(0, (tz - 0.86) / 0.14);
+    if (sharp) return { yt, yb, hw: hw0 - ins, rb: 0.03, rt: 0.035, crown: 0.004 * W }; // 각진 차: 모서리를 거의 안 굴림
+    return { yt, yb, hw: hw0 - ins, rb: Math.min(0.07, h * 0.25), rt: Math.min(0.11 + endR, h * 0.42), crown: 0.025 * W };
+  };
+}
+// 그 높이(y)에서 차체 반폭 (등 · 그릴을 차체 겉면에 딱 붙일 때 씀)
+export function secHalf(s, y) {
+  if (y <= s.yb) return s.hw - s.rb;
+  if (y >= s.yt) return s.hw - s.rt;
+  if (y < s.yb + s.rb) { const dy = s.yb + s.rb - y; return s.hw - s.rb + Math.sqrt(Math.max(0, s.rb * s.rb - dy * dy)); }
+  if (y > s.yt - s.rt) { const dy = y - (s.yt - s.rt); return s.hw - s.rt + Math.sqrt(Math.max(0, s.rt * s.rt - dy * dy)); }
+  return s.hw;
+}
+// 아래 몸통: 단면은 아래 · 위 모서리가 둥근 사각형 + 옆구리 살짝 볼록
+export function carLoft({ L, lod, sec, arches, ar }) {
+  const nb = lod ? 2 : 3, nt = lod ? 3 : 6;
   // 정거장: 끝으로 갈수록 · 바퀴집 둘레는 촘촘하게
-  const zs = new Set(); const N = lod ? 12 : 40;
+  const zs = new Set(); const N = lod ? 8 : 40;
   for (let i = 0; i <= N; i++) { const t = i / N, u = 0.5 - 0.5 * Math.cos(t * Math.PI); zs.add(+(-L / 2 + u * L).toFixed(4)); }
-  for (const za of arches) for (let k = -6; k <= 6; k += lod ? 3 : 1) { const z = za + (k / 6) * (ar + 0.01); if (Math.abs(z) < L / 2) zs.add(+z.toFixed(4)); }
+  for (const za of arches) for (let k = -6; k <= 6; k += lod ? 2 : 1) { const z = za + (k / 6) * (ar + 0.01); if (Math.abs(z) < L / 2) zs.add(+z.toFixed(4)); }
+  for (const d of lod ? [0.02, 0.055, 0.1] : [0.01, 0.025, 0.045, 0.07, 0.1]) for (const s of [1, -1]) zs.add(+(s * (L / 2 - d)).toFixed(4));
   const Z = [...zs].sort((a, b) => a - b);
   let K = 0;
   const rings = Z.map((z) => {
-    const yt = topAt(z), yb = Math.min(botAt(z), yt - 0.06), h = yt - yb;
-    const tz = Math.abs(z) / (L / 2), endR = 0.04 + 0.14 * Math.max(0, (tz - 0.86) / 0.14); // 끝으로 갈수록 위 모서리를 더 둥글게
-    const rb = Math.min(0.07, h * 0.25), rt = Math.min(0.13 + endR, h * 0.42), crown = 0.025 * W;
+    const { yt, yb, hw, rb, rt, crown } = sec(z);
     const half = [[0, yb]];
     for (let k = 0; k <= nb; k++) { const a = -Math.PI / 2 + (k / nb) * Math.PI / 2; half.push([hw - rb + Math.cos(a) * rb, yb + rb + Math.sin(a) * rb]); }
     for (const t of [0.33, 0.66]) { const y = yb + rb + (yt - rt - yb - rb) * t; half.push([hw * (1 + 0.012 * Math.sin(t * Math.PI)), y]); }
@@ -845,14 +867,17 @@ export function carLoft({ L, W, lod, topAt, botAt, arches, ar }) {
     const ring = half.slice(); for (let k = half.length - 2; k >= 1; k--) ring.push([-half[k][0], half[k][1]]);
     K = ring.length; return { z, pts: ring };
   });
-  return loftGeo(rings, K, true);
+  return loftGeo(rings, K, true, lod ? 4 : 8);
 }
-// 캐빈: 허리선(beltAt)에서 지붕(roofAt)까지. 옆 유리 · 경사 유리(앞 · 뒤) / 지붕 · 필러(모서리)는 차체 색 / B필러 검정
-export function carCabin({ W, lod, z0, z1, zr0, zr1, zB, roofAt, beltAt, bodyOnly }) {
-  const hwB = W * 0.46, hwR = W * 0.4, rr = 0.07, na = lod ? 2 : 4, N = lod ? 12 : 30;
+// 캐빈: 허리선(beltAt)에서 지붕(roofAt)까지. 옆 유리 · 경사 유리(앞 · 뒤) / 지붕 · 필러(모서리)는 차체 색
+// pillars: [[z, 반폭]] 검은 기둥(B · C필러) / solidAt(z): 그 자리 옆면이 유리가 아니라 철판 (세단 C필러 · SUV D필러)
+export function carCabin({ W, lod, z0, z1, zr0, zr1, pillars = [], solidAt = null, edges = [], roofAt, beltAt, bodyOnly, glassZ = null, sharp = false }) {
+  const hwB = W * 0.475, hwR = W * 0.415, rr = sharp ? 0.025 : 0.07, na = lod ? 2 : 4, N = lod ? 8 : 30;
   const zs = new Set();
   for (let i = 0; i <= N; i++) zs.add(+(z0 + (z1 - z0) * i / N).toFixed(4));
-  for (const z of [zr0, zr1, zB - 0.06, zB + 0.06, zr0 - 0.03, zr1 + 0.03]) if (z > z0 && z < z1) zs.add(+z.toFixed(4));
+  const extra = [zr0, zr1, zr0 - 0.03, zr1 + 0.03, ...edges, ...(glassZ || [])];
+  for (const [zp, hp] of pillars) extra.push(zp - hp, zp + hp);
+  for (const z of extra) if (z > z0 && z < z1) zs.add(+z.toFixed(4));
   const Z = [...zs].sort((a, b) => a - b);
   // 단면 (오른쪽 반: 허리 → 지붕 모서리 → 지붕 가운데) — 구간 종류: s 옆, c 모서리, t 지붕
   const kinds = [];
@@ -869,93 +894,159 @@ export function carCabin({ W, lod, z0, z1, zr0, zr1, zB, roofAt, beltAt, bodyOnl
   const quad = (arr, A, B, Cc, D) => arr.push(...A, ...D, ...B, ...B, ...D, ...Cc);
   for (let i = 0; i < Z.length - 1; i++) {
     const za = Z[i], zb = Z[i + 1], RA = ringAt(za), RB = ringAt(zb), zm = (za + zb) / 2;
-    const slope = zm < zr0 || zm > zr1, pill = Math.abs(zm - zB) < 0.06;
+    const slope = zm < zr0 || zm > zr1, pill = pillars.some(([zp, hp]) => Math.abs(zm - zp) < hp), noGlass = bodyOnly || (glassZ && (zm < glassZ[0] || zm > glassZ[1]));
     for (const sg of [1, -1]) for (let j = 0; j < HN - 1; j++) {
       const k = kinds[j];
-      let arr = k === 't' ? (slope && !bodyOnly ? pos.glass : pos.paint) : k === 'c' ? pos.paint : (pill ? pos.black : bodyOnly ? pos.paint : pos.glass);
+      const solid = k === 's' && (noGlass || (solidAt && solidAt(zm, j)));
+      const arr = k === 't' ? (slope && !noGlass ? pos.glass : pos.paint) : k === 'c' ? pos.paint : (solid ? pos.paint : pill ? pos.black : pos.glass);
       const A = [sg * RA[j][0], RA[j][1], za], B = [sg * RA[j + 1][0], RA[j + 1][1], za], Cc = [sg * RB[j + 1][0], RB[j + 1][1], zb], D = [sg * RB[j][0], RB[j][1], zb];
       if (sg > 0) quad(arr, A, D, Cc, B); else quad(arr, A, B, Cc, D);
     }
   }
-  const mk = (a) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.length ? a : [0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); g.computeVertexNormals(); return g; };
-  return { paint: mk(pos.paint), glass: mk(pos.glass), black: mk(pos.black) };
+  // 지붕 · 필러 · 유리는 이웃 면끼리 법선을 나눠 써서 매끈하게 (면마다 따로면 줄무늬처럼 각져 보여요). 각진 차는 일부러 그대로
+  const mk = (a, smoothIt) => { let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a.length ? a : [0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); if (smoothIt && a.length) { const q = mergeVertices(g, 1e-4); g.dispose(); g = q; } g.computeVertexNormals(); return g; };
+  return { paint: mk(pos.paint, !sharp), glass: mk(pos.glass, !sharp), black: mk(pos.black, false) };
 }
 
 export function buildCar(spec, opts = {}) {
   const L = spec.len, W = spec.wid, H = spec.hei, lod = !!opts.lod;
   const P = PROFILES[spec.body] || PROFILES.sedan;
+  const box3 = spec.body === 'sedan' || spec.body === 'sedan_l' || spec.body === 'coupe' || spec.body === 'fastback' || spec.body === 'roadster'; // 트렁크가 따로 있는 차
   const paint = paintMat(opts.color || '#cccccc');
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
   const obj = { group, body, wheels: [], spec, isBus: false, doors: [], wipers: [], mirrors: [] };
-  const r = clamp(0.21 * H + 0.05, 0.31, 0.43); // 바퀴를 조금 크게 (작고 파묻힌 바퀴는 장난감처럼 보여요)
+  const r = clamp(0.17 * H + 0.075, 0.3, 0.4); // 바퀴: 실제 차 크기 (준중형 0.32m · SUV 0.36m쯤)
   const wb = L * P.wb, fo = (L - wb) * 0.47;
   const zF = L / 2 - fo, zR = zF - wb;
-  const yb = r * 0.62;
+  const yb = clamp(0.21 * H + 0.05, 0.31, 0.43) * 0.62; // 차 바닥 높이 (실내 자리와 맞물려 있어서 그대로 둠)
   const toX = (f) => (f - 0.5) * L;
   const belt = P.cab[0][1] * H;
-  // 실제 차처럼: 앞뒤 끝은 좁아지고(평면 곡률), 창문 쪽은 안으로 기울어짐(텀블홈)
+  const HW = W / 2, yBump = yb + 0.22; // yBump: 범퍼 선 (여기서 위는 살짝 눕고, 아래는 안으로 말려 들어감)
+  const [bowF, bowR] = P.bow || [0.17, 0.1], [leanF, leanR] = P.lean || [0.24, 0.12];
+  // 실제 차처럼 빚기: 앞뒤 끝은 좁아지고 · 위에서 보면 앞 · 뒤가 둥글게 휘고 · 앞 얼굴은 살짝 누웠고 · 범퍼 밑은 안으로 말려 들어가고 · 창문 쪽은 안으로 기울고(텀블홈)
+  const warp = (x, y, z, o) => {
+    const tz = Math.min(1, Math.abs(z) / (L / 2));
+    let f = 1 - 0.11 * tz ** 4 - 0.03 * tz * tz;
+    if (y > belt) f *= 1 - 0.17 * Math.min(1, (y - belt) / (H - belt));
+    else f *= 1 - 0.04 * ((belt - y) / belt) ** 2;
+    const e = tz <= 0.8 ? 0 : (tz - 0.8) / 0.2, w = e * e * (3 - 2 * e), sg = z < 0 ? -1 : 1;
+    const xr = Math.min(1.25, Math.abs(x) / HW), dy = y - yBump;
+    const dz = (sg > 0 ? bowF : bowR) * xr * xr + (dy > 0 ? (sg > 0 ? leanF : leanR) * dy : 0.9 * dy * dy);
+    o[0] = x * f; o[1] = y; o[2] = z - sg * dz * w;
+  };
+  const _p = [0, 0, 0], _a = [0, 0, 0], _b = [0, 0, 0], _c = [0, 0, 0];
   const deform = (g) => {
-    const p = g.attributes.position, n = g.attributes.normal;
+    const p = g.attributes.position, n = g.attributes.normal, e = 1e-3;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const tz = Math.min(1, Math.abs(z) / (L / 2));
-      // 위에서 보면 앞뒤 모서리가 둥글게, 유리 쪽은 안으로 기울게 (텀블홈)
-      let f = 1 - 0.13 * tz ** 4 - 0.03 * tz * tz;
-      if (y > belt) f *= 1 - 0.2 * Math.min(1, (y - belt) / (H - belt));
-      else f *= 1 - 0.04 * ((belt - y) / belt) ** 2;
-      p.setX(i, x * f);
-      // 법선은 다시 계산하지 않고(그러면 면마다 각져 보여요) 가로로 줄인 만큼만 고쳐요
-      if (n) { const nx = n.getX(i) / f, ny = n.getY(i), nz = n.getZ(i), k = 1 / (Math.hypot(nx, ny, nz) || 1); n.setXYZ(i, nx * k, ny * k, nz * k); }
+      warp(x, y, z, _p);
+      if (n) {
+        // 법선도 같이 휘어요 (면을 다시 계산하면 각져 보여서, 빚은 만큼만 돌림)
+        warp(x + e, y, z, _a); warp(x, y + e, z, _b); warp(x, y, z + e, _c);
+        const ax = _a[0] - _p[0], ay = _a[1] - _p[1], az = _a[2] - _p[2], bx = _b[0] - _p[0], by = _b[1] - _p[1], bz = _b[2] - _p[2], cx = _c[0] - _p[0], cy2 = _c[1] - _p[1], cz2 = _c[2] - _p[2];
+        const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+        const X = nx * (by * cz2 - bz * cy2) + ny * (cy2 * az - cz2 * ay) + nz * (ay * bz - az * by);
+        const Y = nx * (bz * cx - bx * cz2) + ny * (cz2 * ax - cx * az) + nz * (az * bx - ax * bz);
+        const Z = nx * (bx * cy2 - by * cx) + ny * (cx * ay - cy2 * ax) + nz * (ax * by - ay * bx);
+        const k = 1 / (Math.hypot(X, Y, Z) || 1); n.setXYZ(i, X * k, Y * k, Z * k);
+      }
+      p.setXYZ(i, _p[0], _p[1], _p[2]);
     }
     p.needsUpdate = true;
     if (n) n.needsUpdate = true; else g.computeVertexNormals();
   };
   const M = new Merger({ deform });
 
-  // 차체: 길이 방향으로 단면(둥근 사각형)을 이어 붙인 매끈한 몸통 + 바퀴집 (예전: 옆모습을 밀어낸 납작한 판)
-  const ar = r + 0.05, cy = r;
+  // 차체: 길이 방향으로 단면(둥근 사각형)을 이어 붙인 매끈한 몸통 + 바퀴집
+  const ar = r + 0.04, cy = r;
   const a0 = Math.asin(clamp((yb - cy) / ar, -1, 1));
   const lowTop = P.low.slice(1, -1).map(([f, y]) => [toX(f), y * H]).sort((a, b) => a[0] - b[0]);
   const topAt = (z) => { if (z <= lowTop[0][0]) return lowTop[0][1]; for (let k = 0; k < lowTop.length - 1; k++) { const A = lowTop[k], B = lowTop[k + 1]; if (z <= B[0]) { const t = (z - A[0]) / Math.max(1e-6, B[0] - A[0]), u = t * t * (3 - 2 * t); return A[1] + (B[1] - A[1]) * (0.35 * t + 0.65 * u); } } return lowTop[lowTop.length - 1][1]; };
   const botAt = (z) => { let y = yb; for (const za of [zF, zR]) { const d = Math.abs(z - za); if (d < ar) y = Math.max(y, cy + Math.sqrt(ar * ar - d * d)); } return y; };
-  M.add(carLoft({ L, W, lod, topAt, botAt, arches: [zF, zR], ar }), paint);
+  const sharp = spec.body === 'cyber';
+  const sec = carSection({ L, W, topAt, botAt, sharp });
+  M.add(carLoft({ L, lod, sec, arches: [zF, zR], ar }), paint);
   // 바퀴집 안쪽 (검은 안감: 반대편이 비쳐 보이지 않게)
-  for (const za of [zF, zR]) M.add(GEO.cyl, MAT.under, mx(0, cy, za, 0, 0, Math.PI / 2, ar - 0.02, W - 0.36, ar - 0.02));
-  // 하부/범퍼
-  M.add(GEO.box, MAT.trim, mx(0, yb + 0.05, L / 2 - 0.02, 0, 0, 0, W - 0.1, 0.12, 0.1));
-  M.add(GEO.box, MAT.trim, mx(0, yb + 0.05, -L / 2 + 0.02, 0, 0, 0, W - 0.1, 0.12, 0.1));
+  for (const za of [zF, zR]) { const lr = Math.min(ar - 0.02, topAt(za) - cy - 0.04); M.add(lod ? GEO.cyl8 : GEO.cyl, MAT.under, mx(0, cy, za, 0, 0, Math.PI / 2, lr, W - 0.36, lr)); }
   M.add(GEO.box, MAT.under, mx(0, yb + 0.02, 0, 0, 0, 0, W - 0.3, 0.06, L - 0.6));
 
-  // 캐빈: 유리 · 지붕 · 필러를 한 몸으로 (경사 유리 가장자리가 A · C 필러, 가운데 B 필러)
+  // --- 겉면에 붙이는 부품 도우미 ---
+  const LIFT = lod ? 0.02 : 0.012;
+  const sF = sec(L / 2), sR = sec(-L / 2);
+  // 가로 판 (앞 sg=1 · 뒤 sg=-1 얼굴에 붙는 그릴 · 범퍼 · 등): 가로로 잘게 나눠서 둥근 얼굴을 따라 휘어요
+  const slab = (mat, sg, x0, x1, y0, y1, out = 0.02, d = 0.03) => {
+    const xe = secHalf(sg > 0 ? sF : sR, (y0 + y1) / 2) - 0.005; x0 = Math.max(x0, -xe); x1 = Math.min(x1, xe);
+    const w = x1 - x0; if (w < 0.01 || y1 - y0 < 0.004) return;
+    const g = new THREE.BoxGeometry(w, y1 - y0, d, Math.max(1, Math.ceil(w / (lod ? 0.3 : 0.12))), 1, 1);
+    g.translate((x0 + x1) / 2, (y0 + y1) / 2, sg * (L / 2 + out - d / 2));
+    M.add(g, mat); g.dispose();
+  };
+  // 모서리를 돌아 옆구리까지 감기는 띠 (요즘 차의 랩어라운드 램프): 얼굴의 x0 에서 시작해 모서리를 돌아 back 만큼 옆으로
+  const wrap = (mat, sg, s, y0, y1, x0, back, lift = LIFT) => {
+    const sE = sg > 0 ? sF : sR, pos = [], idx = [], nf = lod ? 2 : 4;
+    const xe0 = secHalf(sE, y0), xe1 = secHalf(sE, y1);
+    if (x0 > Math.min(xe0, xe1) - 0.01) x0 = Math.min(xe0, xe1) - 0.01;
+    const put = (xa, xb, z) => pos.push(s * xa, y0, sg * z, s * xb, y1, sg * z);
+    for (let i = 0; i <= nf; i++) { const t = i / nf; put(x0 + (xe0 - x0) * t, x0 + (xe1 - x0) * t, L / 2 + lift); }
+    if (back > 0) {
+      const ds = (lod ? [0.02, 0.055, 0.1] : [0.01, 0.025, 0.045, 0.07, 0.1]).filter((d) => d < back - 0.005);
+      for (let d = 0.1 + (lod ? 0.16 : 0.08); d < back - 0.03; d += lod ? 0.16 : 0.08) ds.push(d);
+      ds.push(back);
+      for (const d of ds) { const sz = sec(sg * (L / 2 - d)); put(secHalf(sz, y0) + lift, secHalf(sz, y1) + lift, L / 2 - d); }
+    }
+    const flip = s * sg < 0;
+    for (let k = 0; k < pos.length / 6 - 1; k++) { const a = 2 * k, b = a + 1, c = a + 2, d = a + 3; if (flip) idx.push(a, d, c, a, b, d); else idx.push(a, c, d, a, d, b); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    M.add(g, mat); g.dispose();
+  };
+  const wrap2 = (mat, sg, y0, y1, x0, back, lift) => { wrap(mat, sg, 1, y0, y1, x0, back, lift); wrap(mat, sg, -1, y0, y1, x0, back, lift); };
+
+  // 캐빈: 유리 · 지붕 · 필러를 한 몸으로 (경사 유리 가장자리가 A필러, 가운데 검은 B필러, 뒤는 차체 색 C · D필러)
   const cab = P.cab.map(([f, y]) => [toX(f), y * H]);
   const cw = W * 0.84;
   const roofLen = cab[2][0] - cab[1][0];
+  const cz = cab.map((c) => c[0]), zB = cab[1][0] + roofLen * 0.52;
+  const roofAt = sharp ? (z) => (z <= cz[1] ? cab[0][1] + (cab[1][1] - cab[0][1]) * clamp((z - cz[0]) / (cz[1] - cz[0]), 0, 1) : z >= cz[2] ? cab[3][1] + (cab[2][1] - cab[3][1]) * clamp((cz[3] - z) / (cz[3] - cz[2]), 0, 1) : cab[1][1])
+    : (z) => { if (z <= cz[1]) { const t = clamp((z - cz[0]) / Math.max(1e-6, cz[1] - cz[0]), 0, 1); return cab[0][1] + (cab[1][1] - cab[0][1]) * Math.sin(t * Math.PI / 2) ** 0.8; } if (z >= cz[2]) { const t = clamp((cz[3] - z) / Math.max(1e-6, cz[3] - cz[2]), 0, 1); return cab[3][1] + (cab[2][1] - cab[3][1]) * Math.sin(t * Math.PI / 2) ** 0.75; } const t = (z - cz[1]) / Math.max(1e-6, cz[2] - cz[1]); return cab[1][1] + 0.025 * Math.sin(t * Math.PI); };
+  const zDr = Math.max(zR + ar + 0.03, cz[0] + 0.2); // 뒷문 뒤끝 (뒷바퀴집 바로 앞)
   {
-    const cz = cab.map((c) => c[0]), zB = cab[1][0] + roofLen * 0.52;
-    const roofAt = (z) => { if (z <= cz[1]) { const t = clamp((z - cz[0]) / Math.max(1e-6, cz[1] - cz[0]), 0, 1); return cab[0][1] + (cab[1][1] - cab[0][1]) * Math.sin(t * Math.PI / 2) ** 0.8; } if (z >= cz[2]) { const t = clamp((cz[3] - z) / Math.max(1e-6, cz[3] - cz[2]), 0, 1); return cab[3][1] + (cab[2][1] - cab[3][1]) * Math.sin(t * Math.PI / 2) ** 0.75; } const t = (z - cz[1]) / Math.max(1e-6, cz[2] - cz[1]); return cab[1][1] + 0.025 * Math.sin(t * Math.PI); };
-    const C = carCabin({ W, lod, z0: cz[0], z1: cz[3], zr0: cz[1], zr1: cz[2], zB, roofAt, beltAt: (z) => topAt(z) - 0.03, bodyOnly: spec.body === 'cyber' });
+    const pillars = [[zB, 0.055]], edges = [];
+    let solidAt = null;
+    if (spec.body === 'pickup') { const zc = cz[1] + 0.14; solidAt = (z) => z < zc; edges.push(zc); }
+    else if (box3) {
+      // 세단 · 쿠페: 뒷유리 옆은 차체 색 C필러 (옆 유리는 아래쪽이 조금 더 뒤까지)
+      const zu = cz[1] + 0.05, zl = cz[1] - 0.09; solidAt = (z, j) => z < (j ? zu : zl); edges.push(zu, zl);
+    } else if (spec.body !== 'cyber') {
+      // 해치백 · SUV · 승합: 맨 뒤 D필러는 차체 색, 뒷문 뒤에 검은 C필러 하나 더
+      const zd = cz[0] + Math.max(0.17, 0.75 * (cz[1] - cz[0])); solidAt = (z, j) => z < (j ? zd : zd - 0.05); edges.push(zd, zd - 0.05);
+      if (zDr - zd > 0.22 && zB - zDr > 0.5) pillars.push([zDr - 0.02, 0.045]);
+    }
+    const C = carCabin({ W, lod, z0: cz[0], z1: cz[3], zr0: cz[1], zr1: cz[2], pillars, solidAt, edges, roofAt, beltAt: (z) => topAt(z) - 0.07, sharp, glassZ: sharp ? [toX(0.37), toX(0.74)] : null });
     M.add(C.paint, paint); M.add(C.glass, MAT.glass); M.add(C.black, MAT.black);
   }
-  const strut = (a, b, xs, mat, t = 0.07) => {
-    const dz = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dz, dy);
-    M.add(GEO.box, mat, mx(xs, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2, -Math.atan2(dy, dz), 0, 0, t, t, len));
-  }; void strut;
+  const suvish = spec.body === 'suv' || spec.body === 'suv_l' || spec.body === 'cuv' || spec.body === 'gwagon' || spec.body === 'mpv' || spec.body === 'cuvf';
   for (const s of [1, -1]) {
-    const xs = s * (cw / 2 + 0.03); void xs;
-    // 사이드 스커트 · 벨트라인 크롬 · 창문 아래 검은 몰딩
+    // 사이드 스커트 · 창문 아래 검은 몰딩 · 문 틈
     M.add(GEO.box, MAT.trim, mx(s * (W / 2 - 0.01), yb + 0.08, (zF + zR) / 2, 0, 0, 0, 0.05, 0.1, wb - 2 * ar - 0.1));
-    M.add(GEO.box, MAT.black, mx(s * (cw / 2 + 0.035), belt + 0.025, (cab[0][0] + cab[3][0]) / 2, 0, 0, 0, 0.03, 0.05, cab[3][0] - cab[0][0] - 0.1));
+    { // 창문 아래 검은 몰딩: 유리 바깥, 허리선 기울기를 따라
+      const za = (box3 ? cz[1] - 0.09 : cz[0] + 0.12), zb2 = cz[3] - 0.16, ya = topAt(za), yb2 = topAt(zb2), len = Math.hypot(zb2 - za, yb2 - ya);
+      M.add(GEO.box, MAT.black, mx(s * (W * 0.475 + 0.003), (ya + yb2) / 2 - 0.012, (za + zb2) / 2, -Math.atan2(yb2 - ya, zb2 - za), 0, 0, 0.022, 0.04, len));
+    }
+    const two = spec.body === 'hatch' && L < 3.7 || spec.body === 'roadster' || (spec.body === 'coupe' && L < 4.5);
+    const zDf = Math.min(cab[3][0] - 0.05, zF - ar - 0.06);
+    const doorZs = two ? [zDf, zB - 0.45] : spec.body === 'pickup' ? [zDf, zB, cz[0] + 0.06] : [zDf, zB, zDr];
+    for (const dz of doorZs) M.add(GEO.box, MAT.trim, mx(s * (W / 2 + 0.002), (yb + 0.2 + belt) / 2, dz, 0, 0, 0, 0.012, belt - yb - 0.26, lod ? 0.018 : 0.009));
     if (!lod) {
       M.add(GEO.box, MAT.chrome, mx(s * (W / 2 + 0.003), belt - 0.06, (cab[0][0] + cab[3][0]) / 2, 0, 0, 0, 0.012, 0.018, cab[3][0] - cab[0][0] - 0.3));
-      const bzz = cab[1][0] + (cab[2][0] - cab[1][0]) * 0.52;
-      const doorZs = spec.body === 'hatch' || spec.body === 'roadster' || (spec.body === 'coupe' && L < 4.5) ? [cab[3][0] - 0.05, bzz + 0.6] : [cab[3][0] - 0.05, bzz, cab[0][0] + 0.25];
-      for (const dz of doorZs) M.add(GEO.box, MAT.black, mx(s * (W / 2 + 0.004), (yb + 0.2 + belt) / 2, dz, 0, 0, 0, 0.008, belt - yb - 0.25, 0.012));
-      for (const dz of [bzz + 0.35, bzz - 0.5]) M.add(GEO.box, MAT.chrome, mx(s * (W / 2 + 0.012), belt - 0.15, dz, 0, 0, 0, 0.025, 0.035, 0.2));
-      for (const za of [zF, zR]) M.add(new THREE.TorusGeometry(ar - 0.01, 0.035, 5, 18, Math.PI - 2 * a0), MAT.black, mx(s * (W / 2 - 0.03), cy, za, 0, Math.PI / 2, a0));
+      for (const dz of two ? [zB - 0.3] : [zB + 0.38, Math.min(zB - 0.42, zDr + 0.32)]) M.add(GEO.box, spec.ev ? MAT.trim : MAT.chrome, mx(s * (W / 2 + 0.01), belt - 0.15, dz, 0, 0, 0, 0.022, 0.03, 0.19));
+      for (const za of [zF, zR]) M.add(new THREE.TorusGeometry(ar - 0.01, suvish || spec.body === 'boxy' || spec.body === 'pickup' ? 0.05 : 0.03, 5, 18, Math.PI - 2 * a0), MAT.black, mx(s * (W / 2 - 0.03), cy, za, 0, Math.PI / 2, a0));
     }
+    // 루프레일 (SUV · 승합)
+    if (suvish && spec.body !== 'cuvf') M.add(GEO.box, MAT.black, mx(s * (W * 0.415 - 0.06), roofAt((cz[1] + cz[2]) / 2) + 0.012, (cz[1] + cz[2]) / 2 - 0.03, 0, 0, 0, 0.04, 0.035, roofLen * 0.82));
   }
+  if (!lod && spec.body !== 'roadster' && spec.body !== 'cyber') M.add(GEO.box, MAT.black, mx(0, roofAt(cz[1] + 0.2) + 0.045, cz[1] + 0.2, -0.25, 0, 0, 0.035, 0.05, 0.16)); // 샤크핀 안테나
   // 픽업 짐칸: 옆 벽 · 뒷문 · 검은 바닥 라이너 · 롤바
   if (P.bed) {
     const bz0 = -L / 2 + 0.06, bz1 = toX(P.bed) - 0.04, by = 0.62 * H, bl = bz1 - bz0;
@@ -971,74 +1062,130 @@ export function buildCar(spec, opts = {}) {
   }
   // 엣지트럭: 짐칸 덮개(지붕 뒤쪽)와 보닛(앞유리 앞쪽)은 유리가 아니라 철판
   if (spec.body === 'cyber') {
-    const c0 = cab[0], c1 = cab[1], c2 = cab[2], c3 = cab[3];
-    const yAt = (a, b, x) => a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
-    const plate = (pts) => {
-      const sh2 = new THREE.Shape(); sh2.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) sh2.lineTo(q[0], q[1]); sh2.closePath();
-      const d2 = W * 0.86 + 0.04, g2 = new THREE.ExtrudeGeometry(sh2, { depth: d2, bevelEnabled: false });
-      g2.translate(0, 0, -d2 / 2); g2.rotateY(-Math.PI / 2); M.add(g2, paint); g2.dispose();
-    };
-    const xr = toX(0.36), xf = toX(0.75);
-    plate([[c0[0] - 0.02, c0[1] - 0.02], [xr, yAt(c0, c1, xr) + 0.012], [xr, c0[1] - 0.02]]); // 짐칸 덮개
-    plate([[xf, c3[1] - 0.02], [xf, yAt(c2, c3, xf) + 0.012], [c3[0] + 0.03, c3[1] - 0.02]]); // 보닛
-    const lightsC = opts.lights || (obj.lights = obj.lights || lightMats(lod));
-    M.add(GEO.box, lightsC.head, mx(0, 0.585 * H, L / 2 - 0.005, 0, 0, 0, W - 0.12, 0.025, 0.04)); // 앞 라이트 바
-    M.add(GEO.box, lightsC.tail, mx(0, 0.585 * H, -L / 2 - 0.045, 0, 0, 0, W - 0.12, 0.03, 0.04)); // 뒤 라이트 바
     for (const s2 of [1, -1]) M.add(GEO.box, MAT.black, mx(s2 * (W / 2 - 0.02), r + 0.32, 0, 0, 0, 0, 0.05, 0.12, L - 0.4)); // 각진 휠 아치 띠
   }
-  // 그릴
-  const hoodY = P.hood * H;
-  const gy = Math.max(yb + 0.2, hoodY * 0.6);
-  if (spec.brand === 'bayern') {
-    for (const s of [1, -1]) M.add(GEO.box, MAT.black, mx(s * 0.17, gy, L / 2 + 0.01, 0, 0, 0, 0.28, 0.2, 0.06));
-  } else if (spec.brand === 'zenith') {
-    M.add(GEO.box, MAT.chrome, mx(0, gy - 0.02, L / 2 + 0.005, 0, 0, 0, 0.62, 0.3, 0.05));
-    M.add(GEO.box, MAT.black, mx(0, gy - 0.02, L / 2 + 0.02, 0, 0, 0, 0.56, 0.25, 0.05));
-  } else if (spec.brand === 'stern') {
-    M.add(GEO.box, MAT.black, mx(0, gy, L / 2 + 0.01, 0, 0, 0, 0.7, 0.22, 0.05));
-    M.add(GEO.box, MAT.chrome, mx(0, gy, L / 2 + 0.03, 0, 0, 0, 0.7, 0.025, 0.03));
-  } else if (!spec.ev) {
-    M.add(GEO.box, MAT.black, mx(0, gy, L / 2 + 0.01, 0, 0, 0, W * 0.5, 0.2, 0.05));
-  } else {
-    M.add(GEO.box, MAT.black, mx(0, yb + 0.12, L / 2 + 0.03, 0, 0, 0, W * 0.6, 0.08, 0.05));
-  }
 
-  // 등화
+  // ===== 앞 얼굴 =====
   const lights = opts.lights || obj.lights || lightMats(lod);
   obj.lights = lights;
-  const hy = hoodY - 0.1;
-  if ((spec.ev && !(spec.brand === 'volta' && spec.body !== 'cuvf')) || spec.brand === 'sora' || spec.brand === 'hanbit') M.add(GEO.box, lights.head, mx(0, hoodY - 0.04, L / 2 - 0.03, 0, 0, 0, W - 0.25, 0.03, 0.12)); // 볼타는 플로우(모델 Y급)만 앞 라이트 바
-  for (const s of [1, -1]) {
-    M.add(GEO.box, MAT.black, mx(s * (W / 2 - 0.32), hy, L / 2 - 0.07, 0, s * -0.25, 0, 0.44, 0.14, 0.16));
-    M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.3), hy + 0.03, L / 2 - 0.04, 0, s * -0.25, 0, 0.38, 0.03, 0.14));
-    if (!lod) for (const k of [0, 1]) M.add(GEO.cyl8, lights.head, mx(s * (W / 2 - 0.22 - k * 0.15), hy - 0.03, L / 2 - 0.02, Math.PI / 2, 0, 0, 0.045, 0.1, 0.045));
-    if (!lod) M.add(GEO.box, MAT.black, mx(s * (W / 2 - 0.3), yb + 0.18, L / 2, 0, 0, 0, 0.32, 0.1, 0.08));
+  const hoodY = P.hood * H;
+  const yT = sF.yt, hF = yT - yb, tall = hF > 0.6; // yT: 보닛 앞 끝 높이
+  const lampH = tall ? 0.1 : 0.085, hl1 = yT - 0.05, hl0 = hl1 - lampH; // 전조등 띠 (아래 · 위)
+  const hy = (hl0 + hl1) / 2;
+  const face = spec.body === 'cyber' ? 'none' : spec.brand === 'volta' ? 'clean' : spec.brand === 'zenith' ? 'crest' : spec.brand === 'bayern' ? 'twin' : spec.brand === 'stern' ? 'wide'
+    : spec.brand === 'sora' ? 'tiger' : spec.brand === 'hanbit' ? (suvish || spec.body === 'boxy' ? 'std' : 'bar') : 'std';
+  const drl = lod ? 0.04 : 0.028; // 주간주행등 띠 두께
+  let indF = [hl0 + 0.004, hl0 + 0.028, 0.36 * W]; // 앞 깜빡이: [아래, 위, 시작 x]
+  if (face !== 'none') {
+    // 범퍼 아래: 검은 립 · 아래 흡기구 · 양옆 에어커튼
+    const li0 = yb + 0.07, li1 = yb + (tall ? 0.25 : 0.18);
+    slab(MAT.trim, 1, -0.45 * W, 0.45 * W, yb - 0.01, yb + 0.05, 0.012);
+    slab(MAT.black, 1, -0.3 * W, 0.3 * W, li0, li1, 0.014);
+    if (!lod && face !== 'bar' && face !== 'crest') for (const s of [1, -1]) slab(MAT.black, 1, s > 0 ? 0.355 * W : -0.405 * W, s > 0 ? 0.405 * W : -0.355 * W, li0 + 0.01, li1 + 0.02, 0.014);
   }
-  const ty = P.trunk * H - 0.1;
-  // 뒷모습: 차체 뒷면(베벨)보다 살짝 튀어나오게 → 뒤에서 봐도 미등이 또렷하게
-  const rz0 = -L / 2 - 0.045;
-  for (const s of [1, -1]) {
-    M.add(GEO.box, MAT.black, mx(s * (W / 2 - 0.3), ty, rz0 + 0.02, 0, s * 0.18, 0, 0.56, 0.17, 0.08));
-    M.add(GEO.box, lights.tail, mx(s * (W / 2 - 0.3), ty, rz0 - 0.005, 0, s * 0.18, 0, 0.52, 0.12, 0.06));
-    if (!lod) M.add(GEO.box, lights.tail, mx(s * (W / 2 - 0.3), ty - 0.04, rz0 - 0.03, 0, s * 0.18, 0, 0.44, 0.02, 0.02));
+  if (face === 'std') {
+    // 가운데 넓은 그릴 + 양옆 가는 전조등 (위에 주간주행등 한 줄)
+    const xg = 0.25 * W;
+    if (!spec.ev) { slab(MAT.black, 1, -xg, xg, hl0 - 0.09, hl1, 0.016); if (!lod) slab(MAT.chrome, 1, -xg, xg, hl1 - 0.004, hl1 + 0.012, 0.02); }
+    else slab(MAT.black, 1, -xg, xg, hl1 - 0.03, hl1 - 0.006, 0.014);
+    wrap2(MAT.black, 1, hl0, hl1, xg + 0.02, 0.22);
+    wrap2(lights.head, 1, hl1 - drl - 0.006, hl1 - 0.006, xg + 0.04, 0.2, LIFT * 1.7);
+    if (!lod) for (const s of [1, -1]) for (const k of [0, 1]) { const x = xg + 0.07 + k * 0.085; slab(lights.head, 1, s > 0 ? x : -x - 0.055, s > 0 ? x + 0.055 : -x, hl0 + 0.01, hl0 + 0.042, 0.024); }
+  } else if (face === 'bar') {
+    // 보닛 끝을 가로지르는 한 줄 주간주행등 + 그 아래 넓은 그릴 속에 숨은 전조등
+    const xe = secHalf(sF, yT - 0.03);
+    slab(MAT.black, 1, -xe + 0.03, xe - 0.03, yT - 0.026 - drl, yT - 0.01, 0.012);
+    wrap2(MAT.black, 1, yT - 0.026 - drl, yT - 0.01, xe - 0.07, 0.18);
+    slab(lights.head, 1, -xe + 0.04, xe - 0.04, yT - 0.018 - drl, yT - 0.018, 0.018);
+    wrap2(lights.head, 1, yT - 0.018 - drl, yT - 0.018, xe - 0.06, 0.16, LIFT * 1.5);
+    // 그 아래 T 자 모양 검은 띠: 가운데는 깊은 그릴, 양 끝에는 납작한 전조등
+    const g1 = yT - 0.085, g0 = g1 - (tall ? 0.2 : 0.15), xg = 0.25 * W;
+    slab(MAT.black, 1, -0.41 * W, 0.41 * W, g1 - 0.07, g1, 0.014);
+    if (!spec.ev) slab(MAT.black, 1, -xg, xg, g0, g1, 0.016);
+    for (const s of [1, -1]) slab(lights.head, 1, s > 0 ? 0.285 * W : -0.385 * W, s > 0 ? 0.385 * W : -0.285 * W, g1 - 0.054, g1 - 0.016, 0.022);
+    indF = [g1 - 0.014, g1 - 0.002, 0.3 * W];
+  } else if (face === 'tiger') {
+    // 가늘고 넓은 그릴 + 모서리에 세로로 선 전조등
+    const xg = 0.25 * W;
+    if (!spec.ev) { slab(MAT.black, 1, -xg, xg, hl0 + 0.012, hl1 - 0.004, 0.016); if (!lod) { slab(MAT.chrome, 1, -xg, xg, hl1 - 0.008, hl1 + 0.004, 0.02); slab(MAT.chrome, 1, -xg, xg, hl0 + 0.004, hl0 + 0.016, 0.02); } }
+    wrap2(MAT.black, 1, hl0 - 0.07, hl1, xg + 0.03, 0.14);
+    for (const s of [1, -1]) { const xo = secHalf(sF, hl0) - 0.03; slab(lights.head, 1, s > 0 ? xo - 0.035 : -xo, s > 0 ? xo : -xo + 0.035, hl0 - 0.055, hl1 - 0.012, 0.026); }
+    wrap2(lights.head, 1, hl1 - drl - 0.004, hl1 - 0.004, xg + 0.05, 0.12, LIFT * 1.7);
+    indF = [hl0 - 0.066, hl0 - 0.044, xg + 0.05];
+  } else if (face === 'crest') {
+    // 방패 모양 큰 그릴 + 두 줄 전조등이 옆구리까지
+    const xg = 0.17 * W, g0 = yb + 0.14, g1 = yT - 0.04;
+    slab(MAT.chrome, 1, -xg, xg, g0, g1, 0.014);
+    slab(MAT.black, 1, -xg + 0.018, xg - 0.018, g0 + 0.018, g1 - 0.018, 0.022);
+    wrap2(MAT.black, 1, yT - 0.15, yT - 0.045, xg + 0.03, 0.36);
+    wrap2(lights.head, 1, yT - 0.082, yT - 0.058, xg + 0.045, 0.34, LIFT * 1.7);
+    wrap2(lights.head, 1, yT - 0.136, yT - 0.112, xg + 0.045, 0.3, LIFT * 1.7);
+    indF = [yT - 0.108, yT - 0.086, 0.36 * W];
+  } else if (face === 'twin') {
+    // 가운데 두 칸 그릴 + 가는 전조등
+    for (const s of [1, -1]) {
+      if (!lod) slab(MAT.chrome, 1, s > 0 ? 0.012 : -0.155 * W - 0.012, s > 0 ? 0.155 * W + 0.012 : -0.012, hl0 - 0.072, hl1 + 0.012, 0.014);
+      slab(MAT.black, 1, s > 0 ? 0.024 : -0.155 * W, s > 0 ? 0.155 * W : -0.024, hl0 - 0.06, hl1, 0.02);
+    }
+    wrap2(MAT.black, 1, hl0, hl1, 0.2 * W, 0.2);
+    for (const s of [1, -1]) for (const k of [0, 1]) { const x = 0.2 * W + 0.03 + k * 0.1; slab(lights.head, 1, s > 0 ? x : -x - 0.07, s > 0 ? x + 0.07 : -x, hl0 + 0.02, hl1 - 0.014, 0.024); }
+    indF = [hl0 + 0.002, hl0 + 0.018, 0.34 * W];
+  } else if (face === 'wide') {
+    // 넓은 그릴에 굵은 가로 줄 하나
+    const xg = 0.2 * W, gm = (hl0 - 0.08 + hl1) / 2;
+    slab(MAT.black, 1, -xg, xg, hl0 - 0.08, hl1, 0.016);
+    slab(MAT.chrome, 1, -xg, xg, gm - 0.014, gm + 0.014, 0.022);
+    wrap2(MAT.black, 1, hl0, hl1, xg + 0.025, 0.22);
+    wrap2(lights.head, 1, hl1 - drl - 0.006, hl1 - 0.006, xg + 0.045, 0.2, LIFT * 1.7);
+    if (!lod) for (const s of [1, -1]) { const x = xg + 0.08; slab(lights.head, 1, s > 0 ? x : -x - 0.07, s > 0 ? x + 0.07 : -x, hl0 + 0.01, hl0 + 0.044, 0.024); }
+  } else if (face === 'clean') {
+    // 그릴 없이 매끈한 앞 + 가는 전조등
+    wrap2(MAT.black, 1, hl0 + 0.02, hl1, 0.23 * W, 0.24);
+    wrap2(lights.head, 1, hl1 - drl - 0.006, hl1 - 0.006, 0.25 * W, 0.22, LIFT * 1.7);
+    if (spec.body === 'cuvf') slab(lights.head, 1, -0.25 * W, 0.25 * W, hl1 - drl - 0.006, hl1 - 0.006, 0.018);
+    indF = [hl0 + 0.024, hl0 + 0.044, 0.34 * W];
   }
-  if (spec.ev || spec.brand === 'hanbit' || spec.brand === 'zenith' || spec.brand === 'sora') M.add(GEO.box, lights.tail, mx(0, ty + 0.035, rz0 - 0.01, 0, 0, 0, W - 0.62, 0.035, 0.05));
-  if (!lod) {
-    // 뒷범퍼 아래 검은 디퓨저 · 반사판
-    M.add(GEO.box, MAT.trim, mx(0, yb + 0.14, rz0 + 0.01, 0, 0, 0, W - 0.3, 0.16, 0.08));
-    for (const s of [1, -1]) M.add(GEO.box, lights.tail, mx(s * (W / 2 - 0.3), yb + 0.26, rz0 - 0.02, 0, 0, 0, 0.16, 0.035, 0.03));
+  if (face !== 'none') { wrap(lights.indL, 1, 1, indF[0], indF[1], indF[2], 0.1, LIFT * 2); wrap(lights.indR, 1, -1, indF[0], indF[1], indF[2], 0.1, LIFT * 2); }
+  else {
+    // 엣지트럭: 앞을 가로지르는 가는 라이트 바 하나 + 아래 검은 범퍼
+    slab(MAT.black, 1, -W / 2, W / 2, yT - 0.062, yT - 0.012, 0.01);
+    slab(lights.head, 1, -W / 2, W / 2, yT - 0.05, yT - 0.024, 0.018);
+    slab(MAT.black, 1, -W / 2, W / 2, yb - 0.01, yb + 0.26, 0.014);
+    slab(lights.indL, 1, W / 2 - 0.34, W / 2 - 0.12, yT - 0.085, yT - 0.06, 0.016); slab(lights.indR, 1, -(W / 2 - 0.12), -(W / 2 - 0.34), yT - 0.085, yT - 0.06, 0.016);
   }
-  M.add(GEO.box, lights.indL, mx(W / 2 - 0.1, hy - 0.04, L / 2 - 0.12, 0, 0, 0, 0.1, 0.06, 0.12));
-  M.add(GEO.box, lights.indR, mx(-(W / 2 - 0.1), hy - 0.04, L / 2 - 0.12, 0, 0, 0, 0.1, 0.06, 0.12));
-  M.add(GEO.box, lights.indL, mx(W / 2 - 0.1, ty - 0.12, -L / 2 + 0.04, 0, 0, 0, 0.12, 0.06, 0.1));
-  M.add(GEO.box, lights.indR, mx(-(W / 2 - 0.1), ty - 0.12, -L / 2 + 0.04, 0, 0, 0, 0.12, 0.06, 0.1));
-  M.add(GEO.box, lights.rev, mx(0.25, ty - 0.14, -L / 2 + 0.04, 0, 0, 0, 0.12, 0.05, 0.1));
 
+  // ===== 뒷모습 =====
+  const ty = P.trunk * H - 0.1;
+  const yR = sR.yt, tl1 = yR - 0.04, tl0 = tl1 - (tall ? 0.13 : 0.1); // 미등 띠
+  const xt = 0.25 * W;
+  const tailBar = spec.ev || spec.brand === 'hanbit' || spec.brand === 'zenith' || spec.brand === 'sora';
+  if (face !== 'none') {
+    if (face === 'crest') { wrap2(MAT.black, -1, tl0 - 0.01, tl1 + 0.005, xt - 0.02, 0.32); wrap2(lights.tail, -1, tl1 - 0.032, tl1 - 0.004, xt, 0.3, LIFT * 1.7); wrap2(lights.tail, -1, tl0 + 0.03, tl0 + 0.058, xt, 0.26, LIFT * 1.7); }
+    else { const bk = face === 'tiger' ? 0.3 : 0.22; wrap2(MAT.black, -1, tl0 - 0.018, tl1 + 0.018, xt - 0.025, bk + 0.025); wrap2(lights.tail, -1, tl0 + 0.03, tl1, xt, bk, LIFT * 1.7); }
+    if (tailBar) { slab(MAT.black, -1, -xt, xt, tl1 - 0.052, tl1 + 0.004, 0.012); slab(lights.tail, -1, -xt - 0.01, xt + 0.01, tl1 - 0.04, tl1 - 0.008, 0.02); }
+    wrap(lights.indL, -1, 1, tl0, tl0 + 0.026, 0.33 * W, 0.12, LIFT * 1.7); wrap(lights.indR, -1, -1, tl0, tl0 + 0.026, 0.33 * W, 0.12, LIFT * 1.7);
+    slab(lights.rev, -1, xt, xt + 0.1, tl0, tl0 + 0.026, 0.022);
+  } else {
+    slab(lights.tail, -1, -W / 2, W / 2, yR - 0.055, yR - 0.022, 0.014); // 뒤 라이트 바
+    slab(lights.indL, -1, W / 2 - 0.34, W / 2 - 0.12, yR - 0.09, yR - 0.064, 0.016); slab(lights.indR, -1, -(W / 2 - 0.12), -(W / 2 - 0.34), yR - 0.09, yR - 0.064, 0.016);
+    slab(lights.rev, -1, 0.2, 0.32, yR - 0.09, yR - 0.064, 0.016);
+  }
+  // 번호판 자리 · 뒷범퍼 아래 검은 디퓨저 · 반사판 · 배기구
+  slab(MAT.black, -1, -0.31, 0.31, ty - 0.375, ty - 0.225, 0.012);
+  slab(MAT.trim, -1, -0.45 * W, 0.45 * W, yb - 0.01, yb + 0.05, 0.012);
+  slab(MAT.trim, -1, -0.34 * W, 0.34 * W, yb + 0.05, yb + (tall ? 0.22 : 0.16), 0.014);
+  if (!lod) {
+    for (const s of [1, -1]) slab(lights.tail, -1, s > 0 ? 0.36 * W : -0.43 * W, s > 0 ? 0.43 * W : -0.36 * W, yb + 0.2, yb + 0.232, 0.014);
+    if (!spec.ev) for (const s of [1, -1]) slab(MAT.chrome, -1, s > 0 ? 0.2 * W : -0.2 * W - 0.13, s > 0 ? 0.2 * W + 0.13 : -0.2 * W, yb + 0.075, yb + 0.125, 0.024);
+  }
+
+  if (sharp) cab[3] = [toX(0.74) + 0.12, cab[3][1]]; // 각진 트럭: 앞유리가 한참 뒤에서 시작 → 운전석 · 거울도 그 자리에 맞춤
   // 사이드미러
   const mz = cab[3][0] - 0.12, myy = cab[3][1] + 0.1;
   for (const s of [1, -1]) {
-    M.add(GEO.box, paint, mx(s * (W / 2 + 0.07), myy, mz, 0, 0, 0, 0.18, 0.13, 0.09));
-    M.add(GEO.box, s > 0 ? lights.indL : lights.indR, mx(s * (W / 2 + 0.07), myy - 0.05, mz + 0.046, 0, 0, 0, 0.14, 0.02, 0.01));
+    M.add(GEO.box, MAT.black, mx(s * (W / 2 + 0.0), myy - 0.045, mz, 0, 0, 0, 0.1, 0.03, 0.05));
+    M.add(GEO.box, paint, mx(s * (W / 2 + 0.085), myy + 0.01, mz, 0, s * 0.18, 0, 0.17, 0.11, 0.075));
+    M.add(GEO.box, s > 0 ? lights.indL : lights.indR, mx(s * (W / 2 + 0.085), myy - 0.035, mz + 0.04, 0, s * 0.18, 0, 0.13, 0.018, 0.01));
   }
 
   // 실내
@@ -1080,8 +1227,8 @@ export function buildCar(spec, opts = {}) {
     }
     for (const s of [1, -1]) {
       M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.33, seatZ, 0, 0, 0, 0.5, 0.12, 0.5));
-      M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.7, seatZ - 0.27, -0.15, 0, 0, 0.5, 0.65, 0.12));
-      if (CB) M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 1.08, seatZ - 0.31, -0.15, 0, 0, 0.28, 0.16, 0.1)); // 머리받침
+      { const sh = Math.min(0.65, H * 0.95 - 0.2 - yb - 0.38); M.add(GEO.box, mSeat, mx(s * W * 0.22, yb + 0.375 + sh / 2, seatZ - 0.27, -0.15, 0, 0, 0.5, sh, 0.12)); }
+      if (CB) M.add(GEO.box, mSeat, mx(s * W * 0.22, Math.min(yb + 1.08, H * 0.95 - 0.14), seatZ - 0.31, -0.15, 0, 0, 0.28, 0.16, 0.1)); // 머리받침 (낮은 차는 지붕 아래로)
     }
     if (L > 4) M.add(GEO.box, mSeat, mx(0, yb + 0.36, seatZ - 0.95, 0, 0, 0, W * 0.74, 0.14, 0.5));
     M.add(GEO.box, CB ? cabMat(CB.dash) : MAT.interior, mx(0, yb + 0.25, seatZ + 0.1, 0, 0, 0, 0.22, 0.25, 0.9)); // 센터콘솔
@@ -1174,9 +1321,18 @@ export function buildCar(spec, opts = {}) {
   // 번호판
   const plateKind = spec.ev ? 'ev' : 'car';
   const pm = plateMat(opts.plate || randomPlate('car'), plateKind);
-  const pf = new THREE.Mesh(GEO.plane, pm); pf.scale.set(0.52, 0.11, 1); pf.position.set(0, Math.max(yb + 0.16, 0.36), L / 2 + 0.075); body.add(pf);
-  const pr = new THREE.Mesh(GEO.plane, pm); pr.scale.set(0.52, 0.11, 1); pr.position.set(0, ty - 0.3, -L / 2 - 0.062); pr.rotation.y = Math.PI; body.add(pr);
-  obj.plates = [pf, pr];
+  const pfy = Math.max(yb + 0.16, 0.36); warp(0, pfy, L / 2, _p); const pfz = _p[2] + 0.036;
+  warp(0, ty - 0.3, -L / 2, _p); const prz = _p[2] - 0.03;
+  if (lod) {
+    // 길 위 차: 앞 · 뒤 번호판을 한 덩어리로 (그리기 횟수 2 → 1)
+    const ga = GEO.plane.clone().applyMatrix4(mx(0, pfy, pfz, 0, 0, 0, 0.52, 0.11, 1)), gb = GEO.plane.clone().applyMatrix4(mx(0, ty - 0.3, prz, 0, Math.PI, 0, 0.52, 0.11, 1));
+    const pg = mergeGeometries([ga, gb], false); ga.dispose(); gb.dispose();
+    const pl = new THREE.Mesh(pg, pm); body.add(pl); obj.plates = [pl];
+  } else {
+    const pf = new THREE.Mesh(GEO.plane, pm); pf.scale.set(0.52, 0.11, 1); pf.position.set(0, pfy, pfz); body.add(pf);
+    const pr = new THREE.Mesh(GEO.plane, pm); pr.scale.set(0.52, 0.11, 1); pr.position.set(0, ty - 0.3, prz); pr.rotation.y = Math.PI; body.add(pr);
+    obj.plates = [pf, pr];
+  }
 
   addWheels(obj, group, [
     { x: W / 2 - 0.16, z: zF, front: true }, { x: -(W / 2 - 0.16), z: zF, front: true },
@@ -1189,6 +1345,7 @@ export function buildCar(spec, opts = {}) {
   obj.interiorEye = new THREE.Vector3(-W * 0.2, cY + 0.48, seatZ - 0.95);
   obj.mirrorPos = [new THREE.Vector3(W / 2 + 0.1, myy, mz), new THREE.Vector3(-W / 2 - 0.1, myy, mz)];
   obj.headPos = [new THREE.Vector3(0.5, hy, L / 2), new THREE.Vector3(-0.5, hy, L / 2)];
+  obj.roofTop = [roofAt(cz[2] - 0.35) + 0.02, cz[2] - 0.35]; // 지붕 앞쪽 (택시 표시등 자리): [높이, z]
   group.traverse((o) => { if (o.isMesh && o.material !== MAT.glass) o.castShadow = !lod; });
   if (lod && !opts.keepParts) flattenLod(obj, [lights.tail, lights.head], [], `${spec.id}|${opts.color || ''}|${opts.wheel || ''}|${opts.taxi ? 't' : ''}${opts.police ? 'p' : ''}${opts.school ? 's' : ''}`);
   return obj;
@@ -1936,9 +2093,126 @@ export function buildBus(spec, opts = {}) {
   return obj;
 }
 
+// 🚕 택시 표시등 (지붕 위 갓): 글씨는 그림으로, 밤에도 환하게
+let TAXI_TEX = null;
+function addTaxiKit(obj) {
+  if (!TAXI_TEX) {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 48; const g = c.getContext('2d');
+    g.fillStyle = '#fff6c8'; g.fillRect(0, 0, 128, 48); g.fillStyle = '#1d3f9a'; g.fillRect(0, 38, 128, 10);
+    g.fillStyle = '#14275e'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('TAXI', 64, 20);
+    TAXI_TEX = new THREE.CanvasTexture(c); TAXI_TEX.colorSpace = THREE.SRGBColorSpace;
+  }
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.15), new THREE.MeshBasicMaterial({ map: TAXI_TEX }));
+  cap.position.set(0, obj.roofTop[0] + 0.075, obj.roofTop[1]);
+  (obj.body || obj.group).add(cap); obj.taxi = cap;
+}
+
+// 🚚 1톤 트럭 (운전석이 앞바퀴 위에 있는 캡오버): 납작한 앞 얼굴 + 뒤 짐칸. kind: open(열린 짐칸) · tarp(천막) · box(탑차)
+function buildTruck(spec, opts = {}) {
+  const L = spec.len, W = spec.wid, H = spec.hei, lod = !!opts.lod, kind = opts.cargo || 'open';
+  const paint = paintMat(opts.color || '#f2f2f0');
+  const group = new THREE.Group(), body = new THREE.Group(); group.add(body);
+  const obj = { group, body, wheels: [], spec, isBus: false, doors: [], wipers: [], mirrors: [] };
+  const lights = opts.lights || lightMats(lod); obj.lights = lights;
+  const M = new Merger();
+  const r = 0.3, zF = L / 2 - 1.0, zR = -L / 2 + 1.28, cabL = 1.62, cz0 = L / 2 - cabL, deck = 0.84, hw = W / 2;
+  // 운전실: 옆모습을 그려서 가로로 밀어낸 덩어리 (앞유리는 뒤로 누움, 지붕 앞 모서리는 둥글게)
+  {
+    const sh = new THREE.Shape(), zf = L / 2, yw = 1.02, zt = zf - 0.36, yt = H - 0.02;
+    sh.moveTo(cz0, 0.5); sh.lineTo(zF - 0.4, 0.5); sh.absarc(zF, 0.3, 0.4, Math.PI, 0, true); sh.lineTo(zf - 0.1, 0.36); sh.quadraticCurveTo(zf, 0.36, zf, 0.46);
+    sh.lineTo(zf, yw - 0.06); sh.quadraticCurveTo(zf, yw, zf - 0.03, yw + 0.06); sh.lineTo(zt + 0.04, yt - 0.1); sh.quadraticCurveTo(zt, yt, zt - 0.1, yt); sh.lineTo(cz0 + 0.04, yt); sh.quadraticCurveTo(cz0, yt, cz0, yt - 0.04); sh.closePath();
+    const d = W - 0.1, g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: lod ? 4 : 8 });
+    g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2); M.add(g, paint); g.dispose();
+    // 앞유리 · 옆 유리 (짙은 유리판을 겉에 붙임)
+    const wl = Math.hypot(zf - 0.03 - zt - 0.04, yt - 0.1 - yw - 0.06), wa = Math.atan2(zf - 0.03 - (zt + 0.04), yt - 0.1 - (yw + 0.06));
+    M.add(GEO.box, MAT.glass, mx(0, (yw + 0.06 + yt - 0.1) / 2, (zf - 0.03 + zt + 0.04) / 2 + 0.012, -wa, 0, 0, W - 0.3, wl - 0.06, 0.02));
+    for (const s of [1, -1]) {
+      M.add(GEO.box, MAT.glass, mx(s * (hw - 0.012), (yw + 0.12 + yt - 0.14) / 2, (cz0 + 0.3 + zt - 0.12) / 2, 0, 0, 0, 0.02, yt - yw - 0.26, zt - 0.12 - cz0 - 0.3));
+      M.add(GEO.box, MAT.trim, mx(s * (hw + 0.001), 0.95, cz0 + 0.18, 0, 0, 0, 0.012, 0.9, lod ? 0.02 : 0.012)); // 문 뒤 틈
+      M.add(GEO.box, MAT.trim, mx(s * (hw + 0.001), 0.78, zt - 0.02, 0.35, 0, 0, 0.012, 0.56, lod ? 0.02 : 0.012)); // 문 앞 틈
+      if (!lod) M.add(GEO.box, MAT.black, mx(s * (hw + 0.008), 1.0, cz0 + 0.34, 0, 0, 0, 0.02, 0.03, 0.14)); // 손잡이
+      // 큰 사이드미러 (기둥 + 거울)
+      M.add(GEO.box, MAT.black, mx(s * (hw + 0.1), 1.42, zf - 0.3, 0, 0, 0, 0.2, 0.025, 0.03));
+      M.add(GEO.box, MAT.black, mx(s * (hw + 0.2), 1.36, zf - 0.3, 0, 0, 0, 0.05, 0.3, 0.14));
+      M.add(GEO.box, s > 0 ? lights.indL : lights.indR, mx(s * (hw - 0.0), 0.86, zf - 0.34, 0, 0, 0, 0.03, 0.05, 0.1));
+    }
+    // 앞 얼굴: 검은 띠 그릴 · 네모 전조등 · 깜빡이 · 범퍼
+    M.add(GEO.box, MAT.black, mx(0, 0.93, zf + 0.004, 0, 0, 0, W - 0.5, 0.09, 0.02));
+    for (const s of [1, -1]) {
+      M.add(GEO.box, MAT.black, mx(s * (hw - 0.3), 0.76, zf + 0.004, 0, 0, 0, 0.42, 0.17, 0.02));
+      M.add(GEO.box, lights.head, mx(s * (hw - 0.33), 0.77, zf + 0.012, 0, 0, 0, 0.26, 0.12, 0.02));
+      M.add(GEO.box, s > 0 ? lights.indL : lights.indR, mx(s * (hw - 0.15), 0.77, zf + 0.012, 0, 0, 0, 0.07, 0.12, 0.02));
+    }
+    M.add(GEO.box, MAT.trim, mx(0, 0.5, zf + 0.02, 0, 0, 0, W - 0.04, 0.2, 0.1));
+    if (!lod) for (const s of [1, -1]) M.add(GEO.box, lights.head, mx(s * (hw - 0.3), 0.5, zf + 0.073, 0, 0, 0, 0.16, 0.06, 0.01)); // 안개등
+    M.add(GEO.cyl, MAT.under, mx(0, 0.3, zF, 0, 0, Math.PI / 2, 0.37, W - 0.34, 0.37));
+  }
+  // 차대 · 짐칸 바닥 · 연료통 · 흙받이
+  M.add(GEO.box, MAT.under, mx(0, 0.52, (cz0 - L / 2) / 2 + 0.05, 0, 0, 0, 0.9, 0.22, cz0 + L / 2 - 0.1));
+  M.add(GEO.box, MAT.under, mx(0, 0.36, zR, 0, 0, 0, W - 0.5, 0.14, 0.16));
+  if (!lod) { M.add(GEO.box, MAT.trim, mx(hw - 0.3, 0.5, (zR + cz0) / 2 + 0.2, 0, 0, 0, 0.3, 0.26, 0.7)); for (const s of [1, -1]) M.add(GEO.box, MAT.black, mx(s * (hw - 0.2), 0.42, zR - 0.42, 0, 0, 0, 0.3, 0.36, 0.02)); }
+  const bz0 = -L / 2 + 0.03, bz1 = cz0 - 0.07, bl = bz1 - bz0, bm = (bz0 + bz1) / 2;
+  M.add(GEO.box, MAT.trim, mx(0, deck - 0.05, bm, 0, 0, 0, W, 0.1, bl));
+  if (kind === 'box') {
+    // 탑차: 흰 상자 짐칸 (운전실보다 조금 높고 넓음)
+    const bh = Math.max(1.55, H - deck + 0.32), wbx = cabMat(0xf1f2f0);
+    M.add(GEO.box, wbx, mx(0, deck + bh / 2, bm, 0, 0, 0, W + 0.06, bh, bl));
+    M.add(GEO.box, cabMat(0xb9bec4), mx(0, deck + 0.03, bm, 0, 0, 0, W + 0.08, 0.06, bl + 0.02));
+    M.add(GEO.box, cabMat(0xb9bec4), mx(0, deck + bh - 0.02, bm, 0, 0, 0, W + 0.08, 0.04, bl + 0.02));
+    M.add(GEO.box, cabMat(0x9aa0a6), mx(0, deck + bh / 2, bz0 - 0.004, 0, 0, 0, 0.03, bh - 0.12, 0.012)); // 뒷문 가운데 틈
+    if (!lod) for (const s of [1, -1]) for (const y of [0.35, 0.65]) M.add(GEO.box, cabMat(0x7d838a), mx(s * 0.22, deck + bh * y, bz0 - 0.01, 0, 0, 0, 0.3, 0.02, 0.012));
+  } else {
+    // 짐칸 문짝 (옆 · 뒤 · 운전실 쪽 가림막)
+    const gh = 0.38;
+    for (const s of [1, -1]) M.add(GEO.box, paint, mx(s * (hw - 0.02), deck + gh / 2, bm, 0, 0, 0, 0.04, gh, bl));
+    M.add(GEO.box, paint, mx(0, deck + gh / 2, bz0 + 0.02, 0, 0, 0, W, gh, 0.04));
+    M.add(GEO.box, paint, mx(0, deck + gh / 2 + 0.1, bz1 - 0.02, 0, 0, 0, W, gh + 0.2, 0.04));
+    if (!lod) { for (const s of [1, -1]) for (const z of [bz0 + bl * 0.33, bz0 + bl * 0.67]) M.add(GEO.box, MAT.trim, mx(s * (hw + 0.003), deck + gh / 2, z, 0, 0, 0, 0.012, gh, 0.05)); M.add(GEO.box, MAT.trim, mx(0, H - 0.25, bz1 - 0.02, 0, 0, 0, W - 0.1, 0.04, 0.05)); for (const s of [1, -1]) M.add(GEO.box, MAT.trim, mx(s * (hw - 0.08), (deck + gh + H - 0.25) / 2 + 0.1, bz1 - 0.02, 0, 0, 0, 0.04, H - 0.25 - deck - gh - 0.2, 0.05)); }
+    if (kind === 'tarp') {
+      // 천막 덮개 (가운데가 살짝 솟은 지붕)
+      const th = 0.95, tm = cabMat(opts.tarp || 0x2f6b55);
+      M.add(GEO.box, tm, mx(0, deck + gh + th / 2 - 0.02, bm - 0.02, 0, 0, 0, W - 0.02, th, bl - 0.1));
+      M.add(GEO.box, tm, mx(0, deck + gh + th + 0.02, bm - 0.02, 0, 0, 0, W * 0.6, 0.1, bl - 0.1));
+    } else {
+      // 짐: 상자 몇 개 · 파란 통
+      const brown = cabMat(0xa9835a), blue = cabMat(0x2f5fa8), n = (opts.seed || 0) % 3;
+      M.add(GEO.box, brown, mx(-0.25, deck + 0.3, bz1 - 0.55, 0, 0.1, 0, 0.8, 0.6, 0.8));
+      if (n !== 1) M.add(GEO.box, brown, mx(0.42, deck + 0.22, bz1 - 0.5, 0, -0.08, 0, 0.5, 0.44, 0.6));
+      if (n === 2) { M.add(GEO.box, brown, mx(-0.1, deck + 0.25, bm - 0.3, 0, 0.3, 0, 0.7, 0.5, 0.6)); M.add(GEO.cyl8, blue, mx(0.45, deck + 0.3, bm - 0.2, 0, 0, 0, 0.2, 0.6, 0.2)); }
+      if (n === 1) for (const x of [-0.4, 0, 0.4]) M.add(GEO.cyl8, blue, mx(x, deck + 0.32, bz1 - 0.45, 0, 0, 0, 0.19, 0.64, 0.19));
+    }
+  }
+  // 뒤: 미등 · 깜빡이 · 후진등 · 범퍼 막대
+  for (const s of [1, -1]) {
+    M.add(GEO.box, MAT.black, mx(s * (hw - 0.22), 0.62, bz0 - 0.004, 0, 0, 0, 0.36, 0.14, 0.03));
+    M.add(GEO.box, lights.tail, mx(s * (hw - 0.17), 0.62, bz0 - 0.016, 0, 0, 0, 0.18, 0.1, 0.02));
+    M.add(GEO.box, s > 0 ? lights.indL : lights.indR, mx(s * (hw - 0.31), 0.62, bz0 - 0.016, 0, 0, 0, 0.09, 0.1, 0.02));
+  }
+  M.add(GEO.box, lights.rev, mx(0.36, 0.62, bz0 - 0.012, 0, 0, 0, 0.08, 0.06, 0.02));
+  M.add(GEO.box, MAT.trim, mx(0, 0.44, bz0 + 0.0, 0, 0, 0, W - 0.2, 0.07, 0.07));
+  M.build(body, { cast: !lod });
+  const pm = plateMat(opts.plate || randomPlate('car'), 'car');
+  const ga = GEO.plane.clone().applyMatrix4(mx(0, 0.5, L / 2 + 0.075, 0, 0, 0, 0.52, 0.11, 1)), gb = GEO.plane.clone().applyMatrix4(mx(-0.25, 0.62, bz0 - 0.03, 0, Math.PI, 0, 0.44, 0.1, 1));
+  const pg = mergeGeometries([ga, gb], false); ga.dispose(); gb.dispose();
+  const pl = new THREE.Mesh(pg, pm); body.add(pl); obj.plates = [pl];
+  addWheels(obj, group, [
+    { x: hw - 0.17, z: zF, front: true }, { x: -(hw - 0.17), z: zF, front: true },
+    { x: hw - 0.24, z: zR, w: 0.36 }, { x: -(hw - 0.24), z: zR, w: 0.36 },
+  ], r, 0.22, 'black', lod);
+  obj.wb = zF - zR;
+  obj.driverEye = new THREE.Vector3(W * 0.24, 1.55, L / 2 - 0.95); obj.defaultPitch = 0;
+  obj.interiorEye = new THREE.Vector3(-W * 0.2, 1.5, L / 2 - 1.2);
+  obj.mirrorPos = [new THREE.Vector3(hw + 0.2, 1.36, L / 2 - 0.3), new THREE.Vector3(-hw - 0.2, 1.36, L / 2 - 0.3)];
+  obj.headPos = [new THREE.Vector3(0.5, 0.77, L / 2), new THREE.Vector3(-0.5, 0.77, L / 2)];
+  group.traverse((o) => { if (o.isMesh && o.material !== MAT.glass) o.castShadow = !lod; });
+  if (lod && !opts.keepParts) flattenLod(obj, [lights.tail, lights.head], [], `${spec.id}|${opts.color || ''}|${kind}|${opts.tarp || ''}|${(opts.seed || 0) % 3}`);
+  return obj;
+}
+
 export function buildVehicle(spec, opts = {}) {
-  const obj = spec.artic ? buildArtic(spec, opts) : spec.type === 'bus' ? buildBus(spec, opts) : buildCar(spec, opts);
+  const obj = spec.artic ? buildArtic(spec, opts) : spec.type === 'bus' ? buildBus(spec, opts) : spec.body === 'truck1' ? buildTruck(spec, opts) : buildCar(spec, opts);
   if (opts.school) addSchoolKit(obj, spec);
+  if (opts.taxi && obj.roofTop) addTaxiKit(obj);
   return obj;
 }
 // 🚌 굴절버스: 앞칸(운전석 · 앞문 · 가운데문) + 주름 관절 + 뒤칸(뒷문 · 뒷바퀴). 뒤칸은 앞칸을 따라 꺾여요

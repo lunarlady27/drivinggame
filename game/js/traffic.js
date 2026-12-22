@@ -34,13 +34,21 @@ export function jamOf(edge, h, dow) {
   return Math.max(0, Math.min(1, jamLevel(edge.reg, h, dow) * c.w * c.r));
 }
 const CELL = 40;
-export const BRAND_W = { hanbit: 34, sora: 30, zenith: 10, bayern: 12, stern: 14 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
+export const BRAND_W = { hanbit: 38, sora: 34, zenith: 8, bayern: 7, stern: 8, volta: 4 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
 function randomCarSpec() {
   const tot = Object.values(BRAND_W).reduce((a, b) => a + b, 0);
   let r = Math.random() * tot, brand = 'hanbit';
   for (const k in BRAND_W) { r -= BRAND_W[k]; if (r <= 0) { brand = k; break; } }
-  return pick(CARS.filter((c) => c.brand === brand)) || pick(CARS.filter((c) => c.brand === 'hanbit'));
+  // 길에는 보통 차가 많아요: 값싼 세단 · SUV 는 자주, 비싼 차 · 스포츠카 · 픽업은 드물게
+  let list = CARS.filter((c) => c.brand === brand); if (!list.length) list = CARS.filter((c) => c.brand === 'hanbit');
+  const wOf = (c) => (c.price < 4.5e7 ? 3 : c.price < 8e7 ? 1.4 : 0.45) * (c.body === 'roadster' || c.body === 'cyber' ? 0.2 : c.body === 'coupe' || c.body === 'pickup' || c.body === 'gwagon' ? 0.4 : 1) * (c.custom ? 2 : 1);
+  let t = 0; for (const c of list) t += wOf(c);
+  r = Math.random() * t; for (const c of list) { r -= wOf(c); if (r <= 0) return c; }
+  return list[0];
 }
+const TAXI_MODELS = ['hb_soren', 'sr_s5', 'hb_grandia', 'hb_ionix5', 'sr_s8', 'hb_ionix6'];
+const TAXI_PAINTS = ['#c9cdd2', '#c9cdd2', '#c9cdd2', '#f1f1ee', '#f1f1ee', '#f08a24', '#111214'];
+const TRUCK_PAINTS = ['#f2f2f0', '#f2f2f0', '#1f4fa3', '#1f4fa3', '#f2f2f0', '#2a6b4a'];
 function bez(c, u, out) {
   const m = 1 - u, a = m * m * m, b = 3 * m * m * u, d = 3 * m * u * u, e = u * u * u;
   out.x = a * c.p0.x + b * c.p1.x + d * c.p2.x + e * c.p3.x;
@@ -79,10 +87,19 @@ export class Traffic {
         const model = this.modelFn && this.modelFn(R);
         spec = (model && BY_ID[model]) || BY_ID[pick(T.models)] || pick(BUSES);
         opts = { livery: (this.liveryFn && this.liveryFn(R)) || T.livery, route: R.id, dest: R.dest, routeColor: R.color, company: this.companyOf(R), lod: true };
-      } else if (i % 11 === 6) {
+      } else if (i % 22 === 6) {
         // 🚸 노란 어린이 통학차량 (승합 · 중형 버스)
-        spec = i % 22 === 6 ? BY_ID.hb_country : BY_ID.hb_staria;
+        spec = i % 44 === 6 ? BY_ID.hb_country : BY_ID.hb_staria;
         opts = spec.type === 'bus' ? { livery: 'school', route: '', dest: '어린이 통학', lod: true, school: true } : { color: '#f5c400', lod: true, school: true };
+      } else if (i % 13 === 5 || i % 13 === 11 && i % 2) {
+        // 🚚 1톤 트럭 (열린 짐칸 · 천막 · 탑차): 우리나라 길에 정말 많은 차
+        spec = BY_ID.tk_one;
+        const k = Math.floor(i / 13) % 3;
+        opts = { color: pick(TRUCK_PAINTS), cargo: k === 0 ? 'open' : k === 1 ? 'box' : 'tarp', tarp: pick([0x2f6b55, 0x2c5d9a, 0x6b6f76]), seed: i, lod: true };
+      } else if (i % 12 === 1 || i % 24 === 8) {
+        // 🚕 택시 (지붕에 표시등)
+        spec = BY_ID[TAXI_MODELS[Math.floor(i / 12) % TAXI_MODELS.length]] || randomCarSpec();
+        opts = { color: pick(TAXI_PAINTS), taxi: true, lod: true };
       } else {
         spec = randomCarSpec();
         opts = { color: spec.custom && Math.random() < 0.6 ? spec.paint : pick(TRAFFIC_PAINTS), lod: true }; // 내 회사 차는 대표 색으로 자주

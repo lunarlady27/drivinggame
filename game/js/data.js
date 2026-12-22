@@ -345,8 +345,12 @@ export const BUSES = [
 ];
 if (STORE) for (const b of BUSES) b.ref = '';
 
+// 🚚 길에만 다니는 차 (전시장에는 없음): 1톤 트럭
+export const TRUCKS = [
+  { id: 'tk_one', brand: 'hanbit', name: '1톤 트럭', ref: '', cls: '소형 화물', body: 'truck1', price: 0, len: 5.1, wid: 1.74, hei: 1.97, mass: 1900, hp: 135, vmax: 140, acc: 15, turnR: 5.4, ev: false, type: 'car', trafficOnly: true, hidden: true },
+];
 export const ALL = [...CARS, ...BUSES];
-export const BY_ID = Object.fromEntries(ALL.map((v) => [v.id, v]));
+export const BY_ID = Object.fromEntries([...ALL, ...TRUCKS].map((v) => [v.id, v]));
 BY_ID.hb_ionix3 = BY_ID.hb_adel; // 잠깐 있던 차 (사진 6번은 디 올 뉴 아반떼) → 산 사람은 아델로
 
 // ===== 🏭 내 자동차 회사 (내가 설계한 차) =====
