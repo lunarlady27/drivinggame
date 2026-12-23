@@ -306,10 +306,11 @@ export class BusRouteMission {
       }
       // 통과 판정: 정류장 길을 같은 방향으로 실제로 지나쳤을 때만 (옆길 · 맞은편 · 교차로에서 스치는 건 통과 아님)
       const drovePast = along > 14 && Math.abs(lat) < 12 && this.passedStop(ctx, st, sim);
-      if (!drovePast && this.farPast(ctx, st)) {
+      this.fpT = !drovePast && this.farPast(ctx, st) ? (this.fpT || 0) + dt : 0;
+      if (this.fpT > 5) {
         // 길을 돌아서 노선에 다시 들어왔을 때: 그 사이 정류장은 벌금 없이 조용히 건너뜀 (알림은 한 번만)
         this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1;
-        this.skipQuiet = (this.skipQuiet || 0) + 1; this.skipT = 1.2;
+        this.fpT = 4.5; this.skipQuiet = (this.skipQuiet || 0) + 1; this.skipT = 1.2;
         this.next();
         return;
       }
@@ -590,12 +591,16 @@ export class BusRouteMission {
   farPast(ctx, st) {
     const info = ctx.road, R = this.route;
     if (!info || !info.link) return false;
-    const sk = R.links.indexOf(st.link), k = R.links.indexOf(info.link);
-    if (sk < 0 || k < 0) return false;
-    const n = R.links.length, d = (k - sk + n) % n;
-    // 짧은 노선(내가 만든 지도 · 마을버스): 출발 길(정류장 바로 앞 몇 칸)은 '지나친' 게 아님
-    if (d > n - 4) return false;
-    return d >= 6 && d <= Math.min(60, Math.floor(n * 0.6));
+    // 차고지에서 첫 정류장으로 가는 길에 노선 뒤쪽 길을 밟는 건 '지나친' 게 아님
+    if (this.idx === 0 && this.sawLink !== 0) return false;
+    const sk = R.links.indexOf(st.link), n = R.links.length, sm = ctx.P.sim;
+    if (sk < 0 || Math.abs(sm.kmh) < 5 || Math.sin(sm.heading) * info.link.dir.x + Math.cos(sm.heading) * info.link.dir.z < 0.6) return false; // 맞은편 차로로 잠깐 잡힌 건 아님
+    let past = false;
+    for (let k = R.links.indexOf(info.link); k >= 0; k = R.links.indexOf(info.link, k + 1)) { // 같은 길을 두 번 지나는 노선: 정류장 앞쪽 자리가 하나라도 있으면 아직 가는 중
+      if (k <= sk && !(k < n * 0.12 && sk > n * 0.88)) return false;
+      const d = (k - sk + n) % n; if (d >= 6 && d <= Math.min(60, Math.floor(n * 0.4))) past = true;
+    }
+    return past;
   }
   passedStop(ctx, st, sim) {
     const L = st.link, hd = Math.sin(sim.heading) * L.dir.x + Math.cos(sim.heading) * L.dir.z;
