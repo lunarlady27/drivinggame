@@ -343,9 +343,9 @@ import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo,
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
-  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox, markCovered, okLane,
+  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox, markCovered, okLane, laneMap,
 } from './roadnet.js';
-export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear, okLane };
+export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear, okLane, laneMap };
 
 // 예전 격자 지도용 상수 (사용 안 함, 다른 모듈 호환용)
 export const UP = { x: 1e9, hw: 0, z0: 0, z1: 0, zf0: 0, zf1: 0, depth: 0 };

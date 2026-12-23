@@ -1871,6 +1871,10 @@ body.hud-s #tr-more #btn-scc { font-size: 13px; font-weight: 800; }
 #blinkpad button { width: 40%; height: 100%; padding: 0; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; color: rgba(222,234,242,.9); display: grid; place-items: center; touch-action: manipulation;
   background: linear-gradient(180deg, rgba(74,86,98,.88) 0%, rgba(30,37,45,.9) 48%, rgba(14,18,23,.93) 100%); box-shadow: 0 6px 16px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -8px 14px rgba(0,0,0,.35); transition: transform .08s, box-shadow .12s, background .12s, color .12s; }
 #blinkpad button svg { width: 46%; height: 58%; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+#blinkpad button:not(.haz) { width: 36%; }
+#blinkpad button.haz { width: 23%; border-radius: 16px; color: #ff6a55; }
+#blinkpad button.haz svg { width: 62%; height: 66%; }
+#blinkpad button.haz.on { color: #fff; border-color: rgba(255,190,170,.9); background: linear-gradient(180deg, #ff8a5c 0%, #ef3b2a 50%, #b3170f 100%); box-shadow: 0 0 22px rgba(255,80,50,.75), 0 6px 16px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.6); }
 #blinkpad button:active { transform: scale(.95); }
 #blinkpad button.on { color: #f2fff6; border-color: rgba(150,255,190,.85); background: linear-gradient(180deg, #57f39a 0%, #18c062 50%, #0b8c43 100%); box-shadow: 0 0 22px rgba(46,224,106,.75), 0 6px 16px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.6); }
 body.pads #ctrlbar button.blink { display: none; }
@@ -1911,3 +1915,13 @@ body.tabnav:not(.short) #adas { right: 14px; bottom: auto; top: 70px; } /* 지�
 @media (max-height: 480px) { #pick { max-height: 94%; } .pk-tabs button { height: 38px; } #pick h4 { margin-top: 10px; } .pk-pre { grid-template-columns: repeat(6, 1fr); } .pk-pre .mini { width: 58px; height: 34px; } .pk-pre .mini b { font-size: 12px; } #pick { width: min(520px, 58vw); } }
 .summary .bill { margin-top: 14px; padding: 10px 14px 4px; border-radius: 14px; background: rgba(255,90,70,.07); border: 1px dashed rgba(255,120,95,.45); }
 .summary .bill h4 { margin: 0; font-size: 15px; } .summary .bill table { margin-top: 4px; } .summary .bill .sum th, .summary .bill .sum td { font-weight: 900; color: #ff8a75; border-bottom: 0; }
+
+/* 버스 운전석: 기어 글자를 가로로 눕혀서 태블릿 · 앞길을 가리지 않게 */
+body.btab #gearsel { flex-direction: row; align-items: flex-end; left: 65.5%; bottom: 3.2vh; gap: 0; }
+body.btab #gearsel button { padding: 0 0 0 13px; font-size: min(2.3vw, 4.4vh); }
+body.btab #gearsel button.auto { padding-left: 13px; margin: 0 0 3px; }
+body.btab #gearsel button.sel { font-weight: 800; }
+body.btab #gearsel button.sel::before { content: none; }
+/* 태블릿이 위에 매달린 버스 · 세로로 긴 단말기: 화면 지도와 겹치지 않게 */
+body.btab.mt-hang #minimap { display: none; }
+body.btab.mt-tall #minimap { transform: scale(.72); transform-origin: 100% 0; }

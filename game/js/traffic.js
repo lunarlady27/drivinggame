@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear, okLane } from './world.js';
+import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear, okLane, laneMap } from './world.js';
 // 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
 const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
@@ -514,7 +514,7 @@ export class Traffic {
     const N = a.next;
     if (a.turn === 'L' || a.turn === 'U') return 0;
     if (a.turn === 'R') return a.isBus ? N.n - 1 : (N.bus && N.n > 1 ? N.n - 2 : N.n - 1);
-    let l = Math.min(a.lane, N.n - 1);
+    let l = a.link && !N.cbus && !a.link.cbus && a.turn === 'S' ? laneMap(a.link, N, a.lane) : Math.min(a.lane, N.n - 1);
     if (a.isBus) l = N.n - 1;
     else if (N.bus && l === N.n - 1 && N.n > 1) l = N.n - 2;
     return l;

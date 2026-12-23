@@ -862,6 +862,12 @@ export function markCovered() {
   }
   return n;
 }
+// 곧장 이어지는 길에서 차로 수가 바뀔 때 어느 차로로 이어지는지 (모든 차가 같은 규칙 → 두 차가 한 차로로 겹쳐 들어오지 않게)
+export function laneMap(L, N, k) {
+  if (L.n === N.n) return Math.min(k, N.n - 1);
+  if (L.median < 0 && N.median < 0) { const d = (N.n - L.n) / 2; return clamp(k + (d > 0 ? Math.ceil(d) : Math.floor(d)), 0, N.n - 1); } // 일방 길: 오른쪽을 맞춰 이어져요
+  const p = lanePos(L, k, L.len, {}); return clamp(Math.round(((p.x - N.from.x) * N.right.x + (p.z - N.from.z) * N.right.z - N.median / 2) / LANE_W - 0.5), 0, N.n - 1);
+}
 export const okLane = (L, k) => (L.hi === undefined ? k : clamp(k, L.lo, L.hi));
 export function lanePos(L, lane, s, out = {}) {
   const o = laneOff(L, lane);

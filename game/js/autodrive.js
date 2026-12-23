@@ -1,6 +1,6 @@
 // 스마트 크루즈 컨트롤(SCC) · 고속도로 주행 보조(HDA) · 자율주행
 // mode 0: 꺼짐 · 1: SCC(설정 속도 + 앞차 거리 유지) · 2: 자율주행(차선 유지 + 길 따라가기 + 신호 정지 + 내비 경로)
-import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane } from './world.js';
+import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap } from './world.js';
 import { clamp, angDiff } from './util.js';
 import { scanPath, arcPath, needDecel, staticHit } from './guard.js';
 
@@ -484,10 +484,10 @@ export class AutoDrive {
     this.jamT = jm ? (this.jamT || 0) + dt : 0; if (this.jamT > 12) { scan.who.ghost = scan.who.pass = 7; scan.who.stuck = 0; this.jamT = 6; }
     // 🚶 길에 바짝 서 있는 사람(건너는 중은 아님) 때문에 계속 못 갈 때: 사람이 옆으로 한 걸음 비켜 줘요
     const pj = v < 0.3 && scan && scan.kind === 'ped' && scan.gap < 4 && scan.who && scan.who.mode !== 'crossing';
-    this.pedT = pj ? (this.pedT || 0) + dt : 0;
-    if (this.pedT > 3) { const w = scan.who, rx = -Math.cos(sim.heading), rz = Math.sin(sim.heading), sg = (w.x - sim.x) * rx + (w.z - sim.z) * rz >= 0 ? 1 : -1; w.nx = (w.nx || 0) + rx * sg * dt * 1.1; w.nz = (w.nz || 0) + rz * sg * dt * 1.1; if (this.pedT > 12) { w.active = false; if (w.mesh) w.mesh.visible = false; this.pedT = 0; } }
-    const wcar = scan && scan.who && scan.who.tag === 'car'; // 서 있는 차(불법 주차)가 막음
-    this.blockT = scan && scan.kind === 'wall' && scan.gap < (wcar ? 7 : 3) && v < 0.3 ? (this.blockT || 0) + dt : 0;
+    this.pedT = pj ? (this.pedT || 0) + dt : Math.max(0, (this.pedT || 0) - dt * 2);
+    if (pj && this.pedT > 1.6) { const w = scan.who, rx = -Math.cos(sim.heading), rz = Math.sin(sim.heading), sg = (w.x - sim.x) * rx + (w.z - sim.z) * rz >= 0 ? 1 : -1; w.nx = (w.nx || 0) + rx * sg * dt * 2.2; w.nz = (w.nz || 0) + rz * sg * dt * 2.2; if (this.pedT > 12) { w.active = false; if (w.mesh) w.mesh.visible = false; this.pedT = 0; } }
+    const wo = scan && scan.who, still = wo && scan.kind === 'car' && wo.ghost === undefined && wo.pid === undefined && !wo.v && !wo.s, wcar = wo && (wo.tag === 'car' || still); // 서 있는 차(불법 주차)가 막음
+    this.blockT = scan && (scan.kind === 'wall' || still) && scan.gap < (wcar ? 7 : 3) && v < 0.3 ? (this.blockT || 0) + dt : 0;
     if (this.mode === 2 && this.blockT > 2.5 && (this.rvN || 0) < 5) { // 🔄 좁은 모퉁이에 걸림: 뒤로 조금 빼면서 반대로 꺾어 방향을 틀고 다시 가요 (실제 기사님처럼)
       const room = this.rearRoom(sim, P, cars.concat(agents || []), wcar ? 11 : 6.5);
       if (room > 1.6) { this.rv = { x: sim.x, z: sim.z, t: 0, d: Math.min(wcar ? 10 : 5.5, room - 0.8), st: wcar ? 0 : -Math.sign(Math.abs(steer) > 0.06 ? steer : angDiff(sim.heading, this.nextH ?? sim.heading) || 1) }; this.rvN = (this.rvN || 0) + 1; this.rvX = sim.x; this.rvZ = sim.z; this.blockT = 0; }
@@ -565,7 +565,7 @@ export class AutoDrive {
 // 큰 차가 다음 길의 어느 차로로 돌아 들어가는지
 const laneTo = (lane, N, a, big, L) => {
   if (L && Math.abs(a) <= 0.5 && L.n !== N.n && !N.cbus && !L.cbus) { // 곧장 갈 때 차로 수가 바뀌면: 옆으로 가장 덜 움직이는 차로로 (번호만 맞추면 한 차로씩 옆으로 튐)
-    const p = lanePos(L, lane, L.len, {}); return okLane(N, clamp(Math.round(((p.x - N.from.x) * N.right.x + (p.z - N.from.z) * N.right.z - N.median / 2) / LANE_W - 0.5), 0, N.n - 1));
+return okLane(N, laneMap(L, N, Math.round(lane)));
   }
   return okLane(N, a < -0.5 ? Math.max(0, N.n - (big && N.n >= 2 && a < -0.95 ? 1.5 : 1)) : a > 0.5 ? (big ? Math.min(N.n - 1, 1) : N.median >= 1 ? 0 : Math.min(lane, N.n - 1)) : Math.min(lane, N.n - 1));
 };
