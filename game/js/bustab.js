@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Merger, GEO, mx } from './util.js';
 import { crispTex } from './sharp.js';
+import { paint, keyOf, layOf, isCam } from './tabviews.js';
 
 const F = '"Noto Sans KR", sans-serif', W = 960, H = 560;
 export const NAV_W = 560; // 왼쪽 내비 칸 (네모)
@@ -21,7 +22,7 @@ export function makeBusTablet() {
   const MP = globalThis.__rkLite ? 600 : 840, mcv = document.createElement('canvas'); mcv.width = mcv.height = MP;
   const m2 = mcv.getContext('2d'), mtex = new THREE.CanvasTexture(mcv); mtex.colorSpace = THREE.SRGBColorSpace; mtex.anisotropy = 8;
   const mmat = crispTex(new THREE.MeshBasicMaterial({ map: mtex, toneMapped: false, fog: false }));
-  let key = '';
+  let key = '', lkey = '', NW = NAV_W, lay = layOf(null); // NW: 왼쪽 그림 너비 (전체 화면이면 태블릿 전체)
   const X0 = NAV_W + 16, CW = W - X0 - 18; // 오른쪽 칸 시작 · 너비
   const bg = () => {
     const b = g.createLinearGradient(0, 0, W, H); b.addColorStop(0, '#0d1b2a'); b.addColorStop(0.55, '#081320'); b.addColorStop(1, '#050b13'); g.fillStyle = b; g.fillRect(0, 0, W, H);
@@ -47,12 +48,24 @@ export function makeBusTablet() {
   };
   const pill = (x, y, w, h, c, r = 18) => { m2.fillStyle = c; rr(m2, x, y, w, h, r); m2.fill(); };
   const mt = (t, x, y, size, col, al = 'left', w = 800) => { m2.textAlign = al; m2.textBaseline = 'alphabetic'; m2.fillStyle = col; m2.font = `${w} ${size}px ${F}`; m2.fillText(t, x, y); return m2.measureText(t).width; };
+  const upL = () => { m2.setTransform(1, 0, 0, 1, 0, 0); mtex.needsUpdate = true; };
   return {
-    tex, mat, canvas: cv, mtex, mmat, mcv, mg: m2,
+    tex, mat, canvas: cv, mtex, mmat, mcv, mg: m2, get lay() { return lay; }, get navW() { return NW; },
+    // 화면 고르기: { full } 또는 { l, r }
+    setLayout(o) {
+      const n = layOf(o); if (n.full === lay.full && n.l === lay.l && n.r === lay.r) return false; lay = n; key = lkey = '';
+      const w = n.full ? W : NAV_W; if (w !== NW) { NW = w; mcv.width = Math.round(MP * NW / NAV_W); mtex.dispose(); if (this.navMesh) { this.navMesh.scale.x = NW / W; this.navMesh.position.x = -0.5 + NW / W / 2; } }
+      return true;
+    },
+    // 왼쪽(또는 전체) 칸에 지도 말고 다른 화면
+    left(d) {
+      const kd = lay.l; if (kd === 'nav') return; const k = isCam(kd) ? 'cam' + kd : kd === 'around' ? null : kd + keyOf(kd, d); if (k !== null && k === lkey) return; lkey = k;
+      const q = MP / NAV_W; m2.setTransform(q, 0, 0, q, 0, 0); m2.globalAlpha = 1; if (isCam(kd)) { m2.fillStyle = '#05080c'; m2.fillRect(0, 0, NW, NAV_W); } else paint(kd, m2, 0, 0, NW, NAV_W, d); upL();
+    },
     // 지도를 그린 다음 부르면 그 위에 안내를 얹고 화면에 올려요. n: { t 회전, num, unit, word, road, soon, prog, lanes, t2, d2 } | null, o: { limit, over, cam:{limit,d}, road, spd }
     navOver(n, o) {
       const k = MP / NAV_W; m2.setTransform(k, 0, 0, k, 0, 0); m2.globalAlpha = 1;
-      const w = NAV_W - 24;
+      const w = NAV_W - 24; lkey = '';
       if (n) {
         const b = m2.createLinearGradient(0, 12, 0, 156); b.addColorStop(0, n.soon ? '#1fae5e' : '#2f78ff'); b.addColorStop(1, n.soon ? '#0f8745' : '#1a4fd0');
         m2.shadowColor = 'rgba(5,15,35,.45)'; m2.shadowBlur = 16; m2.shadowOffsetY = 4; pill(12, 12, w, 144, b, 24); m2.shadowColor = 'transparent'; m2.shadowBlur = 0; m2.shadowOffsetY = 0;
@@ -69,11 +82,20 @@ export function makeBusTablet() {
       let x = 14; const y = NAV_W - 86;
       if (o.limit) { m2.beginPath(); m2.arc(x + 37, y + 36, 37, 0, 7); m2.fillStyle = '#fff'; m2.fill(); m2.lineWidth = 9; m2.strokeStyle = '#e02f2f'; m2.stroke(); mt(String(o.limit), x + 37, y + 50, o.limit > 99 ? 32 : 40, o.over ? '#e02f2f' : '#14202c', 'center', 900); x += 88; }
       if (o.cam) { const s = o.cam.d; m2.font = `900 34px ${F}`; const tw = m2.measureText(s).width + 100; pill(x, y + 6, tw, 60, '#d92d2d', 30); m2.font = `32px ${F}`; m2.textAlign = 'left'; m2.fillStyle = '#fff'; m2.fillText('📷', x + 20, y + 48); mt(s, x + 72, y + 48, 34, '#fff', 'left', 900); x += tw + 10; }
-      if (o.road) { const max = NAV_W - 14 - x - 40; if (max > 90) { const nm = fit(m2, o.road, max, 30, 800), tw = m2.measureText(nm).width + 36; pill(NAV_W - 14 - tw, y + 10, tw, 54, 'rgba(12,24,40,.86)', 27); m2.fillStyle = '#eaf3fa'; m2.textAlign = 'left'; m2.fillText(nm, NAV_W + 4 - tw, y + 48); } }
-      m2.setTransform(1, 0, 0, 1, 0, 0); mtex.needsUpdate = true;
+      if (o.road) { const max = Math.min(420, NW - 14 - x - 40); if (max > 90) { const nm = fit(m2, o.road, max, 30, 800), tw = m2.measureText(nm).width + 36; pill(NW - 14 - tw, y + 10, tw, 54, 'rgba(12,24,40,.86)', 27); m2.fillStyle = '#eaf3fa'; m2.textAlign = 'left'; m2.fillText(nm, NW + 4 - tw, y + 48); } }
+      if (NW > NAV_W && o.ex) { // 전체 지도: 오른쪽 위에 시각 · 다음 정류장
+        const e = o.ex, ww = 350, x0 = NW - ww - 14; pill(x0, 14, ww, e.stop ? 142 : 78, 'rgba(8,18,30,.88)', 22); mt(e.clock, x0 + ww - 20, 70, 50, '#fff', 'right', 900); if (e.no) { pill(x0 + 16, 28, Math.max(84, m2.measureText(e.no).width * 0.72 + 30), 50, e.color || '#2a63d4', 14); mt(e.no, x0 + 31, 66, 34, '#fff', 'left', 900); }
+        if (e.stop) { m2.textAlign = 'left'; m2.fillStyle = '#ffdb5c'; const nm = fit(m2, e.stop, ww - 40 - (e.dist ? 110 : 0), 34, 900); m2.fillText(nm, x0 + 20, 128); if (e.dist) mt(e.dist, x0 + ww - 20, 128, 28, '#fff', 'right', 900); }
+      }
+      upL();
     },
     // d: { clock 'HH:MM', date, no, color, info(BusGap.info), stop, msg:{time,text}, sky, temp, dest:{name, rem, eta} }
     draw(d) {
+      if (lay.full) return false;
+      if (lay.r !== 'disp') { // 오른쪽에 배차 말고 다른 화면
+        const kd = lay.r, k2 = isCam(kd) ? kd : kd + keyOf(kd, d); if (k2 === key) return false; key = k2;
+        g.setTransform(SC, 0, 0, SC, 0, 0); if (isCam(kd)) { g.fillStyle = '#05080c'; g.fillRect(0, 0, W, H); } else paint(kd, g, NAV_W, 0, W - NAV_W, H, d); tex.needsUpdate = true; return true;
+      }
       const I = d.info, D = d.dest, k = [d.clock, d.no, d.stop, d.msg && d.msg.text, d.dist, D && [D.name, D.rem, D.eta].join(), I && [I.interval, I.front, I.rear, I.term, I.adv].map((o) => (o && typeof o === 'object' ? [o.none, o.at, o.left, Math.round(o.min ?? o.left ?? 0), o.stops, o.st, o.dep, o.t].join() : o)).join('|'), d.temp, d.sky].join('~');
       if (k === key) return false; key = k;
       g.setTransform(SC, 0, 0, SC, 0, 0); g.textBaseline = 'alphabetic'; bg(); const cx = X0 + CW / 2;
@@ -135,5 +157,6 @@ export function addBusTablet(body, tab, x, y, z, footY, footZ) {
     }
     place(k);
   };
-  return { mesh: scr, group: grp, fit };
+  tab.navMesh = nav;
+  return { mesh: scr, group: grp, fit, nav };
 }

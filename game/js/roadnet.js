@@ -984,6 +984,26 @@ export function obNearest(k, px, pz) {
   return { x: k.cx + cu * k.sn + cv * k.cs, z: k.cz + cu * k.cs - cv * k.sn, inside, u, v };
 }
 
+// (x,z) 가 차로 안쪽 한가운데인가 (가장자리 0.5m 는 뺌). up: 고가 · 지하 길에서
+function inLanes(x, z, up) {
+  for (const e of edgesNear(x, z)) {
+    if (up ? !(e.elevated || e.ramp) : e.elevated) continue;
+    const s = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z; if (s < 0 || s > e.len) continue;
+    for (const L of [e.fwd, e.bwd]) { if (!L) continue; const o = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z - L.median / 2; if (o > 0.5 && o < L.n * LANE_W - 0.5) return true; }
+  }
+  return false;
+}
+// 차로 위로 삐져나온 건물 · 나무 · 기둥 · 분리대는 부딪히지 않는 것으로 봐요 (실제 건물 모양보다 큰 네모 상자가 길을 막는 곳이 있어서)
+const SPILL = { bld: 1, tree: 1, pole: 1, median: 1 };
+const _np = { x: 0, z: 0 };
+export function spill(k, x, z, r, up) {
+  if (!SPILL[k.tag]) return false;
+  if (k.t === 1) { if (Math.hypot(k.x - x, k.z - z) > r + k.r) return false; _np.x = k.x; _np.z = k.z; }
+  else if (k.t === 0) { _np.x = clamp(x, k.x0, k.x1); _np.z = clamp(z, k.z0, k.z1); if (Math.hypot(_np.x - x, _np.z - z) > r) return false; }
+  else { const q = obNearest(k, x, z); if (!q.inside && Math.hypot(q.x - x, q.z - z) > r) return false; _np.x = q.x; _np.z = q.z; }
+  return inLanes(_np.x, _np.z, up);
+}
+
 // ---------- 철도 ----------
 function buildRail(line) {
   // 내가 만든 지도: 내가 그린 철길 (없으면 광주선)

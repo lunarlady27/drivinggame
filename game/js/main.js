@@ -39,7 +39,9 @@ import { drawCityMap, mapView, basemap, cityAt, cityBox, MAPC, roadColor, roadCa
 import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Hazards } from './hazards.js';
-import { AutoDrive } from './autodrive.js';
+import { AutoDrive, manualPath, planPath } from './autodrive.js';
+import { layOf, isCam } from './tabviews.js';
+import { openPick, closePick, pickOpen, styleName } from './picker.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
 import { TaxiMission, DeliveryMission, LicenseMission, CharterMission, ExpressMission, TreasureMission, HighwayBusMission } from './jobs.js';
@@ -52,7 +54,7 @@ import { PostFX } from './postfx.js';
 import { SharpView } from './sharp.js';
 import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
 import { Skyline } from './skyline.js';
-import { scanPath, arcPath, needDecel, evadePlan, evadeSteer } from './guard.js';
+import { arcPath, needDecel, manualThreat, evadePlan, evadeSteer } from './guard.js';
 import { Achievements } from './achieve.js';
 import { SideCam, watchSide } from './sidecam.js';
 import { Police } from './police.js';
@@ -251,7 +253,8 @@ function sideCamFrame(dt) {
   if (drv && !bus && o.huMesh) hosts.hu = o.huMesh;
   if ((drv || cam === 'interior') && o.tablet) hosts.tablet = o.tablet.mesh;
   if (side || rev) { if (G.frame % 12 === 0 || !G.scRect || G.scW !== innerWidth + innerHeight * 7) { G.scRect = popRects(); G.scW = innerWidth + innerHeight * 7; } } else G.scRect = null;
-  sidec.update(dt, { P, scene, side, rev, hosts, steer: G.steerIn, dist: camv.dist, popup: G.scRect && G.scRect.side, revPopup: G.scRect && G.scRect.rev, nightF: env.nightF });
+  const tl = hosts.tablet && o.tablet.lay, tabCam = !tl ? null : tl.full ? (isCam(tl.full) ? [{ kind: tl.full, side: 'f', rect: [0.006, 0.012, 0.994, 0.988] }] : null) : [isCam(tl.l) && { kind: tl.l, side: 'l', rect: [0.006, 0.012, 0.577, 0.988] }, isCam(tl.r) && { kind: tl.r, side: 'r', rect: [0.59, 0.012, 0.994, 0.988] }].filter(Boolean);
+  sidec.update(dt, { P, scene, side, rev, hosts, tabCam: tabCam && tabCam.length ? tabCam : null, steer: G.steerIn, dist: camv.dist, popup: G.scRect && G.scRect.side, revPopup: G.scRect && G.scRect.rev, nightF: env.nightF });
   { const hu = sidec.where.includes('hu'), c = huHi.firstChild, cp = hu && !rev ? (side < 0 ? 'inset(0 0 0 50%)' : 'inset(0 50% 0 0)') : ''; if (c && c.style && c.style.clipPath !== cp) c.style.clipPath = cp; hb.toggle('revcam', hu && rev); } hb.toggle('camfb', rev && sidec.where === 'popup');
   G.dashCam = sidec.where.includes('cluster') ? (rev ? 'rev' : side < 0 ? 'L' : 'R') : null;
 }
@@ -270,14 +273,16 @@ function busAutoStop(ad, P, sim) {
   autod.keepRight = false; autod.keep2 = !!(m && m.parked && m.parked.idx === m.idx);
   autod.busRoute = m && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null;
   if (!A || P.spec.type !== 'bus' || !P.obj.doors.length) return;
+  if (S.settings.ad && S.settings.ad.stop === false && m.state === 'drive') return; // 정류장은 내가 직접
   const doors = P.obj.doors, front = doors[0], rear = doors[1] || doors[0];
-  const v = Math.max(0, sim.vl);
+  const v = Math.max(0, sim.vl), BD = (sim.brakeDecel || 7) * (globalThis.__brakeMul || 1);
   // 긴 버스는 교차로에서 크게 돌아야 해서: 노선이 꺾이는 곳 앞에선 시속 15km 이하로
   const L = autod.link, R = m.route, k = L && R.links ? R.links.indexOf(L) : -1;
   if (k >= 0 && m.state === 'drive') {
     const nx = R.links[(k + 1) % R.links.length], turn = Math.abs(angDiff(L.heading, nx.heading));
     const toEnd = (L.s1 ?? L.len) - ((sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z);
-    if (turn > 0.5 && toEnd < 70) { const vt = turn > 1.2 ? 3.6 : 5; if (v > vt) { ad.throttle = 0; ad.brake = Math.max(ad.brake || 0, clamp((v - vt) * 0.4, 0.1, 0.8)); } else ad.throttle = Math.min(ad.throttle, 0.35); }
+    if (turn > 0.5 && toEnd < 110) { const vt = turn > 1.2 ? 3.8 : 5.2, d = Math.max(0.5, toEnd - 4), a = (v * v - vt * vt) / (2 * d); // 꺾이는 곳까지 남은 거리에 맞춰 살살
+      if (v > vt && a > 0.75) { ad.throttle = 0; ad.brake = Math.max(ad.brake || 0, clamp((a - 0.6) / BD, 0.02, 0.6)); autod.why = '회전 앞 감속'; } else if (toEnd < 12) ad.throttle = Math.min(ad.throttle, 0.35); }
   }
   // 서 있을 때 브레이크를 계속 밟으면 자동 기어가 후진으로 바뀌어서 → 멈춘 뒤엔 주차 브레이크(hold)로 잡기
   const stopHard = () => { ad.throttle = 0; if (v < 0.4) { ad.brake = 0; ad.hold = true; } else ad.brake = 1; };
@@ -294,10 +299,12 @@ function busAutoStop(ad, P, sim) {
     if (dist < -2) return;
     if (dist < 220) autod.keepRight = true;
     if (dist > 160) return;
-    const vt = Math.sqrt(2 * 0.9 * Math.max(0, dist - 0.4)); // 부드럽게 0.9 m/s² 로 감속
-    if (dist < 0.5) stopHard();
-    else if (v > vt + 0.3) { ad.throttle = 0; ad.brake = clamp((v - vt) * 0.6 + 0.15, 0.1, 1); }
-    else ad.throttle = Math.min(ad.throttle, dist < 25 ? 0.25 : ad.throttle);
+    // 실제 버스처럼: 남은 거리에 딱 맞는 세기로 고르게 밟다가, 서기 직전엔 살짝 풀어서 덜컥하지 않게
+    const a = (v * v) / (2 * Math.max(0.35, dist - 0.15));
+    if (globalThis.__adDbg) autod.sd = +dist.toFixed(1);
+    if (dist < 0.4 && v < 1.2) stopHard();
+    else if (a > 0.85 || (G.stopBrk && a > 0.45)) { G.stopBrk = true; ad.throttle = 0; ad.brake = Math.max(ad.brake || 0, clamp(((v < 0.8 ? a * 0.8 : a) - 0.6) / BD, 0.02, 1)); autod.why = '정류장 정차'; }
+    else { G.stopBrk = false; ad.throttle = Math.min(ad.throttle, dist < 25 ? 0.25 : ad.throttle); }
     if (dist < 60 && G.autoBusStop !== m.stop) { G.autoBusStop = m.stop; toast(`🤖🚏 ${m.stop.name} 정류장에 섭니다`, 'info', 1800); }
     // 차로가 안 맞아 정차 판정이 안 되면 4초 뒤 그냥 지나감 (멈춰 버리지 않게)
     if (dist < 1.5 && v < 0.3) { G.busHoldT = (G.busHoldT || 0) + 1 / 60; if (G.busHoldT > 4) { ad.brake = 0; ad.hold = false; ad.throttle = 0.3; } } else G.busHoldT = 0;
@@ -351,9 +358,12 @@ function layoutMirrors() {
   const ax = mmTop ? mr.left - 10 - az / 2 : Math.max(mr.right, 200) + 10 + az / 2, ay = mmTop ? innerHeight - mr.top - az / 2 : innerHeight - (mr.bottom || innerHeight - 20) + az / 2;
   paneQuads.around.scale.set(az, az, 1); paneQuads.around.position.set(ax, ay, 0); paneFrames.around.scale.set(az + 6, az + 6, 1); paneFrames.around.position.set(ax, ay, -0.5);
   aroundMe.scale.set(az * 0.08, az * 0.2, 1); aroundMe.position.set(ax, ay, 0.1);
-  // 문 카메라: 오른쪽 BIS 단말기 아래
-  const dw = Math.min(innerWidth * 0.2, 270), dh = dw * 0.62, dx = innerWidth - 12 - dw / 2, nvE = document.getElementById('navui'), nvR = nvE && nvE.offsetParent && !nvE.classList.contains('hidden') ? nvE.getBoundingClientRect() : null,
-    dTop = Math.min(innerHeight - dh - 10, Math.max(360, nvR && nvR.height ? nvR.bottom + 26 : 0)), dy = innerHeight - dTop - dh / 2;
+  // 문 카메라: 오른쪽 BIS 단말기 아래 · 버스 운전석이면 태블릿을 가리지 않게 그 위쪽
+  let bt = false; try { bt = busTab(); } catch (e) { /* 아직 준비 전 */ }
+  const tn = document.body.classList.contains('tabnav');
+  const dw = Math.min(innerWidth * 0.2, 270), dh = dw * 0.62, nvE = document.getElementById('navui'), nvR = nvE && nvE.offsetParent && !nvE.classList.contains('hidden') ? nvE.getBoundingClientRect() : null,
+    dx = innerWidth - 12 - dw / 2 - (bt && !tn && mmTop ? innerWidth - mr.left + 2 : 0),
+    dTop = bt && (tn || mmTop) ? (tn ? (autod.on ? 146 : 98) : 92) : Math.min(innerHeight - dh - 10, Math.max(360, nvR && nvR.height ? nvR.bottom + 26 : 0)), dy = innerHeight - dTop - dh / 2;
   for (const [id, t, x, y] of [['pl-door', '🚪 문 카메라 · 승하차', dx - dw / 2, dy + dh / 2], ['pl-around', '🔲 어라운드뷰', ax - az / 2, mmTop ? ay - az / 2 - 22 : ay + az / 2], ['pl-mir', bus ? '🪞 왼쪽 · 오른쪽(문쪽) 거울' : '', spots[0][0] - w / 2, spots[0][1] + h / 2]]) {
     let e = document.getElementById(id); if (!e) { e = document.createElement('div'); e.id = id; e.className = 'panelab hidden'; document.body.appendChild(e); }
     e.textContent = t; e.style.left = Math.round(x) + 'px'; e.style.top = Math.round(innerHeight - y - 18) + 'px';
@@ -750,7 +760,7 @@ function onSpeedCamera(c, kmh) {
   const amt = over > 40 ? 90000 : over > 20 ? 60000 : 30000;
   const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
   audio.beep && audio.beep();
-  fine(amt, `📸 과속 단속 카메라! 제한 ${c.limit}km/h · ${Math.round(kmh)}km/h (+${over})`);
+  fine(amt, `📸 과속 단속 카메라! 제한 ${c.limit}km/h · ${Math.round(kmh)}km/h (+${over})`, '📸 과속 단속 카메라');
 }
 $('#bigmap').addEventListener('click', () => toggleBigMap(false)); // 지도를 누르면 닫혀요
 function toggleBigMap(on) { G.bigMap = on; G.bigMapNow = on; $('#bigmap').classList.toggle('hidden', !on); } // 열자마자 바로 그림 (느린 기기에서 빈 지도가 잠깐 보이지 않게)
@@ -1168,8 +1178,10 @@ cv.addEventListener('pointerup', (e) => {
   drag = null; const t = tap; tap = null;
   if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 9 || performance.now() - t.t > 450) return;
   if (G.bigMap) { toggleBigMap(false); return; }
-  if (!document.body.classList.contains('tabnav') || G.state !== 'play') return;
-  const q = view.rect(G.P.obj.tablet.mesh, camera, 0); if (q && t.x >= q[0] && t.x <= q[0] + q[2] && t.y >= q[1] && t.y <= q[1] + q[3]) toggleBigMap(true); // 태블릿을 누르면 큰 지도
+  if (pickOpen()) { closePick(); return; }
+  if (!busTab() || G.state !== 'play') return;
+  const tb = G.P.obj.tablet, q = view.rect(tb.mesh, camera, 0); if (!q || t.x < q[0] || t.x > q[0] + q[2] || t.y < q[1] || t.y > q[1] + q[3]) return;
+  if (busNavOn() && (tb.lay.full || (t.x - q[0]) / q[2] < 0.585)) toggleBigMap(true); else choose('tablet'); // 태블릿의 지도를 누르면 큰 지도 · 다른 칸을 누르면 화면 고르기
 });
 cv.addEventListener('wheel', (e) => { G.zoom = clamp(G.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.45, 3); }, { passive: true });
 
@@ -1182,6 +1194,7 @@ document.querySelectorAll('#ctrlbar [data-act], #blinkpad [data-act]').forEach((
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => audio.horn(false));
   } else if (a === 'more') b.addEventListener('click', () => document.querySelector('#ctrlbar .more').classList.toggle('hidden'));
   else if (a === 'garage') b.addEventListener('click', () => openCfg());
+  else if (a === 'tabpick') b.addEventListener('click', () => choose('tablet')); else if (a === 'adpick') b.addEventListener('click', () => choose('auto'));
   else b.addEventListener('click', () => { if (G.state === 'play') action(ACT[a]); });
 });
 document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.addEventListener('click', () => { if (G.state === 'play') setGear(b.dataset.g); }));
@@ -1410,6 +1423,7 @@ function toggleAssist(mode) {
 $('#adas').addEventListener('pointerdown', (e) => {
   const b = e.target.closest('[data-ad]'); if (!b || !autod.on) return;
   e.preventDefault(); e.stopPropagation();
+  if (b.dataset.ad === 'set') { choose('auto'); return; }
   if (b.dataset.ad === 'up') autod.adjust(5);
   else if (b.dataset.ad === 'dn') autod.adjust(-5);
   else { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도를 따라가요' : '내가 정한 속도로 달려요 — ＋/− 로 맞춰요', 'info', 1600); return; }
@@ -1421,9 +1435,9 @@ function updateAssistHud() {
   if (!autod.on || G.P.onFoot) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   const r = G.road && G.road.edge ? G.road : null, hw = !!(r && (r.kind === 'highway' || r.edge.elevated));
-  const lim = autod.manual ? autod.set : hw && autod.hda ? Math.min(autod.set, r.limit) : autod.mode === 2 && r ? Math.min(autod.set, r.limit) : autod.set;
+  const lim = autod.manual || autod.mode === 2 ? Math.round(autod.set) : hw && autod.hda ? Math.min(autod.set, r.limit) : autod.set;
   const tags = `${hw && !autod.manual ? '<em class="hda">HDA</em>' : ''}${autod.autoSpd ? '<em>AUTO</em>' : autod.manual ? '<em class="me">내 속도</em>' : ''}`;
-  const html = `<span class="ad-ico ${autod.mode === 2 ? 'auto' : ''}">${autod.mode === 2 ? '🤖' : '⟳'}</span><div><b>${lim}<small>km/h</small>${tags}</b><small>${autod.status}${lim < autod.set ? ' · 구간 제한' : ''}${autod.manual && r && autod.set > r.limit ? ` · 제한 ${r.limit} 초과` : ''}</small></div><div class="ad-spd"><button data-ad="dn" title="속도 -5 (-)">−</button><button data-ad="auto" class="${autod.autoSpd ? 'on' : ''}" title="제한속도 따라가기 (Y)">제한</button><button data-ad="up" title="속도 +5 (+)">＋</button></div><div class="ad-gap"><i class="car"></i>${[0, 1, 2, 3].map((k) => `<i class="${k <= autod.gapI ? 'on' : ''}"></i>`).join('')}${autod.lead && autod.lead.gap < 80 ? '<i class="car lead"></i>' : ''}</div>`;
+  const html = `<span class="ad-ico ${autod.mode === 2 ? 'auto' : ''}">${autod.mode === 2 ? '🤖' : '⟳'}</span><div><b>${lim}<small>km/h</small>${tags}</b><small>${autod.status}${lim < autod.set ? ' · 구간 제한' : ''}${autod.manual && r && autod.set > r.limit ? ` · 제한 ${r.limit} 초과` : ''}</small></div><div class="ad-spd"><button data-ad="dn" title="속도 -5 (-)">−</button><button data-ad="auto" class="${autod.autoSpd ? 'on' : ''}" title="제한속도 따라가기 (Y)">제한</button><button data-ad="up" title="속도 +5 (+)">＋</button></div><button class="ad-set" data-ad="set" title="자율주행 고르기">⚙</button><div class="ad-gap"><i class="car"></i>${[0, 1, 2, 3].map((k) => `<i class="${k <= autod.gapI ? 'on' : ''}"></i>`).join('')}${autod.lead && autod.lead.gap < 80 ? '<i class="car lead"></i>' : ''}</div>`;
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 // 멀리 떨어진 내 차를 가까운 도로로 부르기
@@ -1484,12 +1498,24 @@ function hint(t) { const h = $('#hint'); if (h.textContent !== t) h.textContent 
 // 돈 쉽게 벌기: 모든 보상 3배
 const EARN_MULT = 3;
 function addMoney(n, reason) { n = Math.round(n * EARN_MULT * (n > 0 ? (evOn('double') ? 2 : 1) * (S.gm && S.gm.tip && isAdmin() ? 2 : 1) * ((evOn('rain') || evOn('snow')) && G.mission && G.mission.route ? 1.5 : 1) * (evOn('night') && G.mission && G.mission.route ? 1.3 : 1) : 1)); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
-function fine(n, reason) {
+// 💸 과태료 · 범칙금: 달리는 동안에는 아무 말 안 하고 적어만 두었다가, 운행이 끝나면 고지서로 한 번에 정산해요
+const plain = (t) => t.replace(/^[^가-힣A-Za-z]*/, '');
+function fine(n, reason, kind) {
   if (G.demo) return;
-  if (S.gm && S.gm.nofine && isAdmin()) { toast(`👑 ${reason.replace(/^[^가-힣A-Za-z]*/, '')} — 마스터 모드라 벌금 없음`, 'info', 1800); return; }
   if (ctx.sirenOn && !/충돌|사고/.test(reason)) return; // 긴급 출동 중 (사이렌): 신호 · 속도 위반 면제
-  if (S.settings.easy) { toast(`🙂 괜찮아요! ${reason.replace(/^[^가-힣A-Za-z]*/, '')} — 쉬운 운전 모드라 벌금은 없어요`, 'warn', 2600); return; }
-  n = Math.round(n * 0.5); S.money = Math.max(0, S.money - n); toast(`<b>-${won(n)}</b> ${reason}`, 'bad'); saveSoon(); }
+  n = Math.round(n * 0.5);
+  if (G.mission && !G.mission.done && G.state === 'play') { (G.bill || (G.bill = [])).push({ n, k: kind || plain(reason).split(/[!(·—]/)[0].trim(), t: env ? env.hour : 0 }); return; }
+  if (freeFines()) return;
+  S.money = Math.max(0, S.money - n); toast(`<b>-${won(n)}</b> ${reason}`, 'bad'); saveSoon(); }
+const freeFines = () => !!(S.settings.easy || (S.gm && S.gm.nofine && isAdmin()));
+// 운행 끝: 모아 둔 것을 같은 것끼리 묶어 정산. 돌려주는 것: { rows: [[이름, 횟수, 돈]…], sum, free }
+function settleFines() {
+  const B = G.bill; G.bill = null; if (!B || !B.length) return null;
+  const by = new Map(); for (const b of B) { const q = by.get(b.k) || { k: b.k, c: 0, n: 0 }; q.c++; q.n += b.n; by.set(b.k, q); }
+  const rows = [...by.values()].sort((a, b) => b.n - a.n), sum = rows.reduce((a, b) => a + b.n, 0), free = freeFines();
+  if (!free) { S.money = Math.max(0, S.money - sum); saveSoon(); }
+  return { rows, sum, free, why: S.settings.easy ? '쉬운 운전 모드라 0원' : '마스터 모드라 0원' };
+}
 let saveTimer = null;
 function saveSoon() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 1500); }
 
@@ -1529,6 +1555,7 @@ const ctx = {
     { const D = S.stats.done || (S.stats.done = {}); const id = d.mode || G.modeId || 'free'; D[id] = (D[id] || 0) + 1; if (d.grade === 'S') D.S = 1; saveSoon(); }
     G.state = 'pause';
     audio.engine({ on: false });
+    d.bill = settleFines(); if (d.rows) d.rows = d.rows.filter((r) => r[0] !== '벌금');
     summaryModal(d).then(async (i) => {
       if (i === 2) { // 🧽 차고지 정비
         const r = await openDepot({ busName: d.busName, color: G.P && G.P.own && G.P.own.livery ? '#36d1c4' : '#36d1c4', audio });
@@ -1542,7 +1569,9 @@ const ctx = {
     });
   },
 };
-function endMission() { try { police.remove(); } catch (e) { /* 아직 준비 전 */ } if (G.mission) G.mission.dispose(scene); G.mission = null; G.missionHTML = ''; $('#mission').innerHTML = ''; if (nav && nav.auto) nav.stop(true); G.navKey = null; }
+function endMission() { try { police.remove(); } catch (e) { /* 아직 준비 전 */ }
+  { const b = settleFines(); if (b && !b.free) toast(`🧾 과태료 정산 <b>-${won(b.sum)}</b> · ${b.rows.map((r) => r.k + (r.c > 1 ? ` ×${r.c}` : '')).join(' · ')}`, 'info', 4200); } // 중간에 그만둬도 여기서 정산
+  if (G.mission) G.mission.dispose(scene); G.mission = null; G.missionHTML = ''; $('#mission').innerHTML = ''; if (nav && nav.auto) nav.stop(true); G.navKey = null; }
 
 // 다른 도시에 가까워지면 (8km) 그 도시 지도를 미리 받아 붙임
 function autoRegions(px, pz) {
@@ -1716,7 +1745,7 @@ function resume() {
 }
 function toMenu() {
   if (G.shop) exitShop(); endMission(); G.shiftHour = null; CLK.game = false;
-  G.state = 'menu'; document.body.dataset.state = 'menu';
+  closePick(); G.state = 'menu'; document.body.dataset.state = 'menu';
   $('#hud').classList.add('hidden');
   toggleBigMap(false);
   audio.engine({ on: false }); audio.horn(false);
@@ -1877,13 +1906,13 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, THREE, stepSim, queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
 let fpsAcc = 0, fpsN = 0;
 function frame(now) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); if (globalThis.__manual) { last = now; return; } // 시험용: 그리지 않고 stepSim 으로만 진행
   const rawDt = (now - last) / 1000;
   // 느린 기기(태블릿)에서도 게임 시간이 실제 시간대로: 1초에 10장까지는 그대로 따라가요 (물리는 안에서 잘게 나눠 계산)
   const dt = rawDt > 0.5 ? 0.016 : Math.min(0.1, rawDt); last = now;
@@ -1897,6 +1926,8 @@ function frame(now) {
   render();
 }
 
+// 시험용: 화면 없이 게임 시간만 빠르게 돌리기
+function stepSim(dt, n, each) { for (let i = 0; i < n && G.state === 'play'; i++) { G.frame++; const s = G.P.sim; streamBuildings(s.x, s.z, 1, 700); updatePlay(dt); if (each) each(i); } }
 function updateMenu(dt) {
   G.menuT += dt;
   camera.near = 0.1; camera.fov = 45;
@@ -1909,7 +1940,7 @@ function playerAgent() {
   const P = G.P, s = P.sim;
   const tp = transit && transit.pos();
   const c = tp || (P.onFoot ? { x: P.px, z: P.pz } : null);
-  return { x: s.x, z: s.z, fx: Math.sin(s.heading), fz: Math.cos(s.heading), v: Math.abs(s.vl), len: P.len, wid: P.wid, cx: c ? c.x : undefined, cz: c ? c.z : undefined };
+  return { y: P.y || 0, link: G.road && G.road.link, x: s.x, z: s.z, fx: Math.sin(s.heading), fz: Math.cos(s.heading), v: Math.abs(s.vl), len: P.len, wid: P.wid, cx: c ? c.x : undefined, cz: c ? c.z : undefined };
 }
 function camInfo() { const d = new THREE.Vector3(); camera.getWorldDirection(d); return { x: camera.position.x, z: camera.position.z, fx: d.x, fz: d.z }; }
 
@@ -1992,14 +2023,15 @@ function updatePlay(dt) {
   if (P.obj.tablet && !P.onFoot && G.frame % 20 === 3) {
     const M = G.mission, gp = M && M.gap, I = gp && gp.info, R = gp && gp.R, h = clockH(env.hour), hh = Math.floor(h), mm = Math.floor((h % 1) * 60), now = new Date();
     const ns = I && gp.nextStop(), A = M && M.ai, far = A && Number.isFinite(A.routeDist) ? A.routeDist : null;
-    P.obj.tablet.draw({
+    const td = {
       clock: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, ap: '', date: `${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일`,
       sky: { clear: '☀️ 맑음', cloudy: '☁️ 흐림', rain: '🌧️ 비', storm: '⛈️ 폭우', snow: '❄️ 눈', fog: '🌫️ 안개' }[env.weather] || '', temp: Math.round({ snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF)),
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
       dest: !I && G.navInfo ? { name: G.navInfo.dest.name, rem: fmtDist(G.navInfo.remain), eta: (() => { const t = (h + G.navInfo.tRemain / 3600) % 24; return `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`; })() } : null,
-    });
+    }, tb = P.obj.tablet; tb.setLayout(S.settings.tab); tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
   }
+  if (P.obj.tablet && !P.onFoot && P.obj.tablet.lay.l === 'around' && G.frame % (Q === 'low' ? 5 : 3) === 2 && G.td) { G.td.around = aroundData(P); P.obj.tablet.left(G.td); }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
   if (S.settings.realTime !== false && !G.demo && !G.stage && !G.shiftHour) { const d = new Date(); env.hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; } // 기본: 지금 실제 시각
   else env.hour = (env.hour + (dt * S.settings.timeSpeed) / 3600) % 24;
@@ -2019,11 +2051,15 @@ function updatePlay(dt) {
   if (autod.on) {
     // 카메라를 자유 카메라로 바꿔도 자율주행은 계속 (걷기 · 주차 · 시동 끔 · 기어 바꿈일 때만 꺼져요)
     if (P.onFoot || P.park || !P.engine || (P.gearMode !== 'auto' && P.gearMode !== 'D')) { autod.off(); toast('운전 보조가 꺼졌어요', 'info', 1400); }
+    else if (uBrk && autod.mode === 2 && S.settings.ad && S.settings.ad.brk === 'hold') { G.adHold = 1.2; if (sim.vl < 0.5) ad = { throttle: 0, brake: 0, steer: null, hold: true }; } // 밟는 동안만 내가 세우고, 떼면 이어서 (멈춘 뒤엔 뒤로 가지 않게 잡아 둠)
+    else if (G.adHold > 0) { G.adHold -= dt; if (sim.vl < 0.4) ad = { throttle: 0, brake: 0, steer: null, hold: true }; }
     else if (uBrk) { autod.off(); toast('🦶 브레이크를 밟아 운전 보조가 꺼졌어요', 'info', 1600); }
     else {
-      ad = autod.update(dt, { sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
+      { const o = S.settings.ad || {}; autod.style = o.style || 'std'; autod.ofs = +o.ofs || 0; autod.pass = o.pass !== false; if (o.gap !== undefined && autod.gapSet !== o.gap) autod.gapSet = autod.gapI = o.gap; }
+      ad = autod.update(dt, { predict: (a, t, out) => traffic.predict(a, t, out), sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
+      if (globalThis.__adDbg) autod.b0 = ad ? +ad.brake.toFixed(2) : -1;
       if (ad && autod.mode === 2) busAutoStop(ad, P, sim);
       if (ad && ad.blink !== undefined && autod.mode === 2 && !P.hazard) { if (ad.blink) { P.blink = ad.blink; G.autoBlink = true; } else if (G.autoBlink) { P.blink = 0; G.autoBlink = false; } }
     }
@@ -2074,10 +2110,17 @@ function updatePlay(dt) {
   let aebNow = false;
   const esaOpt = P.spec.type !== 'bus' && S.settings.esa !== false && hasOpt(P.own, 'esa');
   if (!P.onFoot && !ad && (S.settings.aeb !== false || esaOpt) && sim.vl > 1.5 && P.gearMode !== 'R') {
-    if (G.frame % 2 === 0 || !G.fwd) G.fwd = scanPath(arcPath(sim, P, P.len / 2 + 10 + sim.vl * 3.2), 1, sim, P, traffic.cars.concat(mp.active ? mp.agents() : [], hazards.obstacles, (G.mission && G.mission.obst) || []), traffic.peds, {});
+    const lv = { late: 0.8, std: 0.62, early: 0.46 }[S.settings.aebLv] || 0.62;
+    if (G.frame % 2 === 0 || !G.fwd) {
+      // 핸들을 잠깐 흔들어도 옆 차로 · 인도의 사람에 반응하지 않게: 도는 정도는 부드럽게 재고, 길을 따라가는 길과 함께 확인
+      G.yrF = lerp(G.yrF || 0, sim.yawRate || 0, 0.35);
+      const reach = P.len / 2 + 10 + sim.vl * 3.2, pred = { link: G.road && G.road.link, pred: (a, t, out) => traffic.predict(a, t, out) };
+      G.fwd = manualThreat(sim, P, arcPath(sim, P, reach, G.yrF), manualPath(sim, G.road, reach), traffic.cars.concat(mp.active ? mp.agents() : [], hazards.obstacles, (G.mission && G.mission.obst) || []), traffic.peds, pred);
+      const nd = needDecel(sim.vl, G.fwd.gap, G.fwd.v, 1.0); G.fwdN = nd > (sim.brakeDecel || 7) * 0.4 ? (G.fwdN || 0) + 1 : 0; // 두 번 이어서 보여야 진짜
+    }
     const sc = G.fwd, cap = (sim.brakeDecel || 7) * Math.min(1.5, globalThis.__brakeMul || 1), need = needDecel(sim.vl, sc.gap, sc.v, 1.0);
-    const easy = !!S.settings.easy, trig = cap * (easy ? 0.4 : 0.62), warnAt = cap * (easy ? 0.28 : 0.42);
-    aebNow = need > trig || (G.aebOn && need > cap * 0.2 && sim.vl > 0.8);
+    const easy = !!S.settings.easy, trig = cap * (easy ? Math.min(0.4, lv) : lv), warnAt = trig * 0.7;
+    aebNow = (need > trig && G.fwdN >= 2) || (G.aebOn && need > cap * 0.2 && sim.vl > 0.8);
     // 🛞 긴급 조향 (옵션): 세게 부딪힐 상황인데 옆이 비어 있으면, 멈추는 대신 핸들을 꺾어 비켜 가요
     if (esaOpt && !G.esa && !G.aebOn && need > trig * 0.92 && sim.vl - sc.v > 7 && Math.abs(G.steerIn) < 0.5 && (G.esaCool || 0) < G.simT) {
       const list = mp.active ? traffic.cars.concat(mp.agents()) : traffic.cars, ob = list.concat(hazards.obstacles, (G.mission && G.mission.obst) || []);
@@ -2085,8 +2128,8 @@ function updatePlay(dt) {
       if (e) { G.esa = { ...e, t: 0, gap: sc.gap, kind: sc.kind, opp: 0 }; try { audio.tone(1500, 0.09, 'square', 0.07); audio.tone(2000, 0.12, 'square', 0.07, 0.11); } catch (er) { /* 무시 */ } toast(`🛞 긴급 조향! ${e.side > 0 ? '왼쪽' : '오른쪽'}으로 피해요`, 'warn', 1800); }
     }
     if (G.esa || S.settings.aeb === false) aebNow = false;
-    const warn = !aebNow && need > warnAt && sim.vl > 4;
-    if (warn && !G.fcw) toast(sc.kind === 'ped' ? '⚠️ 앞에 사람! 브레이크!' : '⚠️ 앞차 충돌 주의! 브레이크!', 'bad', 1400);
+    const warn = !aebNow && need > warnAt && G.fwdN >= 2 && sim.vl > 4;
+    if (warn && !G.fcw && G.simT - (G.fcwAt || -9) > 4) { G.fcwAt = G.simT; toast(sc.kind === 'ped' ? '⚠️ 앞에 사람!' : '⚠️ 앞차 조심!', 'bad', 1400); }
     if (warn || aebNow) { G.fcwT = (G.fcwT || 0) - dt * 3; if (G.fcwT <= 0) { G.fcwT = 0.25; try { audio.tone(2200, 0.08, 'square', 0.05); } catch (e) { /* 무시 */ } } }
     if (warn !== !!G.fcw) { G.fcw = warn; document.body.classList.toggle('fcw', warn); }
     if (aebNow) {
@@ -2120,7 +2163,7 @@ function updatePlay(dt) {
     G.impS = impact; // (시험 기록용) 벽 · 연석 등 고정물과 부딪힌 세기
     // AI 차량과 충돌
     for (const a of traffic.cars) {
-      if (!a.active) continue;
+      if (!a.active || Math.abs((a.y || 0) - (P.y || 0)) > 2.6) continue; // 지하차도 위 · 고가 아래로 지나가는 차와는 부딪히지 않아요
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;
       const k = Math.max(2, Math.round(a.len / a.wid));
@@ -2131,11 +2174,11 @@ function updatePlay(dt) {
       }
     }
     if (mp.active) for (const a of mp.agents()) {
-      if (Math.hypot(a.x - sim.x, a.z - sim.z) > (a.len + P.len) / 2 + 3) continue;
+      if (Math.hypot(a.x - sim.x, a.z - sim.z) > (a.len + P.len) / 2 + 3 || (a.y !== undefined && Math.abs(a.y - (P.y || 0)) > 2.6)) continue;
       const k = Math.max(2, Math.round(a.len / a.wid));
       for (let i = 0; i < k; i++) { const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1); impact = Math.max(impact, sim.pushFrom(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)); }
     }
-    impact = Math.max(impact, train.collide(sim));
+    if (Math.abs(P.y || 0) < 3) impact = Math.max(impact, train.collide(sim));
   } else {
     if (transit) transit.update(dt);
     const tp = transit && transit.pos();
@@ -2168,7 +2211,7 @@ function updatePlay(dt) {
     }
     G[key] = side;
   }
-  if (impact > 0.6 && globalThis.__impLog) globalThis.__impLog.push({ t: +G.simT.toFixed(1), x: Math.round(sim.x), z: Math.round(sim.z), imp: +impact.toFixed(1), what: G.impS >= impact ? 'wall' : 'car', hd: +sim.heading.toFixed(2), dbg: autod.dbg, lead: autod.lead && [autod.lead.kind, +autod.lead.gap.toFixed(1)], kmh: Math.round(sim.kmh), ad: autod.mode, st: autod.status, road: G.road && G.road.edge ? G.road.edge.name : null }); // 시험용 기록
+  if (impact > 0.6 && globalThis.__impLog) globalThis.__impLog.push({ k: sim.lastHit, h: +sim.heading.toFixed(2), kmh: Math.round(sim.kmh), t: +G.simT.toFixed(1), x: Math.round(sim.x), z: Math.round(sim.z), imp: +impact.toFixed(1), what: G.impS >= impact ? 'wall' : 'car', hd: +sim.heading.toFixed(2), dbg: autod.dbg, lead: autod.lead && [autod.lead.kind, +autod.lead.gap.toFixed(1)], kmh: Math.round(sim.kmh), ad: autod.mode, st: autod.status, road: G.road && G.road.edge ? G.road.edge.name : null }); // 시험용 기록
   G.impactCool -= dt;
   if (impact > 1.2 && G.impactCool <= 0) {
     G.impactCool = 1.2;
@@ -2176,7 +2219,7 @@ function updatePlay(dt) {
     G.shake = Math.min(1, impact / 8);
     addDamage(P, S.settings.easy || G.demo ? impact * 0.3 : impact, toast);
     if (G.mission && G.mission.onImpact) G.mission.onImpact(impact);
-    else if (G.mission && !(G.mission instanceof FreeMission) && impact > 3) fine(100000, '충돌! 안전 운전하세요');
+    else if (G.mission && !(G.mission instanceof FreeMission) && impact > 3) fine(100000, '충돌! 안전 운전하세요', '💥 부딪힘');
     else if (impact > 3) toast('💥 쿵! 조심하세요', 'warn', 1500);
   }
 
@@ -2345,31 +2388,31 @@ function checkViolations(prev, cur) {
   const P = G.P, sim = P.sim;
   if (P.onFoot) return;
   const strict = G.mission && !(G.mission instanceof FreeMission);
-  // 신호위반
-  if (prev && cur && prev.link && cur.link === prev.link && cur.link.to.signal && prev.s < cur.link.stopS && cur.s >= cur.link.stopS && sim.kmh > 3) {
-    const st = signalState(cur.link.to, cur.link.axis, G.simT);
-    const turningRight = P.blink === 1 && cur.lane === cur.link.n - 1;
-    if (st.s === 'G' || st.l === 'G') quest('green', 1);
-    if (st.s === 'R' && st.l !== 'G' && !turningRight) {
-      G.mission?.onEvent?.('red'); police.report('red', sim, cur.limit);
-      if (strict) fine(300000, '🚦 신호위반! 빨간불에서는 멈춰야 해요');
-      else toast('🚦 신호위반! 빨간불이었어요', 'bad');
-    }
-  }
+  // 신호위반: 앞 범퍼가 정지선을 넘는 순간의 신호로 봐요. 주황불에 넘었으면 위반이 아니에요 (빨간불로 막 바뀐 0.7초도 봐줘요)
+  { const L = cur && cur.link, fs = L ? cur.s + P.len / 2 : 0, pf = G.sigL === L ? G.sigS : fs; G.sigL = L; G.sigS = fs;
+    if (L && L.to.signal && pf < L.stopS && fs >= L.stopS && sim.kmh > 3 && Math.abs(angDiff(L.heading, sim.heading)) < 1) {
+      const st = signalState(L.to, L.axis, G.simT), was = signalState(L.to, L.axis, G.simT - 0.7);
+      const turningRight = P.blink === 1 && cur.lane === L.n - 1, red = (q) => q.s === 'R' && q.l !== 'G' && q.l !== 'Y';
+      if (st.s === 'G' || st.l === 'G') quest('green', 1);
+      if (red(st) && red(was) && !turningRight) {
+        G.mission?.onEvent?.('red');
+        if (strict) fine(300000, '🚦 신호위반', '🚦 빨간불 신호위반'); else { police.report('red', sim, cur.limit); toast('🚦 신호위반! 빨간불이었어요', 'bad'); }
+      }
+    } }
   // 과속
   if (cur && cur.limit && sim.kmh > cur.limit + 10) G.speedT += 0.12; else G.speedT = 0;
   if (G.speedT > 3 && G.simT - G.speedWarn > 12) {
     G.speedWarn = G.simT;
-    G.mission?.onEvent?.('speed'); police.report('speed', sim, cur.limit);
-    if (strict) fine(200000, `과속! 제한속도는 ${cur.limit}km/h`);
-    else toast(`⚠️ 과속 중! 제한속도 ${cur.limit}km/h`, 'warn');
+    G.mission?.onEvent?.('speed');
+    if (strict) fine(200000, '과속', '🏎️ 제한속도 위반'); else police.report('speed', sim, cur.limit);
+    if (!strict) toast(`⚠️ 과속 중! 제한속도 ${cur.limit}km/h`, 'warn');
   }
   // 버스전용차로 (승용차)
   if (P.spec.type !== 'bus' && cur && cur.link && cur.link.bus && cur.lane === cur.link.n - 1 && env.hour >= 7 && env.hour < 21 && sim.kmh > 5 && cur.s < cur.link.stopS - 40) G.busLaneT += 0.12; else G.busLaneT = 0;
   if (G.busLaneT > 3) { G.mission?.onEvent?.('buslane'); G.busLaneT = -20; toast('🚌 버스전용차로예요! 승용차는 다른 차로로 가 주세요', 'warn'); }
   // 중앙버스전용차로 (하루 종일 · 단속 카메라)
   if (P.spec.type !== 'bus' && cur && cur.link && cur.link.cbus && cur.lane === 0 && sim.kmh > 5 && cur.s < cur.link.stopS - 25) G.cbusT = (G.cbusT || 0) + 0.12; else G.cbusT = Math.min(G.cbusT || 0, 0);
-  if (G.cbusT > 3) { G.mission?.onEvent?.('buslane'); G.cbusT = -25; if (strict) fine(50000, '📸 중앙버스전용차로 위반 (단속 카메라)'); else toast('📸 중앙버스전용차로예요! 빨간 차로는 버스만 다녀요', 'warn'); }
+  if (G.cbusT > 3) { G.mission?.onEvent?.('buslane'); G.cbusT = -25; if (strict) fine(50000, '📸 중앙버스전용차로 위반 (단속 카메라)', '📸 중앙버스전용차로 위반'); else toast('📸 중앙버스전용차로예요! 빨간 차로는 버스만 다녀요', 'warn'); }
 }
 
 // ---- 🏠 우리 집 자리: 아파트 단지 앞 보도 (현관 표시 기둥) ----
@@ -3073,7 +3116,7 @@ function updateHud(dt) {
   // 미니맵
   {
     const bn = busNavOn(), hb = document.body.classList;
-    if (hb.contains('tabnav') !== bn) { hb.toggle('tabnav', bn); G.scRect = null; layoutMirrors(); }
+    if (hb.contains('tabnav') !== bn || G.lmAd !== autod.on || G.lmBt !== busTab()) { G.lmAd = autod.on; G.lmBt = busTab(); hb.toggle('tabnav', bn); G.scRect = null; layoutMirrors(); }
     const tb = P.obj && P.obj.tablet; if (tb && tb.mmat && G.frame % 30 === 1) { const v = 1 - 0.3 * env.nightF; tb.mmat.color.setScalar(v); tb.mat.color.setScalar(1 - 0.12 * env.nightF); } // 밤에는 눈부시지 않게
     if (bn) { if (G.frame % (Q === 'low' ? 6 : 3) === 1) drawBusNav(); } // 화면 위 지도는 안 그려요 (그만큼 가벼움)
     else { if (G.frame % 2 === 0) drawMinimap(); if (tb && tb.mg && !P.onFoot && G.frame % 40 === 21) drawBusNav(); }
@@ -3229,12 +3272,44 @@ function laneIcon(k) {
   const parts = { L: [L], LS: [L, S2], S: [S2], SR: [S2, R], R: [R] }[k] || [S2];
   return `<svg viewBox="0 0 40 40">${parts.join('')}</svg>`;
 }
+// 🖥 태블릿에 고른 화면마다 필요한 내용
+function tabExtra(d, L, P) {
+  const has = (k) => L.l === k || L.r === k, sim = P.sim, M = G.mission, km = Math.round(Math.abs(sim.kmh));
+  if (has('stops')) {
+    const R = M && M.route, st = R && R.stops; d.stops = { list: [], at: 0, all: 0 };
+    if (st && st.length) {
+      const i0 = M.home ? st.length : clamp(M.idx || 0, 0, st.length), all = Math.min(M.maxStops || st.length, st.length) || st.length, list = [];
+      for (let i = i0; i < st.length && list.length < 6; i++) { const s = st[i], w = i === i0 ? s.waiting || 0 : 0, al = (M.onboard || []).filter((q) => q === i).length; list.push({ n: s.name, dist: i === i0 ? d.dist : '', last: i === st.length - 1, sub: i === i0 && (w || al) ? [w ? `기다리는 손님 ${w}명` : '', al ? `내릴 손님 ${al}명` : ''].filter(Boolean).join(' · ') : '' }); }
+      if (M.home) list.push({ n: '🅿️ ' + M.home.name, dist: '', last: true, sub: '' });
+      d.stops = { list, no: d.no || String(R.id), color: R.color, at: Math.min(i0 + 1, all), all };
+    }
+  }
+  if (has('car') || has('drive')) { const dr = P.obj.doors || []; d.car = { kmh: km, fuel: Math.round(P.own.fuel || 0), ev: !!P.spec.ev, d0: !!(dr[0] && dr[0].t > 0.1), d1: dr[1] ? dr[1].t > 0.1 : null, pax: M && M.onboard ? M.onboard.length : 0, gear: P.park ? 'P' : sim.gear === 'R' ? 'R' : P.gearMode === 'N' ? 'N' : 'D', park: !!P.park, brake: +(G.brkIn > 0.05), km: ((S.stats.km || 0) - (G.km0 ?? (G.km0 = S.stats.km || 0))).toFixed(1) }; }
+  if (has('drive')) { const o = S.settings.ad || {}; d.ad = { on: autod.on, mode: autod.mode, set: Math.round(autod.set), style: styleName(o.style), ofs: +o.ofs || 0, own: autod.manual, gap: autod.gapI, pass: o.pass !== false, status: autod.status, why: autod.on ? autod.why : G.aebOn ? '충돌방지 작동' : '' }; }
+}
+function aroundData(P) {
+  const s = P.sim, up = s.level === 'hwy', A = aroundData.o || (aroundData.o = { edges: [], cars: [], peds: [] }), R = 75, y = P.y || 0, sc = autod.on ? autod.lead : G.fwd;
+  A.edges.length = A.cars.length = A.peds.length = 0; const seen = aroundData.s || (aroundData.s = new Set()); seen.clear();
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const e of edgesNear(s.x + i * 60, s.z + j * 60)) { if (seen.has(e)) continue; seen.add(e); if (up ? !(e.elevated || e.ramp) : e.elevated && !e.ramp) continue; A.edges.push(e); }
+  for (const a of mp.active ? traffic.cars.concat(mp.agents()) : traffic.cars) if (a.active !== false && a.x !== undefined && Math.abs(a.x - s.x) < R && Math.abs(a.z - s.z) < R && Math.abs((a.y || 0) - y) < 3) A.cars.push(a);
+  for (const p of traffic.peds) if (p.active && Math.abs(p.x - s.x) < R && Math.abs(p.z - s.z) < R && Math.abs((p.y || 0) - y) < 3) A.peds.push(p);
+  const L = autod.mode === 2 ? autod.link : G.road && G.road.link, slow = autod.on ? !!autod.why || autod.aeb : G.aebOn || G.fcw;
+  Object.assign(A, { x: s.x, z: s.z, h: s.heading, v: Math.abs(s.vl), len: P.len, wid: P.wid, on: autod.on, slow, who: slow && sc ? sc.who : null, gap: sc && sc.gap < 60 ? Math.round(sc.gap) : null, path: autod.mode === 2 && autod.view ? autod.view.slice(autod.vi || 0) : null, msg: autod.on ? autod.why || autod.status || '자율주행' : G.aebOn ? '충돌방지 작동' : '직접 운전 중', sig: null });
+  if (L && L.to.signal && L.stopS !== undefined) { const q = signalState(L.to, L.axis, G.simT); A.sig = q.s === 'G' || q.l === 'G' ? 'G' : q.s === 'Y' || q.l === 'Y' ? 'Y' : 'R'; }
+  return A;
+}
+// 🎛 태블릿 화면 · 자율주행 방식 고르기
+function choose(which) {
+  if (G.state !== 'play' || !G.P || G.P.onFoot) return; toggleBigMap(false);
+  openPick({ S, save, autod, toast, bus: busTab(), engage: () => action('KeyU'), apply: () => { const tb = G.P.obj.tablet; if (tb && tb.setLayout) { tb.setLayout(S.settings.tab); if (G.td) { tabExtra(G.td, tb.lay, G.P); if (tb.lay.l === 'around') G.td.around = aroundData(G.P); tb.draw(G.td); tb.left(G.td); } } } }, which);
+}
+function busTab() { const P = G.P; return !!(P && P.obj && P.obj.tablet && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver'); }
 // 🧭 버스 운전석: 내비 · 지도를 화면 위 카드 대신 늘 오른쪽 태블릿에
 function busNavOn() {
-  const P = G.P; return !!(P && P.obj && P.obj.tablet && P.obj.tablet.mg && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver' && S.settings.tabNav !== false && !G.photo && !G.demo && (G.state === 'play' || G.state === 'pause') && !(transit && transit.riding) && !(G.mission instanceof DuoMission));
+  const P = G.P; return !!(P && P.obj && P.obj.tablet && P.obj.tablet.mg && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver' && S.settings.tabNav !== false && layOf(S.settings.tab).l === 'nav' && !G.photo && !G.demo && (G.state === 'play' || G.state === 'pause') && !(transit && transit.riding) && !(G.mission instanceof DuoMission));
 }
 function drawBusNav() {
-  const T = G.P.obj.tablet, U = 270, P = G.P; paintMap(T.mg, U, U, T.mcv.width / U, 0.7);
+  const T = G.P.obj.tablet, U = 270, P = G.P; T.setLayout(S.settings.tab); if (T.lay.l !== 'nav') return; const UW = U * T.navW / 560; paintMap(T.mg, UW, U, T.mcv.height / U, 0.7 * UW / U);
   const i = G.navInfo, m = i && i.m, m2 = i && i.m2; let n = null;
   if (m) {
     const d = fmtDist(i.dNext), t = m.toHwy || m.offHwy ? (m.t === 'S' ? 'R' : m.t) : m.t;
@@ -3242,7 +3317,7 @@ function drawBusNav() {
       soon: i.dNext < 120, prog: i.dNext < 300 ? clamp(1 - i.dNext / 300, 0, 1) : 0, lanes: i.lanes && i.dNext < 500 ? i.lanes : null, t2: m2 && m2.at - m.at < 400 ? m2.t : null, d2: m2 ? fmtDist(m2.at - m.at) : '' };
   }
   const lim = G.road && G.road.limit, ca = nav.camAhead;
-  T.navOver(n, { limit: lim || 0, over: lim && Math.abs(P.sim.kmh) > lim + 3, cam: ca ? { d: fmtDist(ca.d) } : null, road: (G.road && G.road.name) || '' });
+  T.navOver(n, { limit: lim || 0, over: lim && Math.abs(P.sim.kmh) > lim + 3, cam: ca ? { d: fmtDist(ca.d) } : null, road: (G.road && G.road.name) || '', ex: T.lay.full && G.td ? { clock: G.td.clock, no: G.td.no, color: G.td.color, stop: G.td.stop, dist: G.td.dist } : null });
 }
 function drawMinimap() { paintMap(mg0, mini.width, mini.height, 1); }
 // 지도 한 장: mg(그릴 곳), w · h(칸), K(칸당 화소), Z(멀리 보기 배율)

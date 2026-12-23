@@ -1882,3 +1882,32 @@ body.pads.onfoot #blinkpad { display: none; }
 body.tabnav #navui, body.tabnav.navside #navui:not(.hidden), body.tabnav #nav-bar, body.tabnav #minimap, body.tabnav #camwarn, body.tabnav #speedo { display: none !important; }
 #bigmap { cursor: pointer; pointer-events: auto; }
 body.tabnav:not(.short) #adas { right: 14px; bottom: auto; top: 70px; } /* 지도가 태블릿으로 갔으니 오른쪽 위 빈자리로 (태블릿을 가리지 않게) */
+
+/* ===== 🎛 고르기 판 (태블릿 화면 · 자율주행) ===== */
+#pick { position: absolute; z-index: 60; left: max(14px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: min(430px, 46vw); max-height: min(86%, 640px); display: flex; flex-direction: column; pointer-events: auto; color: #eaf3fa; background: linear-gradient(160deg, rgba(18,34,52,.96), rgba(6,13,22,.97)); border: 1px solid rgba(255,255,255,.14); border-radius: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12); animation: pkIn .22s cubic-bezier(.2,.8,.3,1); overflow: hidden; }
+#pick.out { opacity: 0; transition: opacity .16s; }
+@keyframes pkIn { from { opacity: 0; transform: translateY(-50%) translateX(-18px); } }
+#pick button { cursor: pointer; font-family: inherit; color: inherit; touch-action: manipulation; }
+.pk-tabs { display: flex; gap: 6px; padding: 12px 12px 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.pk-tabs button { flex: 1; height: 44px; border: 0; border-radius: 13px; background: rgba(255,255,255,.06); font-size: 15px; font-weight: 800; color: #b9cbd9; }
+.pk-tabs button.on { background: #36d1c4; color: #04211e; }
+.pk-tabs button.x { flex: 0 0 44px; background: rgba(255,255,255,.1); color: #fff; }
+.pk-body { overflow-y: auto; padding: 4px 14px 14px; overscroll-behavior: contain; }
+#pick h4 { margin: 14px 0 7px; font-size: 13px; font-weight: 800; color: #9fb7c8; } #pick h4 em { font-style: normal; font-weight: 600; opacity: .75; margin-left: 5px; }
+.pk-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.pk-chips button { min-height: 42px; padding: 7px 13px; border-radius: 13px; border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.05); font-size: 14px; font-weight: 700; line-height: 1.2; }
+.pk-chips button small { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-top: 2px; }
+.pk-chips button.on { background: rgba(54,209,196,.2); border-color: #36d1c4; color: #c9fff8; box-shadow: inset 0 0 0 1px #36d1c4; }
+.pk-pre { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pk-pre button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 9px 6px 8px; border-radius: 15px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); font-size: 13px; font-weight: 800; }
+.pk-pre button.on { border-color: #36d1c4; box-shadow: inset 0 0 0 1px #36d1c4; background: rgba(54,209,196,.16); }
+.pk-pre .mini { display: grid; grid-template-columns: 1.46fr 1fr; gap: 3px; width: 86px; height: 50px; padding: 4px; border-radius: 9px; background: #030608; border: 2px solid #6d7880; }
+.pk-pre .mini.full { grid-template-columns: 1fr; }
+.pk-pre .mini b { display: grid; place-items: center; border-radius: 4px; background: linear-gradient(160deg, #1e3a55, #0d1c2b); font-size: 17px; font-weight: 400; }
+.pk-go { width: 100%; height: 48px; margin-top: 12px; border: 0; border-radius: 15px; background: linear-gradient(135deg, #2f74ff, #19a75e); color: #fff !important; font-size: 16px; font-weight: 900; }
+.pk-go.stop { background: rgba(255,255,255,.12); }
+#pick p { margin: 14px 2px 0; font-size: 12px; line-height: 1.5; color: #8fa6b8; }
+#adas .ad-set { display: grid; place-items: center; padding: 0; line-height: 1; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(125,255,184,.45); background: rgba(255,255,255,.08); color: #dfffee; font-size: 16px; }
+@media (max-height: 480px) { #pick { max-height: 94%; } .pk-tabs button { height: 38px; } #pick h4 { margin-top: 10px; } .pk-pre { grid-template-columns: repeat(6, 1fr); } .pk-pre .mini { width: 58px; height: 34px; } .pk-pre .mini b { font-size: 12px; } #pick { width: min(520px, 58vw); } }
+.summary .bill { margin-top: 14px; padding: 10px 14px 4px; border-radius: 14px; background: rgba(255,90,70,.07); border: 1px dashed rgba(255,120,95,.45); }
+.summary .bill h4 { margin: 0; font-size: 15px; } .summary .bill table { margin-top: 4px; } .summary .bill .sum th, .summary .bill .sum td { font-weight: 900; color: #ff8a75; border-bottom: 0; }

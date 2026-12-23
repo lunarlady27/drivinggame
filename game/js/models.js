@@ -2027,7 +2027,7 @@ export function buildBus(spec, opts = {}) {
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
     // 🚌 운전석 오른쪽 태블릿 (운행 단말기 · 옆 카메라)
-    { const tab = makeBusTablet(), t = addBusTablet(body, tab, dx - 0.485, dFloor + 1.44, fz - 0.8, dFloor + 1.03, fz - 0.55); obj.tablet = { ...tab, mesh: t.mesh, group: t.group, fit: t.fit }; }
+    { const tab = makeBusTablet(), t = addBusTablet(body, tab, dx - 0.485, dFloor + 1.44, fz - 0.8, dFloor + 1.03, fz - 0.55); obj.tablet = Object.assign(tab, { mesh: t.mesh, group: t.group, fit: t.fit }); }
     // 스위치 판 그림 (로커 스위치 · 라벨)
     {
       const st = canvasTex(512, 384, (g, w, h) => {

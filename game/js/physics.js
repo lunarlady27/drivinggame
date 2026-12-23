@@ -1,7 +1,7 @@
 import { hasOpt } from './state.js';
 import { ptPerf } from './data.js';
 import { clamp, lerp } from './util.js';
-import { queryColliders, blocked, obNearest } from './world.js';
+import { queryColliders, blocked, obNearest, spill } from './world.js';
 import { WARP, warpGrad } from './warp.js';
 
 const G = 9.81;
@@ -293,6 +293,8 @@ export class VehicleSim {
         queryColliders(cx, cz, r + 1, _cands);
         for (const k of _cands) {
           if (!this.hits(k)) continue;
+          if (spill(k, cx, cz, r, this.level === 'hwy')) continue;
+          this.hitK = k; // 마지막으로 살펴본 고정물 (사고 기록용)
           let nx, nz, d;
           if (k.t === 2) {
             const q = obNearest(k, cx, cz);
@@ -342,6 +344,7 @@ export class VehicleSim {
     return impact;
   }
   bounce(nx, nz) {
+    this.lastHit = this.hitK;
     const vn = this.vx * nx + this.vz * nz;
     if (vn < 0) {
       this.vx -= nx * vn * 1.25; this.vz -= nz * vn * 1.25;

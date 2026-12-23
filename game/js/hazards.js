@@ -181,7 +181,7 @@ export class Hazards {
     }
     // 교통 AI 장애물 (싱크홀은 멈춰 선 차처럼 취급 → 뒤에서 멈추거나 차로 변경)
     this.obstacles.length = 0;
-    for (const h of this.holes) if (h.kind === 'sink') this.obstacles.push({ x: h.x, z: h.z, fx: 0, fz: 0, v: 0, len: h.r * 2 + 3, wid: h.r * 2 + 1, heading: 0, active: true, hazard: true });
+    for (const h of this.holes) if (h.kind === 'sink') this.obstacles.push({ x: h.x, z: h.z, fx: 0, fz: 0, v: 0, len: h.r * 2 + 3, wid: h.r * 2 + 1, heading: 0, y: 0, active: true, hazard: true });
   }
 
   // 플레이어 차가 밟고 있는 것
@@ -196,6 +196,8 @@ export class Hazards {
     return null;
   }
   // 교통 AI: 링크 위 앞쪽에 방지턱이 있으면 감속
+  // 앞쪽 가장 가까운 방지턱까지 거리 (없으면 Infinity)
+  bumpDist(L, s) { let d = Infinity; for (const b of L.edge.bumps || []) { const bs = (b.x - L.from.x) * L.dir.x + (b.z - L.from.z) * L.dir.z; if (bs > s - 1.5 && bs - s < d) d = bs - s; } return d; }
   bumpAhead(L, s, dist) {
     const e = L.edge;
     if (!e.bumps) return false;

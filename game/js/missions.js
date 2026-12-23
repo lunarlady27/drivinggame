@@ -252,7 +252,7 @@ export class BusRouteMission {
     this.dispatchTick(dt, ctx);
     // 문 열고 주행
     this.doorFine -= dt;
-    if ((front.t > 0.2 || rear.t > 0.2) && kmh > 5 && this.doorFine <= 0) { this.doorFine = 6; ctx.fine(100000, '문 열고 주행하면 위험해요!'); this.stats.fines += 100000; this.stats.sat -= 8; }
+    if ((front.t > 0.2 || rear.t > 0.2) && kmh > 5 && this.doorFine <= 0) { this.doorFine = 6; ctx.fine(100000, '문 열고 주행하면 위험해요!', '🚪 문 열고 주행'); this.stats.fines += 100000; this.stats.sat -= 8; }
 
     const tol = this.opts.precision ? 2.0 : 5.0;
     if (this.state === 'drive') {
@@ -283,7 +283,7 @@ export class BusRouteMission {
       }
       if (drovePast) {
         const waiting = st.waiting;
-        if (waiting > 0 || alighting > 0) { ctx.fine(200000, `무정차 통과! ${st.name}에 승객이 있었어요`); this.stats.fines += 200000; this.stats.skipped++; this.stats.sat -= 10; this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1; }
+        if (waiting > 0 || alighting > 0) { ctx.fine(200000, `무정차 통과! ${st.name}에 승객이 있었어요`, '🚏 무정차 통과'); this.stats.fines += 200000; this.stats.skipped++; this.stats.sat -= 10; this.onboard = this.onboard.map((d) => (d === this.idx ? this.idx + 1 : d)); for (const r of this.riders) if (r.dest === this.idx) r.dest = this.idx + 1; }
         else ctx.toast(`${st.name} — 타고 내릴 승객이 없어 통과`, 'info');
         this.next();
       }
@@ -292,7 +292,7 @@ export class BusRouteMission {
       if (kmh > 3 && Math.abs(along) > tol + 3) { // 출발해버림
         if (this.story && !this.story.ok) { ctx.toast(`😢 ${this.story.who}이(가) 아직 자리에 앉지 못했는데 출발했어요`, 'warn', 3000); this.stats.sat -= 4; this.story = null; }
         const left = st.waiting + this.onboard.filter((d) => d === this.idx).length;
-        if (left > 0) { ctx.fine(100000, '승객이 다 타거나 내리기 전에 출발했어요'); this.stats.fines += 100000; this.stats.sat -= 8; this.onboard = this.onboard.filter((d) => d !== this.idx); while (this.riderOut(this.idx)); }
+        if (left > 0) { ctx.fine(100000, '승객이 다 타거나 내리기 전에 출발했어요', '🚪 손님이 다 타기 전에 출발'); this.stats.fines += 100000; this.stats.sat -= 8; this.onboard = this.onboard.filter((d) => d !== this.idx); while (this.riderOut(this.idx)); }
         if (this.runner) this.missRunner(ctx, L);
         this.serve(left > 0);
         return;
@@ -780,7 +780,7 @@ export class ParkingMission {
     this.box.rotation.y = this.spot.heading;
     this.spotT = 0; this.hitsAtStart = this.hits;
   }
-  onImpact(v) { if (v > 1) { this.hits++; this.ctx.fine(100000, '쿵! 주변 차량이나 시설물에 부딪혔어요'); } }
+  onImpact(v) { if (v > 1) { this.hits++; this.ctx.fine(100000, '쿵! 주변 차량이나 시설물에 부딪혔어요', '💥 부딪힘'); } }
   update(dt, ctx) {
     this.t += dt; this.spotT += dt;
     const sim = ctx.P.sim, sp = this.spot;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, LANE_W, lanePos, signalState, groundY, linkY, edgesNear } from './world.js';
+import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear } from './world.js';
 // 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
 const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
@@ -253,6 +253,7 @@ export class Traffic {
       const l = this.grid.get(i + ',' + j); if (!l) continue;
       for (const o of l) {
         if (o === a) continue;
+        if (o.y !== undefined && Math.abs(o.y - (a.y || 0)) > 2.6) continue; // 고가 위 · 지하차도 아래는 다른 길
         const dx = o.x - a.x, dz = o.z - a.z;
         const along = dx * fx + dz * fz;
         if (along <= 0 || along > 90) continue;
@@ -265,6 +266,24 @@ export class Traffic {
       }
     }
     return { gap: best, v: bv, who };
+  }
+  // t초 뒤 이 차가 있을 자리: 차로를 따라가고, 빨간불에는 서고, 줄이는 중이면 줄인 만큼만 가고, 교차로에서는 도는 길대로
+  predict(a, t, out) {
+    let d = a.v * t; if (a.acc < -0.5) d = Math.min(d, (a.v * a.v) / (2 * -a.acc)); if (a.stopD !== undefined) d = Math.min(d, Math.max(0, a.stopD + 0.5));
+    const along = (N, lane, s) => { const p = lanePos(N, lane, s); out.x = p.x; out.z = p.z; out.fx = N.dir.x; out.fz = N.dir.z; return out; };
+    if (a.state === 'cross' && a.cross) { const c = a.cross, q = c.d + d; if (q < c.len) { bez(c, q / c.len, _b); const l = Math.hypot(_b.tx, _b.tz) || 1; out.x = _b.x; out.z = _b.z; out.fx = _b.tx / l; out.fz = _b.tz / l; return out; } return along(a.next, c.lane, a.next.s0 + 1 + q - c.len); }
+    const L = a.link, s = a.s + d; if (s <= L.s1 || !a.next) return along(L, a.laneF, Math.min(s, L.len));
+    const N = a.next, ln = this.nextLane(a), p0 = lanePos(L, a.laneF, L.s1), p1 = lanePos(N, ln, N.s0 + 1), dx = p1.x - p0.x, dz = p1.z - p0.z, len = Math.max(1, Math.hypot(dx, dz)), over = s - L.s1;
+    if (over < len) { const u = over / len; out.x = p0.x + dx * u; out.z = p0.z + dz * u; const hx = L.dir.x * (1 - u) + N.dir.x * u, hz = L.dir.z * (1 - u) + N.dir.z * u, hl = Math.hypot(hx, hz) || 1; out.fx = hx / hl; out.fz = hz / hl; return out; }
+    return along(N, ln, N.s0 + 1 + over - len);
+  }
+  yieldMe(a, L) {
+    const M = this.me, n = L.to; if (M.v < 1.2 || M.link === L || Math.abs((M.y || 0) - (n.y || 0)) > 2.6) return false;
+    const dx = n.x - M.x, dz = n.z - M.z, d = Math.hypot(dx, dz), t = (d - (n.r || 8)) / M.v; if (t > 4.2 || d > 90) return false;
+    const inside = d < (n.r || 8) + M.len / 2; if (!inside && (dx * M.fx + dz * M.fz) / d < 0.8) return false; // 이 교차로로 오는 중일 때만
+    if (n.signal) { if (inside) return true; const k = M.link; return a.turn !== 'S' && !!k && k.to === n && signalState(n, k.axis, this.t).s !== 'R'; }
+    const mine = M.link ? M.link.n : 2, minor = L.n < mine || L.edge.kind === 'alley' || (L.n === mine && a.link.id < (M.link ? M.link.id : 0)); // 좁은 길 쪽이 양보 (같으면 한쪽만)
+    return a.turn === 'L' || a.turn === 'U' || minor;
   }
   laneFree(a, lane) {
     for (const o of this.cars) {
@@ -297,7 +316,7 @@ export class Traffic {
       this.jamFocus = out;
     }
     this.blink = (simT % 0.8) < 0.4;
-    this.rebuildGrid(player, extras);
+    this.rebuildGrid(player, extras); this.me = player && player.cx === undefined ? player : null;
     // 활성 차량 수 조절 + 먼 차 재배치
     this.respawnT -= dt;
     if (this.respawnT <= 0) {
@@ -337,7 +356,7 @@ export class Traffic {
     let gap = 1e9, lv = 0;
     const ld = a.ghost > 0 ? { gap: 1e9, v: 0 } : this.leader(a);
     gap = ld.gap; lv = ld.v;
-    let atLight = false;
+    let atLight = false; a.stopD = undefined;
     a.ghost = Math.max(0, a.ghost - dt);
 
     if (a.state === 'road') {
@@ -359,7 +378,9 @@ export class Traffic {
           const occ = this.occ.get(a.next.id * 8 + nl);
           if (occ !== undefined && occ < a.next.s0 + a.len + 1.5 && L.stopS - a.s < 25) must = true;
         }
-        if (must) { const g2 = L.stopS - a.s - a.len / 2; if (g2 < gap) { gap = g2; lv = 0; atLight = true; } }
+        // 양보: 신호 없는 교차로 · 비보호로 꺾을 때는 다가오는 내 차(플레이어)를 먼저 보내요 (실제 운전자처럼 끼어들지 않게)
+        if (!must && this.me && this.yieldMe(a, L)) must = true;
+        if (must) { const g2 = L.stopS - a.s - a.len / 2; a.stopD = g2; if (g2 < gap) { gap = g2; lv = 0; atLight = true; } }
       }
       // 철도 건널목
       if (L.rail && W.crossDown[L.rail.x] && a.s < L.rail.stopS + 0.5) {
@@ -418,7 +439,7 @@ export class Traffic {
     const dv = a.v - lv;
     const sStar = s0 + a.v * T + (a.v * dv) / (2 * Math.sqrt(aMax * bComf));
     let acc = aMax * (1 - Math.pow(a.v / Math.max(vDes, 0.5), 4) - Math.pow(Math.max(sStar, 0) / Math.max(gap, 0.1), 2));
-    acc = clamp(acc, -9, aMax);
+    acc = clamp(acc, -9, aMax); a.acc = acc;
     a.v = Math.max(0, a.v + acc * dt);
     if (gap < 0.3 && lv < 0.5) a.v = Math.min(a.v, 0.3);
     if (a.dwell > 0) a.v = 0;
@@ -469,7 +490,7 @@ export class Traffic {
       if (a.state === 'cross') gy = Lk.to.y;
       else if (Lk.y0 || Lk.y1) { gy = linkY(Lk, a.s); gp = -Math.atan((Lk.y1 - Lk.y0) / Lk.len); }
     }
-    a.y = gy;
+    a.y = a.state === 'cross' ? gy || groundY(a.x, a.z) : roadYAt(a.link, a.s, a.x, a.z);
     g.position.set(a.x, gy, a.z);
     g.rotation.order = 'YXZ';
     g.rotation.y = a.heading; g.rotation.x = gp;
@@ -545,17 +566,17 @@ export class Traffic {
         p.pp += p.dir * p.spd * dt;
         if (p.pp > wk.s1 - 1.5 || p.pp < wk.s0 + 1.5) { p.dir = -p.dir; p.pp = Math.max(wk.s0 + 1.5, Math.min(wk.s1 - 1.5, p.pp)); }
         p.x = e.a.x + e.dir.x * p.pp - e.dir.z * p.lat; p.z = e.a.z + e.dir.z * p.pp + e.dir.x * p.lat;
-        p.fx = e.dir.x * p.dir; p.fz = e.dir.z * p.dir; p.v = 0;
+        p.fx = e.dir.x * p.dir; p.fz = e.dir.z * p.dir; p.v = 0; p.vx = p.vz = 0;
       } else {
         const L = p.L;
         const st = signalState(L.to, L.axis, t);
         const ok = st.s === 'R' && st.l === 'R';
         if (p.mode === 'waiting') {
-          moving = false;
+          moving = false; p.vx = p.vz = 0;
           if (ok && Math.random() < dt * 2) p.mode = 'crossing';
           p.fx = -L.right.x * p.side; p.fz = -L.right.z * p.side;
         } else if (p.mode === 'crossing') {
-          p.lat -= p.side * p.spd * dt * (ok ? 1 : 1.6);
+          const w = -p.side * p.spd * (ok ? 1 : 1.6); p.lat += w * dt; p.vx = L.right.x * w; p.vz = L.right.z * w;
           if (p.lat * p.side < -p.edge) { p.side = -p.side; p.lat = p.edge * p.side; p.mode = 'waiting'; if (Math.random() < 0.4) p.active = false; }
         }
         p.x = L.to.x - L.dir.x * p.back + L.right.x * p.lat;
@@ -565,8 +586,8 @@ export class Traffic {
       // 플레이어 피하기
       const dx = p.x - player.x, dz = p.z - player.z, d = Math.hypot(dx, dz);
       if (d < player.len / 2 + 1.2 && player.v > 0.5) { p.x += (dx / d) * 0.8; p.z += (dz / d) * 0.8; if (p.mode === 'walk') p.pp += p.dir * 1.5; }
-      p.phase += dt * 7 * (moving ? 1 : 0);
-      p.mesh.position.set(p.x, groundY(p.x, p.z) + (p.mode === 'walk' ? 0.15 : 0), p.z);
+      p.phase += dt * 7 * (moving ? 1 : 0); p.y = groundY(p.x, p.z);
+      p.mesh.position.set(p.x, p.y + (p.mode === 'walk' ? 0.15 : 0), p.z);
       p.mesh.rotation.y = Math.atan2(p.fx, p.fz);
       animPed(p.mesh, p.phase, moving);
     }

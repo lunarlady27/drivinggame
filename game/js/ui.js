@@ -1166,5 +1166,5 @@ export function initUI(a) {
   window.addEventListener('resize', () => preview?.resize());
 }
 export function summaryModal(d) {
-  return modal(`<div class="summary"><h3>${d.title}</h3>${d.grade ? `<div class="grade g-${d.grade}">${d.grade}</div>` : ''}<table>${d.rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table></div>`, [{ label: '메인 메뉴' }, { label: '계속 주행', primary: true }, ...(d.depot ? [{ label: '🧽 차고지 정비하기' }] : [])]);
+  return modal(`<div class="summary"><h3>${d.title}</h3>${d.grade ? `<div class="grade g-${d.grade}">${d.grade}</div>` : ''}<table>${d.rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>${d.bill ? `<div class="bill"><h4>🧾 과태료 고지서</h4><table>${d.bill.rows.map((r) => `<tr><th>${r.k}${r.c > 1 ? ` × ${r.c}` : ''}</th><td>${won(r.n)}</td></tr>`).join('')}<tr class="sum"><th>${d.bill.free ? d.bill.why : '낸 돈'}</th><td>${d.bill.free ? won(0) : '-' + won(d.bill.sum)}</td></tr></table></div>` : ''}</div>`, [{ label: '메인 메뉴' }, { label: '계속 주행', primary: true }, ...(d.depot ? [{ label: '🧽 차고지 정비하기' }] : [])]);
 }

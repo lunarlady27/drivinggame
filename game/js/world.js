@@ -342,9 +342,9 @@ import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo,
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
-  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, edgesInBox,
+  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox,
 } from './roadnet.js';
-export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, edgesNear };
+export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear };
 
 // 예전 격자 지도용 상수 (사용 안 함, 다른 모듈 호환용)
 export const UP = { x: 1e9, hw: 0, z0: 0, z1: 0, zf0: 0, zf1: 0, depth: 0 };
@@ -403,6 +403,8 @@ export function groundY(x, z) {
   if (CORR.on && !inTG(x, z)) { const g = corrGround(x, z); return g.tunnel ? 0 : Math.max(0, Math.min(g.h, 400)); }
   return inTunnel(x, z) ? 0 : Math.max(0, terrainH(x, z));
 }
+// 길 위 한 점의 높이: 고가 · 지하차도 · 연결로는 길 자체 높이, 보통 길은 땅 높이
+export function roadYAt(L, s, x, z) { return L.y0 || L.y1 ? linkY(L, s) : groundY(x, z); }
 export function blocked(x, z) {
   const b = W.bounds;
   if (regionAt(x, z, -20)) {

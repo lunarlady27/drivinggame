@@ -109,13 +109,20 @@ export class SideCam {
         this.labTop(a, P, near); this.labRear(b, P, st.steer || 0, near);
       }
     }
+    // 태블릿에 늘 켜 둔 카메라 (사용자가 고른 화면): 깜빡이 카메라가 뜨면 그 칸은 비켜요
+    this.keep = null;
+    if (H.tablet && st.tabCam) for (const c of st.tabCam) {
+      let r = c.rect; if (this.mode === 'side') { if (c.side === 'r') continue; if (c.side === 'f') r = [0.006, 0.012, 0.577, 0.988]; }
+      const p = this.pane(c.side === 'r' ? 4 : 3, c.kind); this.attach(p, H.tablet, r, { r: 0.05, bez: 0.012, lift: 0.0022, flip: c.kind === 'rear', kind: c.kind }); (this.keep || (this.keep = [])).push(c.kind);
+      if (c.kind === 'top') this.labTop(p, P, null); else this.labRear(p, P, st.steer || 0, null);
+    }
     for (const p of this.pool) {
       if (p.used !== this.n) p.want = 0;
       p.a += (p.want - p.a) * Math.min(1, dt * (p.want ? 9 : 14)); if (!p.want && p.a < 0.02) p.a = 0;
       p.u.uA.value = Math.min(1, p.a * 1.15); p.u.uT.value = this.t; p.u.uDim.value = 1 + (st.nightF || 0) * 1.3; p.mesh.visible = p.a > 0.01;
       const k = 0.94 + 0.06 * p.a; if (p.a > 0 && p.want) { p.mesh.scale.x *= k; p.mesh.scale.y *= k; } // 살짝 커지며 나타남
     }
-    if (this.mode && P) this.shoot(P);
+    if ((this.mode || this.keep) && P) this.shoot(P);
   }
   hideAll() { for (const p of this.pool) { p.a = 0; p.want = 0; p.mesh.visible = false; } this.mode = null; }
   // ---- 카메라 자리 잡고 텍스처에 그리기 ----
@@ -123,17 +130,20 @@ export class SideCam {
     const g = P.obj.group, x = g.position.x, y = g.position.y, z = g.position.z, h = g.rotation.y, s = Math.sin(h), c = Math.cos(h), sp = P.spec, L = sp.len || 4.6, W = sp.wid || 1.85, Hh = sp.hei || 1.5, bus = sp.type === 'bus';
     const q = (l, f, up) => [x + c * l + s * f, y + up, z - s * l + c * f]; // 차 기준: 왼쪽 l · 앞 f · 위 up
     const list = [], ev = this.lite ? 3 : 2;
+    if (this.keep && this.mode !== 'rev') { // 늘 켜 둔 화면은 느긋하게 (가벼운 모드: 6장에 한 번, 카메라 둘이면 번갈아)
+      const e2 = this.lite ? 6 : 3, i = Math.floor(this.n / e2) % this.keep.length;
+      if (this.n % e2 === 0 || !this.ready) for (const kd of this.ready ? [this.keep[i]] : this.keep) { if (kd === 'rear') this.placeRear(q, L, Hh, bus); else this.placeTop(x, y, z, s, c, L, W, Hh, bus); list.push(kd); }
+    }
     if (this.mode === 'side') {
       if (this.n % ev === 0 || !this.ready) {
         const d = this.st.side < 0 ? 1 : -1, cm = this.cam.side, f = bus ? L / 2 - 0.5 : L * 0.17, up = bus ? Math.min(2.3, Hh - 0.9) : Math.max(0.98, Hh * 0.7);
         cm.position.set(...q(d * (W / 2 + (bus ? 0.32 : 0.2)), f, up)); cm.lookAt(...q(d * (W / 2 + (bus ? 2.5 : 1.75)), f - 10, bus ? -0.1 : 0.25)); cm.fov = bus ? 50 : 46;
         list.push('side');
       }
-    } else {
+    } else if (this.mode === 'rev') {
       if (this.n % ev === 0 || !this.ready) { this.placeRear(q, L, Hh, bus); list.push('rear'); }
       if (this.n % (ev * 2) === 1 || !this.ready) {
-        const cm = this.cam.top, a = 0.72, need = Math.max(L + (bus ? 6.4 : 4.2), (W + 4) / a); cm.fov = 50;
-        cm.position.set(x, y + Hh * 0.6 + (need / 2) / Math.tan(25 * Math.PI / 180), z); cm.up.set(s, 0, c); cm.lookAt(x, y, z); list.push('top');
+        this.placeTop(x, y, z, s, c, L, W, Hh, bus); list.push('top');
       }
     }
     if (!list.length) return;
@@ -145,6 +155,10 @@ export class SideCam {
     if (mf) mf.forEach((f) => { f.visible = true; });
     this.pool.forEach((p, i) => { p.mesh.visible = vis[i]; });
     this.ready = true;
+  }
+  placeTop(x, y, z, s, c, L, W, Hh, bus) {
+    const cm = this.cam.top, a = 0.72, need = Math.max(L + (bus ? 6.4 : 4.2), (W + 4) / a); cm.fov = 50;
+    cm.position.set(x, y + Hh * 0.6 + (need / 2) / Math.tan(25 * Math.PI / 180), z); cm.up.set(s, 0, c); cm.lookAt(x, y, z);
   }
   placeRear(q, L, Hh, bus) {
     const cm = this.cam.rear, b = L / 2 + 0.12, up = bus ? 2.2 : Math.min(1.05, Hh * 0.62);
