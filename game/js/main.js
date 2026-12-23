@@ -2095,6 +2095,11 @@ function updatePlay(dt) {
     else {
       { const o = S.settings.ad || {}; autod.style = o.style || 'std'; autod.ofs = +o.ofs || 0; autod.pass = o.pass !== false; if (o.gap !== undefined && autod.gapSet !== o.gap) autod.gapSet = autod.gapI = o.gap; }
       ad = autod.update(dt, { home: G.mission && G.mission.home && G.mission.home.yard, predict: (a, t, out) => traffic.predict(a, t, out), sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
+      if (ad && ad.homeMiss) { // 끝차로를 못 타서 차고지 입구를 지나침: 입구 앞 끝차로로 돌아와서 들어가요
+        const Y = G.mission.home.yard, L = Y.L, q = lanePos(L, L.n - 1, Math.max((L.s0 || 0) + 1, Y.gateS - 34)); placePlayer(q.x, q.z, L.heading, sim.level); sim.vl = 0;
+        for (const a of traffic.cars) if (a.active && Math.hypot(a.x - q.x, a.z - q.z) < P.len) a.ghost = a.pass = 9;
+        toast('🅿️ 차고지 입구를 지나쳐서 입구 앞으로 돌아왔어요', 'info', 2400);
+      }
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
       if (globalThis.__adDbg) autod.b0 = ad ? +ad.brake.toFixed(2) : -1;

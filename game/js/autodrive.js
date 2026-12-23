@@ -444,7 +444,7 @@ export class AutoDrive {
         // 목적지 도착
         if (!(this.busRoute && this.busRoute.links.includes(L)) && nav && nav.active && nav.route && L === nav.route.links[nav.route.links.length - 1]) {
           const dG = nav.route.goalS - roadS;
-          if (dG < 60) { halt(dG, '목적지 도착'); if (dG < 3 && v < 0.5) { this.off(); return { lost: '🏁 목적지에 도착해서 자율주행을 마쳤어요', done: true }; } }
+          if (dG < 60) { halt(dG, '목적지 도착'); if (dG < 3 && v < 0.5) { if (c.home && c.home.L === L) return { homeMiss: true, throttle: 0, brake: 0, steer, hold: true, blink: 0 }; this.off(); return { lost: '🏁 목적지에 도착해서 자율주행을 마쳤어요', done: true }; } }
         }
       }
     }
