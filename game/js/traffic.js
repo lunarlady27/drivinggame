@@ -544,7 +544,7 @@ export class Traffic {
   updatePeds(dt, t, player) {
     if (!this._walkT || this._walkT-- <= 0) {
       this._walkT = 30;
-      this._near = W.walks.filter((wk) => { const e = wk.e; const mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2; return Math.hypot(mx - player.x, mz - player.z) < 260 + e.len / 2; });
+      this._near = W.walks.filter((wk) => { const e = wk.e; if (wk.s1 - wk.s0 < 14) return false; const mx = (e.a.x + e.b.x) / 2, mz = (e.a.z + e.b.z) / 2; return Math.hypot(mx - player.x, mz - player.z) < 260 + e.len / 2; });
     }
     for (const p of this.peds) {
       if (!p.active || Math.hypot(p.x - player.x, p.z - player.z) > 260) {

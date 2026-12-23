@@ -487,7 +487,7 @@ export class AutoDrive {
     const jm = v < 0.3 && scan && (scan.kind === 'car' || scan.kind === 'cross') && scan.gap < 2.2 && scan.who && scan.who.ghost !== undefined && (scan.who.v || 0) < 0.4 && !(scan.who.stopD !== undefined);
     this.jamT = jm ? (this.jamT || 0) + dt : 0; if (this.jamT > 12) { scan.who.ghost = scan.who.pass = 7; scan.who.stuck = 0; this.jamT = 6; }
     // 🚶 길에 바짝 서 있는 사람(건너는 중은 아님) 때문에 계속 못 갈 때: 사람이 옆으로 한 걸음 비켜 줘요
-    const pj = v < 0.3 && scan && scan.kind === 'ped' && scan.gap < 4 && scan.who && scan.who.mode !== 'crossing';
+    const pj = v < 0.3 && scan && scan.kind === 'ped' && scan.gap < 8 && scan.who && scan.who.mode !== 'crossing';
     this.pedT = pj ? (this.pedT || 0) + dt : Math.max(0, (this.pedT || 0) - dt * 2);
     if (pj && this.pedT > 1.6) { const w = scan.who, rx = -Math.cos(sim.heading), rz = Math.sin(sim.heading), sg = (w.x - sim.x) * rx + (w.z - sim.z) * rz >= 0 ? 1 : -1; w.nx = (w.nx || 0) + rx * sg * dt * 2.2; w.nz = (w.nz || 0) + rz * sg * dt * 2.2; if (this.pedT > 12) { w.active = false; if (w.mesh) w.mesh.visible = false; this.pedT = 0; } }
     const wo = scan && scan.who, still = wo && scan.kind === 'car' && wo.ghost === undefined && wo.pid === undefined && !wo.v && !wo.s, wcar = wo && (wo.tag === 'car' || still); // 서 있는 차(불법 주차)가 막음

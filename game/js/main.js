@@ -54,7 +54,7 @@ import { PostFX } from './postfx.js';
 import { SharpView } from './sharp.js';
 import { WARP, installWarp, warpGrad, altitudeAt } from './warp.js';
 import { Skyline } from './skyline.js';
-import { arcPath, needDecel, manualThreat, evadePlan, evadeSteer } from './guard.js';
+import { arcPath, needDecel, manualThreat, evadePlan, evadeSteer, staticHit } from './guard.js';
 import { Achievements } from './achieve.js';
 import { SideCam, watchSide } from './sidecam.js';
 import { Police } from './police.js';
@@ -673,6 +673,35 @@ function cfgFx(P, dt) {
     if (on) { const k = sim.nitroOn ? 1 + Math.random() * 0.5 : 0.5 + Math.random() * 0.4; f.scale.set(1, 1, k); f.userData.core.visible = sim.nitroOn; }
   }
   if (sim.cfg.nitro && G.frame % 6 === 0) { const b = $('#pedal-nos'); if (b) { b.style.setProperty('--nos', Math.round(sim.nitroTank * 100) + '%'); b.classList.toggle('on', sim.nitroOn); } }
+}
+// 🛟 자율주행이 오래 꼼짝 못 할 때 (사고로 엉킨 차 · 모퉁이에 낀 버스): 먼저 둘레 차를 비키게 하고, 그래도 안 되면 노선 차로 가운데로 옮겨요
+function unstick(dt, P, sim) {
+  const k = G.stk || (G.stk = { x: sim.x, z: sim.z, t: 0, c: 0 }), m = G.mission, ld = autod.lead, w = ld && ld.who;
+  if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive')) { k.x = sim.x; k.z = sim.z; k.t = k.c = 0; return; }
+  if (autod.status === '신호 대기' || (w && ld.kind === 'car' && w.wait === true) || G.adHold > 0) return; // 신호 · 신호에 밀린 줄은 그냥 기다림
+  k.t += dt; k.c -= dt;
+  if (k.t > 45 && k.c <= 0) {
+    k.c = 12;
+    for (const a of traffic.cars) if (a.active && !(a.v > 0.6) && Math.hypot(a.x - sim.x, a.z - sim.z) < P.len / 2 + 10 && !(a.stopD !== undefined && a.wait)) a.ghost = a.pass = 9;
+  }
+  if (k.t < 100) return;
+  k.t = 60;
+  const rl = nav && nav.active && nav.route ? nav.route.links : m && m.route ? m.route.links : null; let L = autod.link; if (!L) return;
+  let i = rl ? rl.indexOf(L) : -1, s0 = clamp((sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z, 0, L.len), gone = 0;
+  const free = (x, z, h) => {
+    for (let o = -P.len / 2 + 1.3; o <= P.len / 2 - 1; o += 1.5) { const px = x + Math.sin(h) * o, pz = z + Math.cos(h) * o; if (blocked(px, pz) || staticHit(sim, px, pz, P.wid / 2 + 0.1, P.y)) return false; }
+    for (const a of traffic.cars) if (a.active && !(a.ghost > 0) && Math.hypot(a.x - x, a.z - z) < (P.len + (a.len || 4.5)) / 2 + 1) return false;
+    return !((m && m.obst) || []).some((a) => Math.hypot(a.x - x, a.z - z) < P.len / 2 + 5);
+  };
+  for (let hop = 0; hop < 5 && L; hop++) {
+    for (let s = Math.max(s0, (L.s0 || 0) + 1); s < Math.min(L.len, L.s1 ?? L.len) - 1 && gone + s - s0 < 90; s += 4) {
+      const lo = L.lo || 0, hi = L.hi ?? L.n - 1, ln = clamp(L.n - 1, lo, hi), q = lanePos(L, ln, s);
+      if (!free(q.x, q.z, L.heading)) continue;
+      const lv = sim.level; placePlayer(q.x, q.z, L.heading, lv); sim.vl = 0; k.x = q.x; k.z = q.z; k.t = 0;
+      toast('🛟 꼼짝 못 하게 끼어서 차로 가운데로 옮겨 드렸어요', 'info', 2600); G.unstickN = (G.unstickN || 0) + 1; return;
+    }
+    gone += L.len - s0; s0 = 0; if (i < 0 || gone > 90) break; L = rl[++i];
+  }
 }
 function placePlayer(x, z, h, level = 'surface') {
   const P = G.P;
@@ -2067,7 +2096,7 @@ function updatePlay(dt) {
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
       if (globalThis.__adDbg) autod.b0 = ad ? +ad.brake.toFixed(2) : -1;
-      if (ad && autod.mode === 2) busAutoStop(ad, P, sim);
+      if (ad && autod.mode === 2) { busAutoStop(ad, P, sim); unstick(dt, P, sim); }
       if (ad && ad.blink !== undefined && autod.mode === 2 && !P.hazard) { if (ad.blink) { P.blink = ad.blink; G.autoBlink = true; } else if (G.autoBlink) { P.blink = 0; G.autoBlink = false; } }
     }
   }
