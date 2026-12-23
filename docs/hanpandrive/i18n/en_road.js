@@ -108,7 +108,7 @@ HP_I18N.add({
     '· 고속도로에선 구간 속도를 자동 유지': '· keeps section speed on highways', '🤖 자율주행 내 속도': '🤖 Autopilot · speed', '설정 속도': 'Set speed', '· 차간거리': '· Gap',
     '내 속도': 'My speed', '· 구간 제한': '· Section limit', '속도 -5 (-)': 'Speed -5 (-)', '제한속도 따라가기 (Y)': 'Follow speed limit (Y)', '제한': 'Limit', '속도 +5 (+)': 'Speed +5 (+)',
     '근처에 차를 세울 도로가 없어요': 'No road nearby to park', '🚶 걸어서 둘러보세요. 차 옆에서 E를 누르면 다시 타요': '🚶 Walk around. Press E next to your car to get back in',
-    '🚗 탑승!': '🚗 In!', '(나가는 요금소에서 거리만큼 정산)': '(paid by distance at the exit toll)', '운전 보조가 꺼졌어요': 'Driver assist off',
+    '🚗 탑승!': '🚗 In!', '(나가는 요금소에서 거리만큼 정산)': '(paid by distance at the exit toll)', '운전 보조가 꺼졌어요': 'Driver assist off', '🛟 꼼짝 못 하게 끼어서 차로 가운데로 옮겨 드렸어요': '🛟 The bus was wedged in, so we moved it back to its lane', '🅿️ 차고지 입구를 지나쳐서 입구 앞으로 돌아왔어요': '🅿️ We passed the depot gate, so you are back in front of it', '🙇 운전자가 돌아와서 차를 뺐어요': '🙇 The driver came back and moved the car',
     '🦶 브레이크를 밟아 운전 보조가 꺼졌어요': '🦶 Braking turned driver assist off', '🚫 높이제한 2.3m — 버스는 지하주차장에 들어갈 수 없어요': '🚫 Height limit 2.3m — buses can\'t enter the car park',
     '👍 잘했어요! 열차가 지나갈 때까지 기다려요': '👍 Well done! Wait for the train to pass', '🚂 차단기가 내려간 건널목을 건너면 아주 위험해요!': '🚂 Never cross when the barrier is down!',
     '🚂 위험! 차단기가 내려가면 기차가 지나갈 때까지 기다려요': '🚂 Danger! Wait for the train when the barrier is down', '충돌! 안전 운전하세요': 'Crash! Drive safely',
