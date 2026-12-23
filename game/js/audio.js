@@ -186,7 +186,7 @@ export class GameAudio {
   }
   cut() { this.burst(0.05, 380, 'bandpass', 0.22, 1.2); this.burst(0.05, 120, 'lowpass', 0.25, 1); } // 컷리미터 "타탁"
   bov() { this.hiss(0.45, 3000, 0.2); this.burst(0.12, 1500, 'bandpass', 0.18, 2); } // 블로오프 "피슉"
-  horn(on, isBus) {
+  horn(on, isBus) { if (on) this.hornAt = performance.now();
     if (!this.ctx) return;
     this.h1.frequency.value = isBus ? 330 : 415; this.h2.frequency.value = isBus ? 392 : 523;
     this.set(this.hornG.gain, on ? (isBus ? 0.18 : 0.12) : 0, 0.01);

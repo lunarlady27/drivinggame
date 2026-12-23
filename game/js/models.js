@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { crispTex } from './sharp.js';
+import { season } from './trees.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
 import { LIVERY_BY_ID } from './data.js';
 import { makeBusTablet, addBusTablet } from './bustab.js';
@@ -2334,7 +2335,10 @@ export function buildPed(seed = Math.random()) {
   if (style === 'student') { top = TOPS[0]; bot = P([BOTS[1], BOTS[2], BOTS[3]]); }
   else if (style === 'office') { top = P([TOPS[5], TOPS[10], TOPS[12]]); bot = P([BOTS[0], BOTS[1], BOTS[3]]); }
   const hairM = old ? HAIRS[5] : P(HAIRS.slice(0, 5));
-  const shortSl = style !== 'office' && rnd() < 0.42, skirt = female && style !== 'kid' && rnd() < 0.3, shorts = !skirt && !old && style === 'casual' && rnd() < 0.16;
+  // 🧣 겨울엔 패딩 · 목도리 · 털모자, 여름엔 반팔
+  const sn = season(), cold = sn === 'winter', warm = sn === 'summer', coat = cold && rnd() < (style === 'student' ? 0.55 : 0.68) ? pmC([0x1d2126, 0x2a3448, 0x5a4636, 0x7d8288, 0xe9e4d8, 0x3f5a4a, 0x8a2f35, 0x22354f][Math.floor(rnd() * 8)]) : null;
+  if (coat) top = coat;
+  const shortSl = !cold && style !== 'office' && rnd() < (warm ? 0.7 : 0.3), skirt = female && style !== 'kid' && rnd() < 0.3, shorts = !cold && !skirt && !old && style === 'casual' && rnd() < (warm ? 0.24 : 0.08);
   const hq = !globalThis.__rkLite; // 태블릿: 팔꿈치는 따로 움직이지 않게 (그리기 횟수 아끼기)
   // 몸통: 가슴(어깨 쪽이 넓음) + 허리 + 엉덩이
   const shW = female ? 0.86 : 1.0;
@@ -2342,8 +2346,13 @@ export function buildPed(seed = Math.random()) {
   add(capsuleT, top, shW * 0.86, 0.42, 0.56, 0, 1.08, 0);                           // 허리
   add(GEO.sph, skirt ? top : bot, female ? 0.185 : 0.175, 0.12, 0.125, 0, 0.93, 0); // 엉덩이
   for (const sd of [1, -1]) add(GEO.sph, top, 0.075, 0.07, 0.075, sd * 0.19 * shW, 1.47, 0); // 둥근 어깨
+  if (coat) { // 패딩: 도톰한 몸통 + (롱패딩이면) 무릎까지 + 누빔 줄
+    const long = rnd() < 0.5; add(capsuleT, coat, shW * 1.06, 0.66, 0.7, 0, 1.27, 0); add(capsuleT, coat, shW * 0.98, long ? 0.9 : 0.5, 0.68, 0, long ? 0.86 : 1.02, 0);
+    for (const y of [1.38, 1.24, 1.1]) add(GEO.box, coat, 0.36 * shW, 0.012, 0.262, 0, y, 0);
+  }
+  if (cold && rnd() < 0.3) add(GEO.cyl, pmC([0xc0392b, 0xe0a030, 0x4a6fa5, 0x8d9aa5, 0x6a8f5a][Math.floor(rnd() * 5)]), 0.092, 0.075, 0.092, 0, 1.55, 0.005); // 목도리
   // 옷 디테일: 열린 겉옷 안의 셔츠 · 교복 넥타이 · 정장 셔츠 깃
-  if (style === 'office') { add(GEO.box, TOPS[0], 0.1, 0.3, 0.02, 0, 1.36, 0.113); add(GEO.box, P([pmC(0x8a1f2a), pmC(0x1f3a6a), pmC(0x2a2a2e)]), 0.035, 0.26, 0.025, 0, 1.34, 0.118); }
+  if (coat) { /* 겉옷을 여며서 안이 안 보여요 */ } else if (style === 'office') { add(GEO.box, TOPS[0], 0.1, 0.3, 0.02, 0, 1.36, 0.113); add(GEO.box, P([pmC(0x8a1f2a), pmC(0x1f3a6a), pmC(0x2a2a2e)]), 0.035, 0.26, 0.025, 0, 1.34, 0.118); }
   else if (style === 'student') { add(GEO.box, pmC(0x8a1f2a), 0.04, 0.2, 0.022, 0, 1.38, 0.116); add(GEO.box, bot, 0.3, 0.03, 0.2, 0, 1.0, 0); }
   else if (rnd() < 0.35) add(GEO.box, P(TOPS), 0.13, 0.5, 0.02, 0, 1.25, 0.112);
   // 목 · 머리 · 얼굴
@@ -2364,6 +2373,7 @@ export function buildPed(seed = Math.random()) {
   else if (female) add(GEO.sph, hairM, 0.06, 0.06, 0.06, 0, 1.8, -0.1);                                       // 올림 머리
   else if (hs < 0.4) add(GEO.box, hairM, 0.2, 0.035, 0.06, 0.01, 1.765, 0.095);                                // 앞머리
   if (style === 'kid') { add(GEO.cyl, pmC(0xf2c21a), 0.135, 0.06, 0.135, 0, 1.785, 0); add(GEO.box, pmC(0xf2c21a), 0.2, 0.014, 0.13, 0, 1.762, 0.11); } // 노란 모자
+  else if (cold && rnd() < 0.22) { const cm = pmC([0x23262b, 0x7c2f36, 0x3a4d68, 0xcfc8b8][Math.floor(rnd() * 4)]); add(GEO.sph, cm, 0.137, 0.105, 0.143, 0, 1.755, -0.004); add(GEO.cyl, cm, 0.134, 0.04, 0.138, 0, 1.735, 0); add(GEO.sph, cm, 0.032, 0.032, 0.032, 0, 1.862, 0); } // 털모자
   else if (!female && hs > 0.82) { const cm = P(TOPS); add(GEO.cyl, cm, 0.128, 0.065, 0.128, 0, 1.78, 0); add(GEO.box, cm, 0.17, 0.014, 0.12, 0, 1.76, 0.12); } // 야구 모자
   else if (old && hs > 0.5) { const hm = pmC(0xc9b79c); add(GEO.cyl, hm, 0.12, 0.07, 0.12, 0, 1.79, 0); add(GEO.cyl, hm, 0.19, 0.012, 0.19, 0, 1.762, 0); } // 챙 모자
   // 팔: 어깨 → 팔꿈치 → 손 (반팔이면 아래팔은 살색)
@@ -2378,12 +2388,12 @@ export function buildPed(seed = Math.random()) {
     ar.rotation.z = sd * 0.07; g.add(ar); arms.push(ar);
   }
   // 다리: 엉덩이 → 무릎 → 발 (앉으면 굽힘). 반바지 · 치마면 종아리는 살색
-  const legs = [], knees = [], bare = skirt || shorts;
+  const legs = [], knees = [], bare = skirt || shorts, legM = cold ? pmC(0x26262c) : sk; // 겨울 치마엔 까만 타이츠
   for (const sd of [1, -1]) {
     const hip = new THREE.Group(); hip.position.set(sd * 0.088, 0.88, 0);
-    const th = add(legG, skirt ? sk : bot, 1.14, 1, 1.14, 0, -0.21, 0, hip); th.castShadow = true;
+    const th = add(legG, skirt ? legM : bot, 1.14, 1, 1.14, 0, -0.21, 0, hip); th.castShadow = true;
     const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
-    add(legG, bare ? sk : bot, 0.88, 1, 0.88, 0, -0.2, 0, knee);
+    add(legG, bare ? legM : bot, 0.88, 1, 0.88, 0, -0.2, 0, knee);
     add(GEO.box, shoe, 0.1, 0.075, 0.2, 0, -0.42, 0.03, knee); add(GEO.sph, shoe, 0.052, 0.04, 0.07, 0, -0.425, 0.13, knee);
     g.add(hip); legs.push(hip); knees.push(knee);
   }

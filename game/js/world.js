@@ -631,7 +631,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a9';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a10';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -650,6 +650,26 @@ function rtDecode(c) {
   if (Math.abs(len - c.len) > 1) return null; // 길이가 다르면 (지도 바뀜) 다시 찾기
   return out.length > 3 ? out : null;
 }
+// 🔁 쓸데없는 한 바퀴 지우기: 같은 길을 금방(2.5km 안) 다시 지나는데, 그 고리에만 있는 정류장이 없으면(또는 가는 길·오는 길 자리가 똑같이 찍힌 정류장뿐이면) 곧장 가요
+function dropLoops(links, R0) {
+  let out = links;
+  const same = (q) => R0.realStops.filter((p) => p[0] === q.name && R0.realStops.some((o) => o !== p && o[0] === p[0] && Math.hypot(o[1] - p[1], o[2] - p[2]) < 8)).length >= 2;
+  for (let round = 0; round < 6; round++) {
+    const st = realStopsOn(R0.realStops, out, R0.fwdN || 0, true), last = new Map(); let cut = null;
+    for (let i = 0; i < out.length && !cut; i++) {
+      const j = last.get(out[i]); last.set(out[i], i);
+      if (j === undefined || j < 2 || i > out.length - 3) continue; // 기점 · 종점 앞마당은 그대로
+      let len = 0; for (let k = j; k < i; k++) len += out[k].len;
+      if (len > 2500) continue;
+      let e = 1; while (j + e < i && out[i + e] && out[j + e] === out[i + e]) e++;
+      const only = []; for (let k = j + e; k < i; k++) for (const q of st) if (q.k === k) only.push(q);
+      if (only.every(same)) cut = [j, i - j];
+    }
+    if (!cut) break;
+    out = out.slice(); out.splice(cut[0], cut[1]);
+  }
+  return out;
+}
 export function registerRoute(R0) {
   const T = BUS_TYPES[R0.type] || BUS_TYPES.trunk;
   const loop = R0.loop ?? (R0.type === 'village');
@@ -658,6 +678,7 @@ export function registerRoute(R0) {
   if (ck) { const c = rtLoad().r[ck]; if (c && c.h === rtHash(R0)) links = rtDecode(c); if (links) W.rtHits = (W.rtHits || 0) + 1; }
   if (!links) {
     links = R0.realStops ? linksFromStops(R0.realStops, R0.pathStep || 1, R0.fwdN ? [R0.fwdN - 1, R0.fwdN] : []) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop, near: R0.near || 0 });
+    if (links && R0.realStops && !R0.keys && links.length > 8) links = dropLoops(links, R0);
     if (links && ck) { rtLoad().r[ck] = { h: rtHash(R0), len: links.reduce((a, L) => a + L.len, 0), l: links.map((L) => L.id.toString(36)).join(',') }; rtDirty = true; }
   }
   if (!links) { console.warn('route invalid', R0.id); return null; }
@@ -844,7 +865,7 @@ function stopsAlong(links, db) {
   return out;
 }
 // 실제 정류장 자리 → 노선이 지나는 링크 위 정류장 (이름은 실제 이름)
-function realStopsOn(list, links, fwdN = 0) {
+function realStopsOn(list, links, fwdN = 0, dry = false) {
   // 정류장을 노선 길 위에 '가는 순서대로' 붙여요 (순서를 지키는 가장 잘 맞는 짝 — 동적 계획법).
   //  - 예전엔 정류장마다 노선 전체에서 가장 가까운 길을 찾아서, 가는 길 정류장이 돌아오는 길 쪽에 붙어
   //    "다음 정류장"이 수십 km 뒤가 되고 길 안내가 빙 돌아가라고 했어요.
@@ -892,6 +913,7 @@ function realStopsOn(list, links, fwdN = 0) {
   }
   const pick = new Array(N).fill(null);
   for (let i = bestI, c = bestC; c; ) { pick[i] = c; if (c.bi < 0) break; const j = c.bi; c = cand[j][c.bj]; i = j; }
+  if (dry) return pick.map((c, i) => c && { k: c.k, name: list[i][0] }).filter(Boolean); // 붙을 자리만 (정류장은 안 만듦)
   const stops = [];
   stops.nOut = 0;
   for (let i = 0; i < N; i++) {

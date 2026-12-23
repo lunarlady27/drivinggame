@@ -209,6 +209,7 @@ export class AutoDrive {
     const v = Math.max(0, sim.vl);
     if (!c.home) this.homeLs = null; else if (nav && nav.active && nav.route && nav.route.links[nav.route.links.length - 1] === c.home.L) this.homeLs = nav.route.links;
     if (this.rvN && Math.hypot(sim.x - this.rvX, sim.z - this.rvZ) > 30) this.rvN = 0;
+    if (this.rvN && !this.rv && (this.rvW = (this.rvW || 0) + dt) > 20) { this.rvN--; this.rvW = 0; } // 시간이 지나면 다시 시도할 수 있게
     if (this.rv) {
       const R = this.rv; R.t += dt; const gone = Math.hypot(sim.x - R.x, sim.z - R.z);
       if (this.mode !== 2 || gone > R.d || R.t > 12 || (R.t > 0.5 && this.rearRoom(sim, P, cars.concat(agents || []), 1.2) < 0.7)) { this.rv = null; this.accF = 0; this.v0 = null; }
@@ -320,7 +321,8 @@ export class AutoDrive {
         const near = next && roadS > L.s1 - clamp(v * 1.1, 6, 16);
         if (!near) this.lock = null; else if (!this.lock || this.lock.L !== L || this.lock.N !== next) this.lock = { L, N: next, lane: Number.isFinite(this.laneF) && this.laneLink === L ? (this.lc ? this.lc.to : this.lane) : this.lane, ln: laneInto(this.lane, next, turnA, L) };
         if (this.lock) this.lane = this.lock.lane;
-        const ln = this.lock ? this.lock.ln : next ? laneInto(this.lane, next, turnA, L) : 0; this.plan = next ? { L: next, ln } : null;
+        let ln = this.lock ? this.lock.ln : next ? laneInto(this.lane, next, turnA, L) : 0;
+        if (next && !this.lock && this.keepRight && this.keep2 && Math.abs(turnA) < 0.5 && next.n > 1 && !next.cbus) ln = Math.min(ln, next.n - 2); // 앞 정류장에 불법 주차: 다음 길에서도 둘째 차로로 this.plan = next ? { L: next, ln } : null;
         // 차로 변경: 깜빡이 요청 · 느린 앞차 추월 (회전 구간이 아닐 때)
         const toEnd0 = L.s1 - roadS;
         const turnSoon = next && Math.abs(turnA) > 0.5 && toEnd0 < 220;
@@ -492,9 +494,10 @@ export class AutoDrive {
     this.blockT = scan && (scan.kind === 'wall' || still) && scan.gap < (wcar ? 7 : 3) && v < 0.3 ? (this.blockT || 0) + dt : 0;
     if (this.mode === 2 && this.blockT > 2.5 && (this.rvN || 0) < 5) { // 🔄 좁은 모퉁이에 걸림: 뒤로 조금 빼면서 반대로 꺾어 방향을 틀고 다시 가요 (실제 기사님처럼)
       const room = this.rearRoom(sim, P, cars.concat(agents || []), wcar ? 11 : 6.5);
+      if (room <= 1.6) { const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading); for (const o of cars) { if (!o.active || o.ghost === undefined) continue; const dx = o.x - sim.x, dz = o.z - sim.z, al = dx * fx + dz * fz, la = Math.abs(dx * fz - dz * fx); if (al < -P.len / 2 && al > -P.len / 2 - 16 && la < 2.6) { o.ghost = o.pass = 10; } } } // 바로 뒤에 붙은 차는 옆으로 지나가게 하고 자리를 만들어요
       if (room > 1.6) { this.rv = { x: sim.x, z: sim.z, t: 0, d: Math.min(wcar ? 10 : 5.5, room - 0.8), st: wcar ? 0 : -Math.sign(Math.abs(steer) > 0.06 ? steer : angDiff(sim.heading, this.nextH ?? sim.heading) || 1) }; this.rvN = (this.rvN || 0) + 1; this.rvX = sim.x; this.rvZ = sim.z; this.blockT = 0; }
     }
-    if (this.blockT > 6) { this.off(); this.blockT = 0; return { lost: '🧱 앞이 막혀서 자율주행을 껐어요 — 살짝 뒤로 빼서 다시 켜 주세요' }; }
+    if (this.blockT > (wcar ? 30 : 6)) { this.off(); this.blockT = 0; return { lost: '🧱 앞이 막혀서 자율주행을 껐어요 — 살짝 뒤로 빼서 다시 켜 주세요' }; }
     if (need > 3.2) { throttle = 0; brake = Math.max(brake, clamp(need / BD * 1.2, 0.35, 1)); }
     if (v < 1.7 && obstacle > 0.9) brake = Math.min(brake, 1.6 / BD); // 다 서 갈 때는 살짝 풀어서 덜컥 서지 않게
     let hold = false;
@@ -508,7 +511,7 @@ export class AutoDrive {
   // 뒤쪽 빈 거리 (m): 벽 · 차 · 사람 자리까지
   rearRoom(sim, P, cars, max) {
     const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading), r = P.wid / 2 + 0.15;
-    for (let d = 0.4; d <= max; d += 0.6) { const u = -(P.len / 2 - r + d), x = sim.x + fx * u, z = sim.z + fz * u; if (staticHit(sim, x, z, r, P.y)) return d - 0.4; for (const o of cars) if (o.active !== false && o.x !== undefined && Math.hypot(o.x - x, o.z - z) < r + Math.max(1.1, (o.len || 4) / 2 - 0.4) && Math.abs((o.y || 0) - (P.y || 0)) < 2.6) return d - 0.4; }
+    for (let d = 0.4; d <= max; d += 0.6) { const u = -(P.len / 2 - r + d), x = sim.x + fx * u, z = sim.z + fz * u; if (staticHit(sim, x, z, r, P.y)) return d - 0.4; for (const o of cars) if (o.active !== false && !(o.pass > 0) && o.x !== undefined && Math.hypot(o.x - x, o.z - z) < r + Math.max(1.1, (o.len || 4) / 2 - 0.4) && Math.abs((o.y || 0) - (P.y || 0)) < 2.6) return d - 0.4; }
     return max;
   }
   // 옆 차로가 비었는지 (뒤 20m · 앞 30m)

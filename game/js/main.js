@@ -2175,7 +2175,7 @@ function updatePlay(dt) {
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;
       const k = Math.max(2, Math.round(a.len / a.wid)), still = Math.abs(sim.vl) < 0.4; // 내가 서 있으면 다가온 차가 서야지, 내 차가 옆으로 밀려나면 안 돼요
-      if (still && a.ghost > 0) continue;
+      if (a.ghost > 0 && Math.abs(sim.vl) < 3) continue; // 막혀서 비켜 지나가는 차 (서로 꼼짝 못 하지 않게)
       for (let i = 0; i < k; i++) {
         const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1);
         if (still) { if (sim.touches(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)) a.v = 0; continue; }

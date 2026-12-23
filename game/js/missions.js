@@ -508,7 +508,7 @@ export class BusRouteMission {
   // ---- 🚗 정류장 앞 불법 주차 ----
   parkedCar(ctx, st, dist) {
     const L = st.link;
-    if (this.parkFor !== this.idx && dist < 260) {
+    if (this.parkFor !== this.idx && dist < 260 && !this.parked) { // 앞 정류장 차가 아직 있으면 그 차부터 치우고 (겹쳐 만들면 옛 차가 길에 남아요)
       this.parkFor = this.idx;
       if (!this.opts.precision && !L.cbus && L.n >= 2 && Math.random() < 0.25) {
         const spec = CARS[Math.floor(Math.random() * CARS.length)];
@@ -518,7 +518,7 @@ export class BusRouteMission {
           const x = p.x + L.right.x * sh, z = p.z + L.right.z * sh;
           obj.group.position.set(x, 0, z); obj.group.rotation.y = L.heading; ctx.scene.add(obj.group);
           const col = addOBox(x, z, spec.wid / 2, spec.len / 2, L.heading, 'car');
-          this.parked = { idx: this.idx, obj, col, x, z, warned: false, t: 0 };
+          this.parked = { idx: this.idx, obj, col, x, z, warned: false, t: 0, run: Math.max(6, (L.s1 ?? L.len) - s) };
           this.obst = [{ x, z, fx: L.dir.x, fz: L.dir.z, v: 0, len: spec.len, wid: spec.wid, heading: L.heading, active: true }];
         }
       }
@@ -529,12 +529,23 @@ export class BusRouteMission {
     const on = Math.floor(performance.now() / 450) % 2 === 0;
     const lm = pk.obj.lights; if (lm && lm.indL && lm.indR) { lm.indL.emissiveIntensity = on ? 2.5 : 0; lm.indR.emissiveIntensity = on ? 2.5 : 0; }
     if (pk.idx === this.idx && !pk.warned && dist < 130) { pk.warned = true; ctx.toast(`🚗⚠️ ${st.name} 정류장 앞에 불법 주차 차량! 2차로에 세워 주세요`, 'warn', 3200); }
-    const P = ctx.P.sim;
-    if (pk.idx !== this.idx && Math.hypot(P.x - pk.x, P.z - pk.z) > 140) this.clearParked(ctx.scene);
+    const P = ctx.P.sim, o = this.obst && this.obst[0], dx = pk.x - P.x, dz = pk.z - P.z, d = Math.hypot(dx, dz);
+    if (!pk.go) { // 뒤에서 12초쯤 기다리거나 빵빵 하면 운전자가 돌아와서 차를 빼요
+      const al = dx * Math.sin(P.heading) + dz * Math.cos(P.heading), la = Math.abs(dx * Math.cos(P.heading) - dz * Math.sin(P.heading));
+      const near = al > 0 && al < 24 && la < 3.6;
+      if (near && Math.abs(P.vl) < 0.4 && this.state === 'drive') pk.wait = (pk.wait || 0) + 1 / 60;
+      if (near && ctx.audio && performance.now() - (ctx.audio.hornAt || -1e9) < 600) pk.wait = Math.max(pk.wait || 0, 11);
+      if (pk.wait > 12) { pk.go = 1; pk.v = 0; pk.L = Math.min(pk.run, 90); removeCollider(pk.col); ctx.toast('🙇 운전자가 돌아와서 차를 뺐어요', 'info', 2600); }
+    } else if (o) {
+      pk.v = Math.min(12, pk.v + 1.9 / 60); const st2 = pk.v / 60; pk.x += o.fx * st2; pk.z += o.fz * st2; pk.gone = (pk.gone || 0) + st2;
+      o.x = pk.x; o.z = pk.z; o.v = pk.v; pk.obj.group.position.x = pk.x; pk.obj.group.position.z = pk.z;
+      if (pk.gone > pk.L) { this.clearParked(ctx.scene); return; }
+    }
+    if (pk.idx !== this.idx && d > 140) this.clearParked(ctx.scene);
   }
   clearParked(scene) {
     const pk = this.parked; if (!pk) return;
-    scene.remove(pk.obj.group); removeCollider(pk.col); this.parked = null; this.obst = null;
+    scene.remove(pk.obj.group); if (!pk.go) removeCollider(pk.col); this.parked = null; this.obst = null;
   }
   // ---- 📩 배차실 지시 문자 ----
   dispatch(ctx, text) {
