@@ -4,8 +4,8 @@ import { W } from './world.js';
 import { AI_HEAD, MAT } from './models.js';
 
 const KEYS = [
-  [0, '#04070f', '#0b1222', 0.0],
-  [4.5, '#070b18', '#141a2e', 0.0],
+  [0, '#060a16', '#18203a', 0.0],
+  [4.5, '#090e1e', '#1c2440', 0.0],
   [5.5, '#1b2446', '#7a5670', 0.0],
   [6.3, '#3a5d92', '#f2a66d', 0.6],
   [8, '#3f7fd0', '#a9cdea', 1],
@@ -13,8 +13,8 @@ const KEYS = [
   [16.5, '#3a6fbc', '#d9c69c', 1],
   [18.2, '#2e477c', '#f48a4a', 0.7],
   [19.3, '#131b38', '#40364f', 0.1],
-  [20.5, '#05080f', '#0d1324', 0],
-  [24, '#04070f', '#0b1222', 0],
+  [20.5, '#080d1b', '#1e2745', 0],
+  [24, '#060a16', '#18203a', 0],
 ];
 const WEATHER = {
   clear: { name: '맑음', cloud: 0, light: 1, far: 1900, grip: 1 },
@@ -153,8 +153,8 @@ export class Env {
     const moon = sunDir.y < -0.02;
     const ld = moon ? new THREE.Vector3(-sunDir.x, -sunDir.y, sunDir.z).normalize() : sunDir;
     this.sun.color.setRGB(moon ? 0.6 : 1, moon ? 0.7 : 0.88 + 0.12 * this.dayF, moon ? 1 : 0.72 + 0.28 * this.dayF);
-    this.sun.intensity = moon ? 0.22 * (1 - cl) + 0.05 : (0.15 + 2.9 * this.dayF) * L;
-    this.hemi.intensity = (0.2 + 1.12 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.12; // 그늘진 벽도 하늘빛 · 땅 반사로 밝게
+    this.sun.intensity = moon ? 0.34 * (1 - cl) + 0.08 : (0.15 + 2.9 * this.dayF) * L;
+    this.hemi.intensity = (0.2 + 1.12 * this.dayF) * (0.6 + 0.4 * L) + this.nightF * 0.34; // 그늘진 벽도 하늘빛 · 땅 반사로 밝게
     this.hemi.color.copy(top).lerp(tmpB.set(0xffffff), 0.5);
     this.hemi.groundColor.set(this.weather === 'snow' ? 0xbfc6cc : 0x8a8274);
     this.sun.position.set(focus.x + ld.x * 400, ld.y * 400, focus.z + ld.z * 400);
@@ -168,12 +168,13 @@ export class Env {
     this.sky.position.copy(camPos);
     this.stars.position.copy(camPos);
     this.stars.material.opacity = this.nightF * (1 - cl);
-    this.renderer.toneMappingExposure = 0.95 + 0.1 * this.dayF;
+    this.renderer.toneMappingExposure = 1.05 + 0.12 * this.nightF;
 
     // 밤 불빛
     const dark = Math.max(this.nightF, this.weather === 'storm' || this.weather === 'fog' ? 0.45 : 0);
-    for (const m of W.buildingMats) m.emissiveIntensity = this.nightF * (m.map && m.map === m.emissiveMap ? 0.9 : 0.62); // 창 불빛은 덜 하얗게, 간판은 또렷하게
+    for (const m of W.buildingMats) m.emissiveIntensity = this.nightF * (m.map && m.map === m.emissiveMap ? 0.95 : 0.66); // 창 불빛은 덜 하얗게, 간판은 또렷하게
     if (W.lampHeads) W.lampHeads.material.emissiveIntensity = dark * 3;
+    if (W.mats.lampPool) { W.mats.lampPool.visible = dark > 0.05; W.mats.lampPool.color.setRGB(1, 0.76, 0.48).multiplyScalar(0.62 * dark); }
     AI_HEAD.emissiveIntensity = 0.15 + dark * 3;
     MAT.cabinLight.emissiveIntensity = 0.4 + this.nightF * 1.4;
 

@@ -38,6 +38,11 @@ function frame(e, s, side) {
   const rx = -e.dir.z * side, rz = e.dir.x * side; // 도로 오른쪽(side=1) 바깥 방향
   return { at: (u, v) => ({ x: ox + e.dir.x * u + rx * v, z: oz + e.dir.z * u + rz * v }), ang: e.heading, rx, rz };
 }
+// 비스듬한 길가 시설의 자리: 네 귀퉁이를 다 감싸는 상자 + 진짜 네모 안인지 (예전엔 두 귀퉁이만 봐서 비스듬하면 자리가 실처럼 얇아져 '차고지 안'으로 안 보였어요)
+function areaOf(F, hu, v0, v1) {
+  const c = [F.at(-hu, v0), F.at(hu, v0), F.at(-hu, v1), F.at(hu, v1)], o = F.at(0, 0), d = F.at(1, 0), r = F.at(0, 1), xs = c.map((q) => q.x), zs = c.map((q) => q.z);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), has: (x, z, m = 0) => { const a = x - o.x, b = z - o.z, u = a * (d.x - o.x) + b * (d.z - o.z), v = a * (r.x - o.x) + b * (r.z - o.z); return Math.abs(u) < hu + m && v > v0 - m && v < v1 + m; } };
+}
 // 🅿️ 차고지 마당 길: 주차 자리 ↔ 출입구 ↔ 찻길 (자율주행이 나가고 들어올 때 따라가요)
 //  F: 마당 좌표계, ug: 출입구 u, av: 통로 v, su: 출발 자리 u, vmax: 통로에서 갈 수 있는 가장 안쪽 v
 function yardOf(F, e, s, side, ug, av, su, vmax) {
@@ -102,8 +107,7 @@ function buildGas(scene, e, s, side, name, color) {
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.34], ['휘발유 1,659  경유 1,529', 0.22]], color, 512, 160));
   sm.position.set(sp.x, 6.1, sp.z); sm.scale.set(4.2, 1.3, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
   scene.add(g);
-  const pts = [F.at(-20, off - 13), F.at(20, off + 13)];
-  return { C, zone: { type: 'fuel', name, x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+  return { C, zone: { type: 'fuel', name, ...areaOf(F, 20, off - 13, off + 13) } };
 }
 
 // ---------- 버스 차고지 ----------
@@ -165,11 +169,10 @@ function buildDepot(scene, e, s, side, name, color) {
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 차고지 · 관계자 외 출입금지', 0.18]], color, 512, 150));
   sm.position.set(sp.x, 5.4, sp.z); sm.scale.set(5.2, 1.5, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
   scene.add(g);
-  const pts = [F.at(-42, off - 28), F.at(42, off + 28)];
   // 출발 자리: 두 줄 주차 칸 사이 통로, 출입구(도로 쪽) 방향을 보고
   const sp0 = F.at(14, off + 2), sp1 = F.at(-24, off + 2);
   const spawn = { x: sp0.x, z: sp0.z, h: Math.atan2(sp1.x - sp0.x, sp1.z - sp0.z) };
-  return { C, zone: { type: 'depot', name, spawn, yard: yardOf(F, e, s, side, -29, off + 2, 14, off + 2), x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+  return { C, zone: { type: 'depot', name, spawn, yard: yardOf(F, e, s, side, -29, off + 2, 14, off + 2), ...areaOf(F, 42, off - 28, off + 28) } };
 }
 
 // ---------- 노선 기점 차고지 (작은 차고지) ----------
@@ -198,11 +201,10 @@ function buildMiniDepot(scene, e, s, side, name, color) {
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 기점 · 회차지', 0.18]], color, 512, 150));
   sm.position.set(sp.x, 4.5, sp.z); sm.scale.set(4.6, 1.35, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
   scene.add(g);
-  const pts = [F.at(-24, off - 15), F.at(24, off + 15)];
   // 출발 자리: 주차 칸 앞 통로에서 출입구 쪽을 보고
   const sp0 = F.at(10, off - 6), sp1 = F.at(-18, off - 6);
   const spawn = { x: sp0.x, z: sp0.z, h: Math.atan2(sp1.x - sp0.x, sp1.z - sp0.z) };
-  return { C, group: g, zone: { type: 'depot', name, spawn, mini: true, yard: yardOf(F, e, s, side, -18, off - 6, 10, e.hw + 17.4), x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+  return { C, group: g, zone: { type: 'depot', name, spawn, mini: true, yard: yardOf(F, e, s, side, -18, off - 6, 10, e.hw + 17.4), ...areaOf(F, 24, off - 15, off + 15) } };
 }
 /**
  * 운행을 시작할 때 부름: near(첫 정류장) 가까운 길가 빈 땅에 작은 차고지를 세우고 zone 을 돌려줌 (자리가 없으면 null)

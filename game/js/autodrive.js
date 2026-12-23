@@ -165,7 +165,7 @@ export class AutoDrive {
     for (let d = 1; d <= 14; d++) { const p = lanePos(N, N.n - 1, N.s0 + best.e + d, {}); best.pts.push({ x: p.x, z: p.z }); }
     this.yard = { pts: best.pts, gate: 0, L: N, i: 0, wait: 0, loop: Math.sign(sum) }; return true;
   }
-  off() { this.loopL = null; this.mode = 0; this.yard = null; this.view = null; this.plan = null; this.lead = null; }
+  off() { this.loopL = null; this.rv = null; this.mode = 0; this.yard = null; this.view = null; this.plan = null; this.lead = null; }
   // 자율주행에서도 +/-로 내가 정한 속도로 달림 (Y로 다시 제한속도 따라가기)
   adjust(d) { this.set = clamp(this.set + d, 10, 180); this.autoSpd = false; if (this.mode === 2) this.apManual = this.set; }
   toggleAuto(limit) { this.autoSpd = !this.autoSpd; if (this.autoSpd && limit) this.set = limit; if (this.mode === 2) this.apManual = this.autoSpd ? 0 : this.set; return this.autoSpd; }
@@ -195,16 +195,23 @@ export class AutoDrive {
   enter(L, lane) {
     const o = this.link, pl = this.plan;
     if (o && o.to === L.from) { this.hist.push({ L: o, lane: this.endLane ?? this.lane }); if (this.hist.length > 5) this.hist.shift(); } else this.hist.length = 0; // 지나온 길 (교차로 한가운데서도 들어온 곡선을 그대로 이어 가려고)
-    if (pl && pl.L === L) this.lane = pl.ln; else if (!o || o.n !== L.n) this.lane = lane;
+    const ln = pl && pl.L === L ? pl.ln : null; // 크게 우회전하면 두 차로에 걸쳐 들어갔다가(소수) 맨 오른쪽으로 붙어요
+    if (ln !== null) this.lane = Math.round(ln); else if (!o || o.n !== L.n) this.lane = lane;
     this.link = L; this.lane = clamp(this.lane, 0, L.n - 1);
-    if (pl && pl.L === L) { this.laneF = this.lane; this.laneLink = L; this.lc = { from: this.lane, to: this.lane, u: 1, D: 20 }; }
-    this.enterLane = this.lane; // 그려 둔 길 그대로
+    if (ln !== null) { this.laneF = ln; this.laneLink = L; this.lc = { from: ln, to: this.lane, u: ln === this.lane ? 1 : 0, D: 22 }; }
+    this.enterLane = ln ?? this.lane; // 그려 둔 길 그대로
   }
   // 매 프레임: { throttle, brake, steer(null이면 운전자가 조향) }
   update(dt, c) {
     const { sim, P, cars, agents, nav, simT, isBus } = c;
     if (!this.mode) return null;
     const v = Math.max(0, sim.vl);
+    if (this.rvN && Math.hypot(sim.x - this.rvX, sim.z - this.rvZ) > 30) this.rvN = 0;
+    if (this.rv) {
+      const R = this.rv; R.t += dt; const gone = Math.hypot(sim.x - R.x, sim.z - R.z);
+      if (this.mode !== 2 || gone > R.d || R.t > 9 || (R.t > 0.5 && this.rearRoom(sim, P, cars.concat(agents || []), 1.2) < 0.7)) { this.rv = null; this.accF = 0; this.v0 = null; }
+      else { this.status = this.why = '뒤로 조금 빼서 다시 돌기'; this.lead = null; return { throttle: 0, brake: sim.vl > 0.3 ? 0.5 : sim.vl < -1.6 ? 0 : 0.3, steer: R.st, blink: 0, rev: true }; }
+    }
     const r0 = roadInfoAt(sim.x, sim.z, sim.level === 'hwy' ? 'hwy' : 'surface');
     const road = r0 && r0.link && r0.edge ? r0 : null;
     let steer = null, aim = sim.heading;
@@ -286,11 +293,17 @@ export class AutoDrive {
         this.lane = clamp(this.lane, 0, L.n - 1);
         if (this.keepRight && sNow > L.s0) this.lane = L.cbus ? 0 : Math.max(0, L.n - 1 - (this.keep2 ? 1 : 0)); // 버스 정류장 다가갈 땐 맨 오른쪽 차로 (중앙버스전용차로면 1차로)
         if (L.cbus) { if (this.busRoute) this.lane = 0; else if (this.lane <= 1 && L.n > 2) this.lane = 2; }
+        // 🚧 길에 서 있는 것(불법 주차 · 고장 난 차 · 공사 구멍)이 내 차로를 막고 있으면 미리 옆 차로로
+        if (L.n > 1 && agents && agents.length && !this.lock) {
+          const bl = this._bl || (this._bl = []); bl.length = 0; let any = false;
+          for (const o of agents) { if (o.v || o.s || o.active === false || o.x === undefined || (o.pid !== undefined)) continue; const dx = o.x - L.from.x, dz = o.z - L.from.z, s = dx * L.dir.x + dz * L.dir.z; if (s < sNow - P.len / 2 - 3 || s > Math.min(L.len, sNow + 75)) continue; const l = dx * L.right.x + dz * L.right.z, a = lanePos(L, 0, 0, {}), k = (l - ((a.x - L.from.x) * L.right.x + (a.z - L.from.z) * L.right.z)) / LANE_W, w = ((o.wid || 2) / 2 + P.wid / 2 + 0.35) / LANE_W; for (let q = 0; q < L.n; q++) if (Math.abs(q - k) < w) { bl[q] = true; any = true; } }
+          if (any && bl[this.lane]) { let b = -1; for (let d = 1; d < L.n && b < 0; d++) { if (this.lane - d >= 0 && !bl[this.lane - d]) b = this.lane - d; else if (this.lane + d < L.n && !bl[this.lane + d]) b = this.lane + d; } if (b >= 0 && b !== this.lane) { this.lane = b; this.status = '막힌 차로 비켜 가기'; } }
+        }
         const roadS = sNow; if (this.loopL && this.loopL !== L) this.loopL = null;
         if (this.tryLoop(sim, P, L, roadS, nav, simT)) { c.dt = dt; return this.update(0, c); }
         const next = this.nextLink(L, nav);
         const look = clamp(5 + v * 0.6, 5, 30);
-        const turnA = next ? angDiff(L.heading, next.heading) : 0;
+        const turnA = next ? angDiff(L.heading, next.heading) : 0; this.nextH = next ? next.heading : L.heading;
         // 회전 전에 미리 차로 바꾸기 (우회전 → 맨 오른쪽, 좌회전 → 맨 왼쪽)
         if (next && L.s1 - roadS < 150 && L.n > 1) { if (turnA < -0.5) this.lane = L.n - 1; else if (turnA > 0.5) this.lane = 0; }
         // 램프가 낮게 덮은 차로는 비켜서 (곧 갈 길의 그런 차로도 미리)
@@ -465,7 +478,18 @@ export class AutoDrive {
     // 🛑 급한 상황: 지금 세게 밟아야 겨우 서는 거리면 바로 끝까지 밟음
     const need = needDecel(v, obstacle, obsV, keep);
     this.aeb = need > 3.2;
+    // 🔓 코앞의 차와 서로 기다리며 꼼짝 못 할 때: 12초가 지나면 그 차가 비켜 지나가요 (둘 다 영원히 서 있지 않게)
+    const jm = v < 0.3 && scan && (scan.kind === 'car' || scan.kind === 'cross') && scan.gap < 2.2 && scan.who && scan.who.ghost !== undefined && (scan.who.v || 0) < 0.4 && !(scan.who.stopD !== undefined);
+    this.jamT = jm ? (this.jamT || 0) + dt : 0; if (this.jamT > 12) { scan.who.ghost = scan.who.pass = 7; scan.who.stuck = 0; this.jamT = 6; }
+    // 🚶 길에 바짝 서 있는 사람(건너는 중은 아님) 때문에 계속 못 갈 때: 사람이 옆으로 한 걸음 비켜 줘요
+    const pj = v < 0.3 && scan && scan.kind === 'ped' && scan.gap < 4 && scan.who && scan.who.mode !== 'crossing';
+    this.pedT = pj ? (this.pedT || 0) + dt : 0;
+    if (this.pedT > 3) { const w = scan.who, rx = -Math.cos(sim.heading), rz = Math.sin(sim.heading), sg = (w.x - sim.x) * rx + (w.z - sim.z) * rz >= 0 ? 1 : -1; w.nx = (w.nx || 0) + rx * sg * dt * 1.1; w.nz = (w.nz || 0) + rz * sg * dt * 1.1; if (this.pedT > 12) { w.active = false; if (w.mesh) w.mesh.visible = false; this.pedT = 0; } }
     this.blockT = scan && scan.kind === 'wall' && scan.gap < 3 && v < 0.3 ? (this.blockT || 0) + dt : 0;
+    if (this.mode === 2 && this.blockT > 2.5 && (this.rvN || 0) < 5) { // 🔄 좁은 모퉁이에 걸림: 뒤로 조금 빼면서 반대로 꺾어 방향을 틀고 다시 가요 (실제 기사님처럼)
+      const room = this.rearRoom(sim, P, cars.concat(agents || []), 6.5);
+      if (room > 1.6) { this.rv = { x: sim.x, z: sim.z, t: 0, d: Math.min(5.5, room - 0.8), st: -Math.sign(Math.abs(steer) > 0.06 ? steer : angDiff(sim.heading, this.nextH ?? sim.heading) || 1) }; this.rvN = (this.rvN || 0) + 1; this.rvX = sim.x; this.rvZ = sim.z; this.blockT = 0; }
+    }
     if (this.blockT > 6) { this.off(); this.blockT = 0; return { lost: '🧱 앞이 막혀서 자율주행을 껐어요 — 살짝 뒤로 빼서 다시 켜 주세요' }; }
     if (need > 3.2) { throttle = 0; brake = Math.max(brake, clamp(need / BD * 1.2, 0.35, 1)); }
     if (v < 1.7 && obstacle > 0.9) brake = Math.min(brake, 1.6 / BD); // 다 서 갈 때는 살짝 풀어서 덜컥 서지 않게
@@ -476,6 +500,12 @@ export class AutoDrive {
     if (this.mode === 2 && hwy && this.status === '자율주행') this.status = '고속도로 자율주행';
     else if (this.mode === 1 && hwy && this.status === 'SCC') this.status = 'HDA 속도 유지';
     return { throttle, brake, steer, hold, blink };
+  }
+  // 뒤쪽 빈 거리 (m): 벽 · 차 · 사람 자리까지
+  rearRoom(sim, P, cars, max) {
+    const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading), r = P.wid / 2 + 0.15;
+    for (let d = 0.4; d <= max; d += 0.6) { const u = -(P.len / 2 - r + d), x = sim.x + fx * u, z = sim.z + fz * u; if (staticHit(sim, x, z, r, P.y)) return d - 0.4; for (const o of cars) if (o.active !== false && o.x !== undefined && Math.hypot(o.x - x, o.z - z) < r + Math.max(1.1, (o.len || 4) / 2 - 0.4) && Math.abs((o.y || 0) - (P.y || 0)) < 2.6) return d - 0.4; }
+    return max;
   }
   // 옆 차로가 비었는지 (뒤 20m · 앞 30m)
   laneFree(sim, L, lane, s, cars, agents) {
@@ -535,7 +565,7 @@ const laneTo = (lane, N, a, big, L) => {
   if (L && Math.abs(a) <= 0.5 && L.n !== N.n && !N.cbus && !L.cbus) { // 곧장 갈 때 차로 수가 바뀌면: 옆으로 가장 덜 움직이는 차로로 (번호만 맞추면 한 차로씩 옆으로 튐)
     const p = lanePos(L, lane, L.len, {}); return okLane(N, clamp(Math.round(((p.x - N.from.x) * N.right.x + (p.z - N.from.z) * N.right.z - N.median / 2) / LANE_W - 0.5), 0, N.n - 1));
   }
-  return okLane(N, a < -0.5 ? Math.max(0, N.n - (big && N.n >= 2 && a < -0.95 ? 2 : 1)) : a > 0.5 ? (big ? Math.min(N.n - 1, 1) : N.median >= 1 ? 0 : Math.min(lane, N.n - 1)) : Math.min(lane, N.n - 1));
+  return okLane(N, a < -0.5 ? Math.max(0, N.n - (big && N.n >= 2 && a < -0.95 ? 1.5 : 1)) : a > 0.5 ? (big ? Math.min(N.n - 1, 1) : N.median >= 1 ? 0 : Math.min(lane, N.n - 1)) : Math.min(lane, N.n - 1));
 };
 // 노선을 따라 버스가 크게 꺾는 곳들의 실제 지나가는 선 (모퉁이에 바짝 선 가로수 · 가로등을 치울 때)
 export function busTurns(links, R = 9.8) {

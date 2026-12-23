@@ -270,7 +270,7 @@ function popRects() {
 // 🚌 자율주행 버스: 정류장에서 오른쪽 차로로 붙어 서고 → 문 열고 승객 태우고 내리고 → 문 닫고 출발
 function busAutoStop(ad, P, sim) {
   const m = G.mission, A = m && m.ai;
-  autod.keepRight = false; autod.keep2 = !!(m && m.parked && m.parked.idx === m.idx);
+  autod.keepRight = false; autod.keep2 = !!(m && m.parked && (m.parked.idx === m.idx || Math.hypot(m.parked.x - G.P.sim.x, m.parked.z - G.P.sim.z) < 45)); // 정류장을 떠난 뒤에도 그 차를 다 지나칠 때까지는 옆 차로로
   autod.busRoute = m && !m.home && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null; // 회송 중에는 노선이 아니라 차고지 가는 길로
   if (!A || P.spec.type !== 'bus' || !P.obj.doors.length) return;
   if (S.settings.ad && S.settings.ad.stop === false && m.state === 'drive') return; // 정류장은 내가 직접
@@ -1413,7 +1413,7 @@ function toggleAssist(mode) {
   const r0 = roadInfoAt(P.sim.x, P.sim.z, P.sim.level === 'hwy' ? 'hwy' : 'surface'), road = r0 && r0.link ? r0 : null;
   if (mode === 2 && !hasOpt(P.own, 'hda2')) return toast("🤖 자율주행은 '고속도로 주행 보조 2' 옵션이 있어야 해요 — 차고 → 옵션에서 달 수 있어요 (스마트 크루즈 O는 그냥 돼요)", 'warn', 4000);
   // 차고지 마당: 출입구로 나가서 찻길에 올라타요
-  const yz = mode === 2 && !road && P.sim.level === 'surface' ? (W.zones || []).find((z) => z.yard && P.sim.x > z.x0 - 4 && P.sim.x < z.x1 + 4 && P.sim.z > z.z0 - 4 && P.sim.z < z.z1 + 4) : null;
+  const yz = mode === 2 && !road && P.sim.level === 'surface' ? (W.zones || []).find((z) => z.yard && z.has && z.has(P.sim.x, P.sim.z, 4)) : null;
   const near = mode === 2 && !road && !yz ? AutoDrive.nearRoad(P.sim) : null;
   if (mode === 2 && !road && !yz && !near) return toast('도로나 차고지 안에서 자율주행을 켤 수 있어요', 'warn');
   autod.engage(mode, P.sim, road || near);
@@ -2167,6 +2167,7 @@ function updatePlay(dt) {
     G.impS = impact; // (시험 기록용) 벽 · 연석 등 고정물과 부딪힌 세기
     // AI 차량과 충돌
     for (const a of traffic.cars) {
+      if (a.pass > 0) continue; // 서로 막혀 있다가 비켜 지나가는 차
       if (!a.active || Math.abs((a.y || 0) - (P.y || 0)) > 2.6) continue; // 지하차도 위 · 고가 아래로 지나가는 차와는 부딪히지 않아요
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;

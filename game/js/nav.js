@@ -308,7 +308,7 @@ export class Nav {
     if (L.to.signal) c += mode === 'short' ? 2 : 9;
     if (mode === 'free' && (k === 'highway' || k === 'ic')) c *= 12;
     if (mode === 'big') { if (L.n === 1) c *= 1.7; else if (L.n >= 3) c *= 0.85; }
-    if (k === 'alley' && mode !== 'short') c *= 1.6;
+    if (k === 'alley' && mode !== 'short') c *= this.big ? 2.6 : 1.6;
     if (k === 'mountain' && mode !== 'short') c *= 1.25;
     return c;
   }
@@ -355,7 +355,7 @@ export class Nav {
     if (!st) return null;
     // 🚌 버스 · 트럭은 회전 반경이 커서 길 폭 안에서 유턴을 못 해요 → 유턴 대신 한 블록 돌아서 가는 길을 먼저 (짧은 연결로를 지나 바로 되돌아가는 것도 유턴)
     const back = (A, B) => A && B && A.dir.x * B.dir.x + A.dir.z * B.dir.z < -0.75, uP = !this.big ? 0 : mode === 'short' ? 1500 : 200;
-    const uT = (P0, A, B) => (uP && (back(A, B) || (A.len < 32 && back(P0, B))) ? uP : 0);
+    const uT = (P0, A, B) => (!uP ? 0 : back(A, B) || (A.len < 32 && back(P0, B)) ? uP : Math.abs(A.dir.x * B.dir.z - A.dir.z * B.dir.x) > 0.75 && Math.min(A.edge.hw, B.edge.hw) < 4 ? uP * 0.22 : 0); // 좁은 골목 모퉁이도 큰 차는 되도록 피해요
     // 정류장 · 손님 · 차고지처럼 '길 이쪽 편'이 정해진 곳은 꼭 그 방향 길로 (건너편에 도착하지 않게). 갈 수 없을 때만 가까운 길로
     const near0 = () => this.goalCandidates(dest.x, dest.z, !!dest.hwy);
     const goals = dest.link && !dest.noLink ? [{ L: dest.link, s: dest.ls, d: 0, raw: 0 }] : near0();

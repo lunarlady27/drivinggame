@@ -166,7 +166,7 @@ export class Traffic {
   spawnOnLink(a, L, s, lane) {
     if (a.R) { const k = a.R.links.indexOf(L); a.ri = k >= 0 ? k : 0; }
     a.link = L; a.s = s; a.lane = a.laneF = a.laneTarget = lane;
-    a.state = 'road'; a.cross = null; a.dwell = 0; a.served = -1; a.stuck = 0; a.ghost = 0;
+    a.state = 'road'; a.cross = null; a.dwell = 0; a.served = -1; a.stuck = 0; a.ghost = 0; a.pass = 0;
     a.v = (L.limit / 3.6) * 0.6;
     this.chooseNext(a);
     if (a.isBus) { a.lane = a.laneF = a.laneTarget = L.n - 1; }
@@ -358,7 +358,7 @@ export class Traffic {
     const ld = a.ghost > 0 ? { gap: 1e9, v: 0 } : this.leader(a);
     gap = ld.gap; lv = ld.v;
     let atLight = false; a.stopD = undefined;
-    a.ghost = Math.max(0, a.ghost - dt);
+    a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
 
     if (a.state === 'road') {
       const toEnd = L.s1 - a.s;
@@ -380,7 +380,7 @@ export class Traffic {
           if (occ !== undefined && occ < a.next.s0 + a.len + 1.5 && L.stopS - a.s < 25) must = true;
         }
         // 양보: 신호 없는 교차로 · 비보호로 꺾을 때는 다가오는 내 차(플레이어)를 먼저 보내요 (실제 운전자처럼 끼어들지 않게)
-        if (!must && this.me && this.yieldMe(a, L)) must = true;
+        if (!must && this.me && !(a.pass > 0) && this.yieldMe(a, L)) must = true;
         if (must) { const g2 = L.stopS - a.s - a.len / 2; a.stopD = g2; if (g2 < gap) { gap = g2; lv = 0; atLight = true; } }
       }
       // 철도 건널목
@@ -549,7 +549,7 @@ export class Traffic {
         // 플레이어 근처 보도나 횡단보도에 다시 배치
         const near = this._near || [];
         if (!near.length) { p.active = false; p.mesh.visible = false; continue; }
-        p.walk = null;
+        p.walk = null; p.nx = p.nz = 0;
         if (Math.random() < 0.3) this.assignCrosser(p, player);
         if (p.mode !== 'waiting') {
           const wk = pick(near);
@@ -584,6 +584,7 @@ export class Traffic {
         p.z = L.to.z - L.dir.z * p.back + L.right.z * p.lat;
         p.v = 0;
       }
+      if (p.nx || p.nz) { p.x += p.nx; p.z += p.nz; const k = Math.max(0, 1 - dt * 0.12); p.nx *= k; p.nz *= k; if (Math.abs(p.nx) + Math.abs(p.nz) < 0.05) p.nx = p.nz = 0; } // 버스에게 길을 비켜 준 만큼
       // 플레이어 피하기
       const dx = p.x - player.x, dz = p.z - player.z, d = Math.hypot(dx, dz);
       if (d < player.len / 2 + 1.2 && player.v > 0.5) { p.x += (dx / d) * 0.8; p.z += (dz / d) * 0.8; if (p.mode === 'walk') p.pp += p.dir * 1.5; }
