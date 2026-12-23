@@ -677,8 +677,8 @@ function cfgFx(P, dt) {
 // 🛟 자율주행이 오래 꼼짝 못 할 때 (사고로 엉킨 차 · 모퉁이에 낀 버스): 먼저 둘레 차를 비키게 하고, 그래도 안 되면 노선 차로 가운데로 옮겨요
 function unstick(dt, P, sim) {
   const k = G.stk || (G.stk = { x: sim.x, z: sim.z, t: 0, c: 0 }), m = G.mission, ld = autod.lead, w = ld && ld.who;
-  if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive')) { k.x = sim.x; k.z = sim.z; k.t = k.c = 0; return; }
-  if (autod.status === '신호 대기' || (w && ld.kind === 'car' && w.wait === true) || G.adHold > 0) return; // 신호 · 신호에 밀린 줄은 그냥 기다림
+  if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive')) { k.x = sim.x; k.z = sim.z; k.t = k.c = k.w = 0; return; }
+  if (autod.status === '신호 대기' || (w && ld.kind === 'car' && w.wait === true && (k.w = (k.w || 0) + dt) < 100) || G.adHold > 0) return; // 신호 · 신호에 밀린 줄은 그냥 기다림
   k.t += dt; k.c -= dt;
   if (k.t > 45 && k.c <= 0) {
     k.c = 12;
@@ -1306,19 +1306,30 @@ if (showPads) {
   let wd = null;
   const ang = (e) => { const r = wp.getBoundingClientRect(); return Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))); };
   // 실제 핸들처럼 돌린 각도를 계속 더해요 (반 바퀴 넘게 돌리면 반대로 튀던 버그 수정)
-  // 끝에서 끝까지 2.5바퀴 (한쪽 1.25바퀴 = 450°)
-  const LOCK = Math.PI * 2.5;
-  wp.addEventListener('pointerdown', (e) => { e.preventDefault(); wp.setPointerCapture(e.pointerId); wd = { last: ang(e), acc: 0, s0: G.wheelSteer || 0 }; G.wheelHeld = true; });
+  // 끝에서 끝까지 3바퀴 (한쪽 1.5바퀴 = 540°)
+  const LOCK = Math.PI * 3;
+  // 📯 핸들 가운데 = 경적. 가운데에서 시작한 손가락은 경적만, 테두리에서 시작한 손가락은 조향만 해요 (돌리다가 가운데를 스쳐도 안 울림 · 두 손가락 따로)
+  let hp = null, hOff = 0;
+  const hubR = (e) => { const r = wp.getBoundingClientRect(); return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) / (r.width / 2); };
+  const hornOff = () => { if (!hp) return; const w = Math.max(0, 180 - (performance.now() - hp.t)); hp = null; clearTimeout(hOff); hOff = setTimeout(() => { audio.horn(false); wp.classList.remove('honk'); }, w); };
+  wp.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); wp.setPointerCapture(e.pointerId);
+    if (hubR(e) < 0.36) { if (!hp && G.state === 'play') { clearTimeout(hOff); hp = { id: e.pointerId, t: performance.now() }; audio.horn(true, G.P.spec.type === 'bus'); wp.classList.add('honk'); } return; }
+    if (wd) return;
+    wd = { id: e.pointerId, last: ang(e), acc: 0, s0: G.wheelSteer || 0 }; G.wheelHeld = true;
+  });
   wp.addEventListener('pointermove', (e) => {
-    if (!wd) return;
-    const a = ang(e); let d = a - wd.last; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    if (hp && e.pointerId === hp.id) { if (hubR(e) > 0.55) hornOff(); return; }
+    if (!wd || e.pointerId !== wd.id) return;
+    const a = ang(e); if (hubR(e) < 0.2) { wd.last = a; return; } // 한가운데를 지나갈 땐 각도가 튀니까 안 셈
+    let d = a - wd.last; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
     wd.last = a; wd.acc += d;
     const v = wd.s0 - wd.acc / LOCK;
     if (v > 1) wd.acc = (wd.s0 - 1) * LOCK; if (v < -1) wd.acc = (wd.s0 + 1) * LOCK; // 끝까지 돌리면 더 안 돌아가요
     G.wheelSteer = clamp(v, -1, 1);
   });
-  const rel = () => { wd = null; G.wheelHeld = false; };
-  wp.addEventListener('pointerup', rel); wp.addEventListener('pointercancel', rel);
+  const rel = (e) => { if (hp && e.pointerId === hp.id) return hornOff(); if (wd && e.pointerId === wd.id) { wd = null; G.wheelHeld = false; } };
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) wp.addEventListener(ev, rel);
 }
 
 // ===================== 작은 화면 (휴대폰 가로 · 미리보기 창) =====================
@@ -2144,7 +2155,7 @@ function updatePlay(dt) {
   const sr = esaNow ? 8 : steerT === 0 ? 5 : Math.sign(steerT) !== Math.sign(G.steerIn) ? 6 : (P.spec.type === 'bus' ? 2.2 : 3.2);
   G.steerIn += clamp(steerT - G.steerIn, -sr * dt, sr * dt);
   if (G.wheelSteer && !G.wheelHeld) G.wheelSteer *= 1 - Math.min(1, dt * 2.5);
-  $('#wheelpad svg') && ($('#wheelpad svg').style.transform = `rotate(${-G.steerIn * 450}deg)`); // 2.5바퀴 핸들
+  $('#wheelpad svg') && ($('#wheelpad svg').style.transform = `rotate(${-G.steerIn * 540}deg)`); // 끝에서 끝까지 3바퀴
   const pa = G.pedalAmt || {};
   let thrT = uThr ? (G.touch.KeyW && !G.keys.KeyW && !G.keys.ArrowUp ? pa.KeyW ?? 1 : 1) : 0, brkT = uBrk ? (G.touch.KeyS && !G.keys.KeyS && !G.keys.ArrowDown ? pa.KeyS ?? 1 : 1) : 0;
   if (ad && !uThr) { thrT = ad.throttle; brkT = ad.brake; }
@@ -2199,11 +2210,12 @@ function updatePlay(dt) {
   const handbrake = (control && key('Space')) || !control || P.park || !!(ad && ad.hold && !uThr) || G.airT > 0;
   const noFuel = P.own.fuel <= 0;
 
+  if (audio.hornOn || performance.now() - (audio.hornAt || -1e9) < 250) { const n = traffic.honk(P, sim); if (n && (G.honkToast || -9) < G.simT) { G.honkToast = G.simT + 8; toast('📯 빵빵! 앞차가 알아듣고 움직여요', 'info', 1300); } }
   // ---- 물리 ----
   let impact = 0;
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
-    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
+    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, hand: !ad && !esaNow && !G.lka, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
     G.impS = impact; // (시험 기록용) 벽 · 연석 등 고정물과 부딪힌 세기
     // AI 차량과 충돌
     for (const a of traffic.cars) {

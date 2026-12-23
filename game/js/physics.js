@@ -219,19 +219,22 @@ export class VehicleSim {
 
     // 조향
     const spd = Math.abs(vl);
-    const lim = this.maxSteer / (1 + (spd / this.v0) ** 2);
-    const target = clamp(inp.steer, -1, 1) * lim;
-    const rate = (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1) * this.steerRate;
+    // 🛞 사람이 돌릴 때(inp.hand): 달리면서도 더 꺾이고, 끝까지 돌리면 앞바퀴가 더 돌아가요 (가운데 근처는 그대로 차분하게)
+    const si = clamp(inp.steer, -1, 1), hv = inp.hand ? this.v0 * 1.35 : this.v0;
+    const lim = this.maxSteer / (1 + (spd / hv) ** 2) * (inp.hand ? 1 + (this.isBus ? 0.3 : 0.4) * si * si : 1);
+    const target = clamp(si * lim, -1.05, 1.05);
+    const rate = (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1) * this.steerRate * (inp.hand ? 1.4 : 1);
     this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
     let yaw = (vl * Math.tan(this.steer)) / this.wb;
-    const maxLat = grip * G * (this.isBus ? 0.6 : 0.95);
+    const tg = this.gripBase * (1 - (1 - env.grip) * 0.4); // 도는 힘은 비 · 눈에도 덜 줄어요 (핸들을 돌려도 앞으로 미끄러지지 않게)
+    const maxLat = tg * G * (this.isBus ? 0.85 : 1.1);
     if (spd > 1) yaw = clamp(yaw, -maxLat / spd, maxLat / spd);
     if (inp.handbrake && spd > 3) yaw *= 1.45;
     this.yawRate = yaw;
     this.heading += yaw * dt;
 
     // 측면 미끄러짐 감쇠
-    const lat = inp.handbrake ? 1.4 : 9 * grip;
+    const lat = inp.handbrake ? 1.4 : 20 * tg;
     vs *= Math.exp(-lat * dt);
     this.slip = Math.abs(vs);
     this.vx = fx * vl + rx * vs;
