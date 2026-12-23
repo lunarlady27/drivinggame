@@ -1,6 +1,7 @@
 // 도시 시설: 주유소 · 버스 차고지 (광주와 다른 도시 모두, 큰길 옆 빈 땅에 자동 배치)
 import * as THREE from 'three';
 import { W, addOBox, LANE_W } from './roadnet.js';
+import { Merger, mx } from './util.js';
 
 const GAS_BRANDS = [['한빛오일', '#d0322f'], ['누리에너지', '#1f8a4c'], ['빛고을주유소', '#e67e22'], ['푸른에너지', '#1f6fd1'], ['하늘주유소', '#7a4ff0']];
 let MATS = null;
@@ -72,6 +73,58 @@ function put(group, mat, p, y0, y1, w, l, ang, col) {
   m.castShadow = y1 - y0 > 2; m.receiveShadow = true; group.add(m); return m;
 }
 function flat(group, mat, p, y, w, l, ang) { const m = new THREE.Mesh(PLANE, mat); m.rotation.set(-Math.PI / 2, ang, 0, 'YXZ'); m.position.set(p.x, y, p.z); m.scale.set(w, l, 1); m.receiveShadow = true; group.add(m); return m; }
+
+// 🅿️ 차고지 꾸미기: 차고지마다 다른 모습 — 0 전기버스 충전소(태양광 지붕) · 1 천연가스 충전소(벽돌 사무실) · 2 세차장(컨테이너 사무실) · 3 오래된 차고지(기와 지붕 · 나무)
+//  o: { hl 반 길이, hd 반 깊이, gate [u0,u1] 출입구, of 사무실 { u, v, w 깊이, l 길이 }, bays [[v 가운데, u0, u1, 칸 수]], strip [u0,u1] 앞 화단 }
+let VC = null, WIN = null, LAMP = null;
+const h32 = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+function dressDepot(g, F, ang, off, hw, name, color, o) {
+  if (!VC) { VC = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }); WIN = new THREE.MeshStandardMaterial({ color: 0x86a9c0, roughness: 0.18, metalness: 0.2, emissive: 0xffd9a0, emissiveIntensity: 0 }); LAMP = new THREE.MeshBasicMaterial({ color: 0xfff3da }); if (W.buildingMats) W.buildingMats.push(WIN); }
+  const st = h32(name) % 4, M = mats(), G = new Merger(), R = (k) => ((h32(name + k) >>> 7) % 1000) / 1000;
+  // 상자: u(길 방향) v(깊이) 바닥 y0 ~ y1, 깊이 w, 길이 l
+  const box = (u, v, y0, y1, w, l, col, mat = VC, ry = 0, rz = 0) => { const q = F.at(u, v); G.add(BOX, mat, mx(q.x, (y0 + y1) / 2, q.z, 0, ang + ry, rz, w, y1 - y0, l), col); };
+  const cyl = (u, v, y0, y1, r, col, mat = VC) => { const q = F.at(u, v); G.add(CYL, mat, mx(q.x, (y0 + y1) / 2, q.z, 0, 0, 0, r, y1 - y0, r), col); };
+  const { hl, hd, of } = o, back = off + hd, front = off - hd;
+  // 울타리: 낮은 턱 + 기둥 + 가로대 (초록 · 회색 · 흰색)
+  const fc = [0x4c8f63, 0x8b949c, 0xe6e9ec, 0x5d7f9c][Math.floor(R('f') * 4)], run = (u0, v0, u1, v1) => { const L = Math.hypot(u1 - u0, v1 - v0), n = Math.max(1, Math.round(L / 3)), al = Math.abs(u1 - u0) > Math.abs(v1 - v0), cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, W2 = al ? 0.05 : L, L2 = al ? L : 0.05; box(cu, cv, 0, 0.35, al ? 0.2 : L, al ? L : 0.2, 0xb3b6b8); for (const y of [0.75, 1.2, 1.7]) box(cu, cv, y, y + 0.06, W2, L2, fc); for (let k = 0; k <= n; k++) box(u0 + (u1 - u0) * k / n, v0 + (v1 - v0) * k / n, 0.3, 1.85, 0.08, 0.08, fc); };
+  run(-hl, back, hl, back); run(-hl, front, -hl, back); run(hl, front, hl, back); run(o.gate[1], front, hl, front); if (o.gate[0] > -hl + 0.5) run(-hl, front, o.gate[0], front);
+  // 출입구: 노란 기둥 · 올라간 차단봉 · 경비실 옆 표시
+  for (const u of o.gate) { cyl(u, front, 0, 1.1, 0.09, 0xf2c21a); box(u, front, 0.5, 0.62, 0.2, 0.2, 0x222222); }
+  box(o.gate[1] + 0.35, front + 0.5, 0, 1.05, 0.4, 0.5, 0xe8ecef); { const q = F.at(o.gate[1] + 0.35, front + 0.5); for (let k = 0; k < 5; k++) G.add(BOX, VC, mx(q.x, 1.3 + k * 0.75, q.z, 0, ang, 0, 0.07, 0.75, 0.1), k % 2 ? 0xffffff : 0xe23b2e); }
+  // 바닥 화살표 · 번호 칸 앞 노란 선
+  for (const [v, u0, u1] of o.bays) { const vf = v - 6.7; flat(g, M.yline, F.at((u0 + u1) / 2, vf), 0.052, 0.18, u1 - u0, ang); for (let u = u0; u <= u1 + 0.1; u += (u1 - u0) / (o.n || 5)) box(u, v + 6.4, 0, 0.14, 0.25, 1.9, 0xf0c22a); }
+  // 사무실: 모양 4가지
+  const { u: ou, v: ov, w: ow, l: ol } = of, fv = ov - ow / 2, winRow = (y0, y1, n, m = 0.5) => { const step = (ol - 2 * m) / n; for (let k = 0; k < n; k++) box(ou - ol / 2 + m + step * (k + 0.5), fv - 0.03, y0, y1, 0.08, step - 0.5, 0, WIN); };
+  const col = new THREE.Color(color).getHex();
+  if (st === 0) { box(ou, ov, 0, 3.9, ow, ol, 0xf4f6f7); box(ou, ov, 3.9, 4.25, ow + 0.5, ol + 0.5, 0x39424a); box(ou, fv - 0.05, 3.2, 3.75, 0.1, ol, col); winRow(1, 2.9, 3); }
+  else if (st === 1) { const h2 = o.big ? 8 : 6.6; box(ou, ov, 0, h2, ow, ol, 0xa35a42); box(ou, ov, h2, h2 + 0.35, ow + 0.3, ol + 0.3, 0xd9d4ca); box(ou, fv - 0.04, 3.1, 3.4, 0.14, ol + 0.1, 0xd9d4ca); winRow(1, 2.6, 2, 0.7); winRow(4.1, 5.7, 3); box(ou, fv - 0.7, 2.7, 2.85, 1.4, 2.6, 0xd9d4ca); }
+  else if (st === 2) { const c2 = [0x2f6fb0, 0xd9642c, 0x3c8c74][Math.floor(R('c') * 3)]; box(ou, ov - ow * 0.18, 0, 2.7, ow * 0.55, ol, c2); box(ou + ol * 0.06, ov - ow * 0.12, 2.75, 5.4, ow * 0.55, ol * 0.86, 0xe9ebec); for (let k = 0; k < 9; k++) box(ou - ol / 2 + 0.4 + k * (ol - 0.8) / 8, ov - ow * 0.18 - ow * 0.28, 0.1, 2.6, 0.06, 0.08, 0xffffff); { const f2 = ov - ow * 0.18 - ow * 0.275; for (const k of [-0.24, 0.2]) box(ou + ol * k, f2 - 0.05, 1, 2.1, 0.08, ol * 0.24, 0, WIN); for (const k of [-0.2, 0.22]) box(ou + ol * (0.06 + k), f2 + ow * 0.055, 3.6, 4.8, 0.08, ol * 0.26, 0, WIN); } for (let k = 0; k < 8; k++) box(ou - ol / 2 - 0.25 - k * 0.28, f2v(ov, ow), k * 0.34, k * 0.34 + 0.1, 1, 0.3, 0x8a9096); }
+  else { box(ou, ov, 0, 3.4, ow, ol, 0xe9e0cc); winRow(1, 2.4, 2, 0.8); const rf = 0x8c4a36; for (const sg of [1, -1]) { const q = F.at(ou, ov + sg * ow * 0.26); G.add(BOX, VC, mx(q.x, 4.05, q.z, 0, ang, sg * 0.42 * (F.rx * Math.cos(ang) - F.rz * Math.sin(ang) > 0 ? -1 : 1), ow * 0.6, 0.18, ol + 0.9), rf); } box(ou, ov, 3.4, 4.4, 0.4, ol - 0.2, 0xe9e0cc); }
+  // 특징 시설
+  if (st === 0) { // 태양광 지붕 + 충전기
+    for (const [v, u0, u1] of o.bays) { const L = u1 - u0, y = 4.9; box((u0 + u1) / 2, v + 0.8, y, y + 0.18, 11.5, L + 1, 0xeef1f3); for (let k = 0; k < Math.round(L / 2.2); k++) for (let j = 0; j < 4; j++) box(u0 + 1.1 + k * 2.2, v - 3.4 + j * 2.8, y + 0.2, y + 0.27, 2.6, 2.05, 0x1c2f55); box((u0 + u1) / 2, v - 4.95, y - 0.12, y + 0.24, 0.12, L + 1.1, col);
+      const n = Math.round(L / 6.5); for (let k = 0; k <= n; k++) { const u = u0 + (L * k) / n; box(u, v + 6.1, 0, y, 0.28, 0.28, 0xdfe3e6); box(u, v + 5.6, 0, 1.75, 0.45, 0.6, 0xf4f6f7); box(u, v + 5.35, 1.05, 1.5, 0.05, 0.42, 0x17c06a, LGT()); box(u, v + 5.34, 0.5, 0.95, 0.05, 0.3, 0x222a31); } }
+  } else if (st === 1) { // 천연가스 탱크 · 충전기
+    const u = o.strip[1] - 4, v = front + 2.2; for (let k = 0; k < 4; k++) for (let j = 0; j < 2; j++) { const q = F.at(u - 1.8 + k * 1.2, v); G.add(CYL, VC, mx(q.x, 0.75 + j * 1.05, q.z, Math.PI / 2, 0, 0, 0.45, 2.6, 0.45, ang), 0xe9edf0); } box(u, v, 0, 0.28, 2.6, 5.4, 0xb3b6b8); for (const a of [-2.5, 2.5]) box(u + a, v, 0, 2.6, 2.3, 0.12, 0x2f6fb0);
+    for (const k of [0, 1]) { const d = u - 6.5 - k * 3; box(d, v - 0.3, 0, 0.2, 1.2, 1.4, 0xb3b6b8); box(d, v - 0.3, 0.2, 2, 0.6, 0.9, 0x2f6fb0); box(d, v - 0.62, 1.2, 1.75, 0.06, 0.6, 0, WIN); for (const a of [-0.8, 0.8]) cyl(d + a, v + 0.5, 0, 1, 0.07, 0xf2c21a); }
+  } else if (st === 2) { // 자동 세차기 (앞 화단 자리)
+    const u = o.strip[1] - 5, v = front + 2.4; for (const a of [-1.75, 1.75]) { box(u, v + a, 0, 4.1, 0.35, 1.6, 0x2f6fb0); cyl(u + 0.2, v + a * 0.72, 0.25, 3.7, 0.34, 0x2aa7e0); } box(u, v, 4.1, 4.75, 3.9, 1.6, 0xf4f6f7); box(u - 0.83, v, 4.2, 4.65, 3.2, 0.06, 0x2aa7e0); box(u + 3, v + 1.7, 0, 1.6, 0.9, 1.4, 0xdfe3e6);
+  } else { // 오래된 나무 · 평상
+    const u = o.strip[1] - 4, v = front + 2.2; box(u, v, 0.38, 0.5, 1.8, 2.6, 0x9a6b42); for (const a of [-1, 1]) for (const b of [-0.7, 0.7]) box(u + a, v + b, 0, 0.4, 0.12, 0.12, 0x6e4a2c); box(u - 4, v - 0.3, 0, 1.9, 0.5, 1.1, 0xd23b2e); box(u - 4, v - 0.05 - 0.52, 0.7, 1.6, 0.05, 0.8, 0, WIN);
+  }
+  // 앞 화단 (낮은 나무) · 타이어 더미 · 쓰레기통
+  const s0 = o.strip[0], s1 = o.strip[1] - (st === 1 ? 14 : 9); if (s1 > s0 + 2) { box((s0 + s1) / 2, front + 1, 0, 0.3, 1.2, s1 - s0, 0x9b9a92); for (let u = s0 + 0.6; u < s1 - 0.3; u += 1.15) { const q = F.at(u, front + 1); G.add(BALL, VC, mx(q.x, 0.62, q.z, 0, u, 0, 0.62, 0.5 + ((u * 7.3) % 1) * 0.16, 0.6), [0x4d7d3b, 0x5a8a42, 0x44713a][Math.floor(Math.abs(u * 3.1)) % 3]); } }
+  { const tu = hl - 1.4, tv = back - 1.3; for (let k = 0; k < 4; k++) cyl(tu, tv, k * 0.3, k * 0.3 + 0.27, 0.5, 0x1b1c1e); cyl(tu - 1.2, tv, 0, 0.27, 0.5, 0x1b1c1e); }
+  // 정비동 (큰 차고지): 셔터 문 두 개 · 위 창 · 회사 색 띠
+  if (o.big) { for (const a of [-4.2, 4.2]) { box(32 + a, off - 3.12, 0, 5.4, 0.12, 6.6, 0xc9ced3); for (let k = 0; k < 9; k++) box(32 + a, off - 3.2, 0.3 + k * 0.58, 0.36 + k * 0.58, 0.05, 6.5, 0x8d959c); box(32 + a, off - 3.14, 5.4, 5.75, 0.2, 7, 0xf2c21a); } box(32, off - 3.1, 7.2, 8.1, 0.12, 18.2, col); for (let k = 0; k < 6; k++) box(24.8 + k * 2.9, off - 3.12, 6.05, 6.95, 0.1, 2.3, 0, WIN); }
+  // 야간 조명탑 2개
+  for (const [u, v] of o.poles) { cyl(u, v, 0, 9, 0.1, 0x6f777e); box(u, v - 0.35, 8.8, 9.05, 0.5, 1.5, 0x2a2e33); for (const a of [-0.45, 0.45]) box(u + a, v - 0.4, 8.72, 8.8, 0.36, 0.5, 0, LAMP); if (W.mats && W.mats.lampPool) { const f = flat(g, W.mats.lampPool, F.at(u, v - 5), 0.09, 26, 30, ang); f.renderOrder = 2; } }
+  if (W.mats && W.mats.lampPool) { const f = flat(g, W.mats.lampPool, F.at(0, off - hd * 0.25), 0.085, hd * 2.1, hl * 1.9, ang); f.renderOrder = 2; }
+  G.build(g, { cast: true, receive: true });
+}
+const f2v = (ov, ow) => ov - ow * 0.18;
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 10), BALL = new THREE.IcosahedronGeometry(1, 0);
+let _lgt = null; const LGT = () => _lgt || (_lgt = new THREE.MeshBasicMaterial({ color: 0x25e07f }));
 
 // 빈 땅인지: 사각형 안 점들이 건물 · 도로 · 물에 걸리지 않아야
 function rectFree(F, c, ang, hw, hl) {
@@ -156,14 +209,10 @@ function buildDepot(scene, e, s, side, name, color) {
   }
   buildParkedBuses(g, pbl, color);
   // 사무실 · 정비동
-  const of = F.at(-33, off + 14); put(g, M.white, of, 0, 7.5, 14, 12, ang); put(g, M.glass, F.at(-33, off + 7.9), 1.2, 6.5, 0.1, 10, ang);
-  addOBox(of.x, of.z, 7, 6, ang, 'bld');
-  const gr = F.at(32, off + 8); put(g, M.concrete, gr, 0, 8.5, 22, 18, ang); put(g, M.dark, F.at(32, off - 1.05), 0, 6, 0.2, 14, ang);
+  const of = F.at(-33, off + 14); addOBox(of.x, of.z, 7, 6, ang, 'bld');
+  const gr = F.at(32, off + 8); put(g, M.concrete, gr, 0, 8.5, 22, 18, ang); put(g, M.canopy, F.at(32, off + 8), 8.5, 9, 22.6, 18.6, ang);
   addOBox(gr.x, gr.z, 11, 9, ang, 'bld');
-  // 울타리 (도로 쪽은 출입구만 비움)
-  put(g, M.fence, F.at(0, off + 28), 0, 2, 0.12, 84, ang);
-  put(g, M.fence, F.at(10.5, off - 28), 0, 2, 0.12, 63, ang); put(g, M.fence, F.at(-39, off - 28), 0, 2, 0.12, 6, ang);
-  for (const u of [-42, 42]) put(g, M.fence, F.at(u, off), 0, 2, 56, 0.12, ang);
+  dressDepot(g, F, ang, off, e.hw, name, color, { big: true, hl: 42, hd: 28, gate: [-36, -21], n: 6, of: { u: -33, v: off + 14, w: 14, l: 12 }, bays: [[off + 14, -19.25, 19.75]], strip: [-18, 40], poles: [[-24, off + 27], [22.5, off + 27]] });
   // 간판
   const sp = F.at(-38.5, e.hw + 4); put(g, M.dark, sp, 0, 6.2, 0.4, 0.4, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 차고지 · 관계자 외 출입금지', 0.18]], color, 512, 150));
@@ -191,12 +240,8 @@ function buildMiniDepot(scene, e, s, side, name, color) {
   }
   flat(g, M.line, F.at(-8 + 5 * 6.5 - 3.25, off + 8), 0.05, 13, 0.15, ang);
   buildParkedBuses(g, pbl, color);
-  const of = F.at(-18.5, off + 9); put(g, M.white, of, 0, 4.2, 9, 8, ang); put(g, M.glass, F.at(-18.5, off + 4.45), 1, 3.3, 0.1, 6, ang);
-  addOBox(of.x, of.z, 4.5, 4, ang, 'bld');
-  // 울타리 (도로 쪽은 출입구만 비움)
-  put(g, M.fence, F.at(0, off + 15), 0, 1.8, 0.12, 48, ang);
-  put(g, M.fence, F.at(7, off - 15), 0, 1.8, 0.12, 34, ang); put(g, M.fence, F.at(-23.2, off - 15), 0, 1.8, 0.12, 1.6, ang);
-  for (const u of [-24, 24]) put(g, M.fence, F.at(u, off), 0, 1.8, 30, 0.12, ang);
+  const of = F.at(-18.5, off + 9); addOBox(of.x, of.z, 4.5, 4, ang, 'bld');
+  dressDepot(g, F, ang, off, e.hw, name, color, { hl: 24, hd: 15, gate: [-22.4, -10], n: 5, of: { u: -18.5, v: off + 9, w: 9, l: 8 }, bays: [[off + 8, -11.25, 21.25]], strip: [-6, 23], poles: [[-13.2, off + 14.4], [22.8, off + 3]] });
   const sp = F.at(-23.4, e.hw + 3.6); put(g, M.dark, sp, 0, 5.2, 0.35, 0.35, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 기점 · 회차지', 0.18]], color, 512, 150));
   sm.position.set(sp.x, 4.5, sp.z); sm.scale.set(4.6, 1.35, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
