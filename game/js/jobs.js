@@ -116,8 +116,8 @@ export class TaxiMission {
   }
   removePed() { if (this.ped) { this.ctx.scene.remove(this.ped); this.ped = null; } }
   navTarget() {
-    if (this.state === 'pickup' && this.job) return { key: 'taxi-p' + this.fares.length, dest: { name: '손님 · ' + this.job.from.name, x: this.job.from.curb.x, z: this.job.from.curb.z, icon: '🙋' } };
-    if (this.state === 'ride' && this.job) return { key: 'taxi-r' + this.fares.length, dest: { name: this.job.to.name, x: this.job.to.curb.x, z: this.job.to.curb.z, icon: this.job.to.icon || '📍' } };
+    if (this.state === 'pickup' && this.job) return { key: 'taxi-p' + this.fares.length, dest: { name: '손님 · ' + this.job.from.name, x: this.job.from.curb.x, z: this.job.from.curb.z, link: this.job.from.curb.link, ls: this.job.from.curb.s, icon: '🙋' } };
+    if (this.state === 'ride' && this.job) return { key: 'taxi-r' + this.fares.length, dest: { name: this.job.to.name, x: this.job.to.curb.x, z: this.job.to.curb.z, link: this.job.to.curb.link, ls: this.job.to.curb.s, icon: this.job.to.icon || '📍' } };
     return null;
   }
   onImpact(v) { if (this.state === 'ride' && v > 1.5) this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); }
@@ -238,7 +238,7 @@ export class DeliveryMission {
     ctx.toast(`📦 택배 ${this.list.length}개를 실었어요! 집 앞에 차를 세우고 <b>E로 내려서</b> 문 앞(보라색 기둥)까지 가져다 주세요`, 'info', 6000);
   }
   get cur() { return this.list[this.idx]; }
-  navTarget() { const p = this.cur; return p && !this.done ? { key: 'dlv' + this.idx, dest: { name: p.name, x: p.curb.x, z: p.curb.z, icon: '📦' } } : null; }
+  navTarget() { const p = this.cur; return p && !this.done ? { key: 'dlv' + this.idx, dest: { name: p.name, x: p.curb.x, z: p.curb.z, link: p.curb.link, ls: p.curb.s, icon: '📦' } } : null; }
   onImpact(v) {
     if (v < 1.5) return;
     const k = (v > 4 ? 18 : 8) * (this.cur && this.cur.fragile ? 1.5 : 1);
@@ -313,7 +313,7 @@ export class LicenseMission {
     ctx.toast('🪪 감독관: "시동(I)을 걸고, 왼쪽 깜빡이(Z)를 켠 뒤 출발하세요." — 회전·차로 변경 때 깜빡이 필수!', 'info', 7000);
   }
   say(t) { this.ctx.say && this.ctx.say(t); }
-  navTarget() { return this.dest && !this.done && this.stage === 'drive' ? { key: 'lic', dest: { name: '시험 종료 지점 · ' + this.dest.name, x: this.dest.curb.x, z: this.dest.curb.z, icon: '🏁' } } : null; }
+  navTarget() { return this.dest && !this.done && this.stage === 'drive' ? { key: 'lic', dest: { name: '시험 종료 지점 · ' + this.dest.name, x: this.dest.curb.x, z: this.dest.curb.z, link: this.dest.curb.link, ls: this.dest.curb.s, icon: '🏁' } } : null; }
   deduct(n, why, key) {
     if (this.done || this.fail) return;
     if (key) { if ((this.cool[key] || -99) > this.t - 8) return; this.cool[key] = this.t; }
@@ -394,7 +394,7 @@ export class LicenseMission {
     for (const [w, n] of this.log.slice(0, 6)) rows.push([w, String(n)]);
     ctx.summary({ title: pass ? '운전면허 합격!' : '운전면허 불합격', grade: pass ? (this.score >= 95 ? 'S' : this.score >= 85 ? 'A' : 'B') : 'F', rows });
   }
-  minimap() { return this.dest ? { target: { x: this.dest.curb.x, z: this.dest.curb.z } } : {}; }
+  minimap() { return this.dest ? { target: { x: this.dest.curb.x, z: this.dest.curb.z, link: this.dest.curb.link, ls: this.dest.curb.s } } : {}; }
   dispose(scene) { if (this.mk) scene.remove(this.mk); }
 }
 export { marker, bob, pickPlace, Comfort };
@@ -440,8 +440,8 @@ export class CharterMission {
   }
   navTarget() {
     const J = this.job; if (!J || this.done) return null;
-    if (this.state === 'pickup') return { key: 'ch-p', dest: { name: this.th.who + ' · ' + J.from.name, x: J.from.curb.x, z: J.from.curb.z, icon: '🙋' } };
-    if (this.state === 'ride') return { key: 'ch-r', dest: { name: J.to.name, x: J.to.curb.x, z: J.to.curb.z, icon: J.to.icon || '📍' } };
+    if (this.state === 'pickup') return { key: 'ch-p', dest: { name: this.th.who + ' · ' + J.from.name, x: J.from.curb.x, z: J.from.curb.z, link: J.from.curb.link, ls: J.from.curb.s, icon: '🙋' } };
+    if (this.state === 'ride') return { key: 'ch-r', dest: { name: J.to.name, x: J.to.curb.x, z: J.to.curb.z, link: J.to.curb.link, ls: J.to.curb.s, icon: J.to.icon || '📍' } };
     return null;
   }
   onImpact(v) { if (this.state === 'ride' && v > 1.5) { this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); this.mood = Math.max(0, this.mood - 15); } }

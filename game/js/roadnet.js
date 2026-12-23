@@ -845,6 +845,24 @@ export const edgeY = (e, s) => e.ya + ((e.yb - e.ya) * clamp(s, 0, e.len)) / e.l
 
 // ---------- 링크 위치 ----------
 export const laneOff = (L, lane) => L.median / 2 + LANE_W * (lane + 0.5);
+// 고가 연결로(램프)가 아직 낮게 떠 있어서 못 지나가는 차로 표시: 그 아래 · 옆 차로는 비켜서 다녀요 (L.lo ~ L.hi 만 쓸 수 있음)
+export function markCovered() {
+  const G = new Map(), kk = (x, z) => Math.floor(x / 40) + ',' + Math.floor(z / 40); let n = 0;
+  for (const e of W.edges) { if (!(e.ramp || e.elevated) || Math.min(e.ya ?? 9, e.yb ?? 9) > 4.6 || Math.max(e.ya ?? 0, e.yb ?? 0) < 0.6) continue; const m = Math.ceil(e.len / 20); for (let i = 0; i <= m; i++) { const k = kk(e.a.x + (e.dir.x * e.len * i) / m, e.a.z + (e.dir.z * e.len * i) / m); if (!G.has(k)) G.set(k, new Set()); G.get(k).add(e); } }
+  if (!G.size) return 0;
+  for (const L of W.links) {
+    const E = L.edge; if (L.n < 2 || E.ramp || E.elevated || E.sunken || E.kind === 'highway') continue; const cov = [];
+    for (let s = L.s0 + 1; s < L.s1; s += 4) for (let k = 0; k < L.n; k++) {
+      if (cov[k]) continue; const p = lanePos(L, k, s), g = G.get(kk(p.x, p.z)); if (!g) continue;
+      for (const e of g) { const dx = p.x - e.a.x, dz = p.z - e.a.z, t = dx * e.dir.x + dz * e.dir.z; if (t < 0 || t > e.len || Math.abs(e.dir.x * L.dir.x + e.dir.z * L.dir.z) < 0.85 || Math.abs(dz * e.dir.x - dx * e.dir.z) > e.hw + 1.1) continue; const y = e.ya + ((e.yb - e.ya) * t) / e.len; if (y > 0.4 && y < 4.6) { cov[k] = true; break; } }
+    }
+    if (!cov.some(Boolean)) continue; let best = null; // 이어진 빈 차로 중 가장 넓은 쪽
+    for (let a = 0; a < L.n; a++) { if (cov[a]) continue; let b = a; while (b + 1 < L.n && !cov[b + 1]) b++; if (!best || b - a >= best[1] - best[0]) best = [a, b]; a = b; }
+    if (best) { L.lo = best[0]; L.hi = best[1]; n++; }
+  }
+  return n;
+}
+export const okLane = (L, k) => (L.hi === undefined ? k : clamp(k, L.lo, L.hi));
 export function lanePos(L, lane, s, out = {}) {
   const o = laneOff(L, lane);
   out.x = L.from.x + L.dir.x * s + L.right.x * o;

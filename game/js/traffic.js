@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear } from './world.js';
+import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear, okLane } from './world.js';
 // 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
 const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
@@ -171,6 +171,7 @@ export class Traffic {
     this.chooseNext(a);
     if (a.isBus) { a.lane = a.laneF = a.laneTarget = L.n - 1; }
     if (L.cbus) a.lane = a.laneF = a.laneTarget = cbLane(a, L, a.laneF);
+    if (L.hi !== undefined) a.lane = a.laneF = a.laneTarget = okLane(L, a.lane);
     const p = lanePos(L, a.laneF, a.s);
     a.x = p.x; a.z = p.z; a.heading = L.heading;
     a.active = true; a.obj.group.visible = true;
@@ -399,7 +400,7 @@ export class Traffic {
         }
         if (d < -1.5) a.served = L.id;
       }
-      if (L.cbus) a.laneTarget = cbLane(a, L, a.laneTarget);
+      if (L.cbus) a.laneTarget = cbLane(a, L, a.laneTarget); if (L.hi !== undefined) a.laneTarget = okLane(L, a.laneTarget);
       // 차선 변경
       if (a.laneF !== a.laneTarget) {
         const dir = Math.sign(a.laneTarget - a.laneF);
@@ -508,7 +509,7 @@ export class Traffic {
     lm.indR.emissiveIntensity = a.blinkDir > 0 ? bl : 0;
   }
 
-  nextLane(a) { return cbLane(a, a.next, this.nextLane0(a)); }
+  nextLane(a) { return okLane(a.next, cbLane(a, a.next, this.nextLane0(a))); }
   nextLane0(a) {
     const N = a.next;
     if (a.turn === 'L' || a.turn === 'U') return 0;

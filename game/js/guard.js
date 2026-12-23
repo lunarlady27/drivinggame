@@ -16,7 +16,7 @@ function hitsAt(sim, k, y, el) {
 export function staticHit(sim, x, z, r, y, el) {
   queryColliders(x, z, r + 1, _c);
   for (const k of _c) {
-    if (!hitsAt(sim, k, y, el)) continue;
+    if (k.low || !hitsAt(sim, k, y, el)) continue; // 낮은 턱은 막는 벽이 아니에요
     let d;
     if (k.t === 2) { const q = obNearest(k, x, z); if (q.inside) { if (spill(k, x, z, r, !!el)) continue; return k; } d = Math.hypot(x - q.x, z - q.z); }
     else if (k.t === 0) { const px = x < k.x0 ? k.x0 : x > k.x1 ? k.x1 : x, pz = z < k.z0 ? k.z0 : z > k.z1 ? k.z1 : z; d = Math.hypot(x - px, z - pz); }

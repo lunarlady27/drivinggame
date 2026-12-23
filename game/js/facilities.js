@@ -1,6 +1,6 @@
 // 도시 시설: 주유소 · 버스 차고지 (광주와 다른 도시 모두, 큰길 옆 빈 땅에 자동 배치)
 import * as THREE from 'three';
-import { W, addOBox } from './roadnet.js';
+import { W, addOBox, LANE_W } from './roadnet.js';
 
 const GAS_BRANDS = [['한빛오일', '#d0322f'], ['누리에너지', '#1f8a4c'], ['빛고을주유소', '#e67e22'], ['푸른에너지', '#1f6fd1'], ['하늘주유소', '#7a4ff0']];
 let MATS = null;
@@ -37,6 +37,29 @@ function frame(e, s, side) {
   const ox = e.a.x + e.dir.x * s, oz = e.a.z + e.dir.z * s;
   const rx = -e.dir.z * side, rz = e.dir.x * side; // 도로 오른쪽(side=1) 바깥 방향
   return { at: (u, v) => ({ x: ox + e.dir.x * u + rx * v, z: oz + e.dir.z * u + rz * v }), ang: e.heading, rx, rz };
+}
+// 🅿️ 차고지 마당 길: 주차 자리 ↔ 출입구 ↔ 찻길 (자율주행이 나가고 들어올 때 따라가요)
+//  F: 마당 좌표계, ug: 출입구 u, av: 통로 v, su: 출발 자리 u, vmax: 통로에서 갈 수 있는 가장 안쪽 v
+function yardOf(F, e, s, side, ug, av, su, vmax) {
+  const L = side > 0 ? e.fwd : e.bwd; if (!L) return null;
+  const d = side > 0 ? 1 : -1, v0 = L.median / 2 + (L.n - 0.5) * LANE_W, sL = (u) => (d > 0 ? s + u : e.len - s - u); // 가장 바깥 차로 가운데
+  return {
+    L, gateS: sL(ug), hw: e.hw,
+    // R: 차가 돌 수 있는 반지름. out: 나가는 길 / 들어오는 길. 돌려주는 것: { pts, gate(찻길에 닿기 직전 점 번호), s(찻길에 올라타는 지점) }
+    path(out, R) {
+      const uv = [], arc = (cu, cv, a0, a1) => { const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) / 0.2)); for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; uv.push([cu + R * Math.cos(a), cv + R * Math.sin(a)]); } };
+      const U = (d > 0) === out, H = Math.PI / 2; let a = av;
+      if (U) { // 통로 → 출입구 → 찻길에서 반대쪽으로 크게 돌아 나감 (나갈 때 순서로 만들고, 들어올 땐 뒤집음)
+        a = Math.min(vmax, Math.max(av, v0 + 2 * R)); const r2 = Math.min(R, (a - v0) / 2), uc = ug + r2, R0 = R; R = r2;
+        uv.push([su, av]); if (a > av + 0.3) uv.push([Math.max(uc + 1, su - 9), a]); arc(uc, a - R, H, 2 * H); arc(uc, v0 + R, 2 * H, 3 * H); R = R0; for (let k = 4; k <= 60; k += 4) uv.push([uc + k, v0]);
+      } else { // 통로 → 비스듬히 → 같은 방향 찻길
+        const D = av - v0, th = D >= 2 * R ? H : Math.acos(1 - D / (2 * R)), h = R * Math.sin(th);
+        uv.push([su, av]); if (su > ug + h + 1) uv.push([ug + h, av]); arc(ug + h, av - R, H, H + th); arc(ug - h, v0 + R, -H + th, -H); for (let k = 4; k <= 60; k += 4) uv.push([ug - h - k, v0]);
+      }
+      let gate = uv.findIndex((q) => q[1] < e.hw + 2.2); const end = uv[uv.length - 1][0]; if (!out) { uv.reverse(); gate = uv.length - gate; }
+      return { pts: uv.map(([u, v]) => ({ ...F.at(u, v), y: 0, el: false })), gate, s: sL(end), in: !out, L };
+    },
+  };
 }
 function put(group, mat, p, y0, y1, w, l, ang, col) {
   const m = new THREE.Mesh(BOX, mat); m.position.set(p.x, (y0 + y1) / 2, p.z); m.scale.set(w, y1 - y0, l); m.rotation.y = ang;
@@ -118,7 +141,7 @@ function buildDepot(scene, e, s, side, name, color) {
   const off = e.hw + 3 + 30;
   const C = F.at(0, off);
   flat(g, M.asphalt, C, 0.03, 56, 84, ang);
-  flat(g, M.concrete, F.at(-30, e.hw + 2), 0.025, 8, 7, ang); // 출입구
+  flat(g, M.concrete, F.at(-28, e.hw + 2), 0.025, 8, 14, ang); // 출입구 (버스가 크게 돌아 나갈 만큼 넓게)
   // 주차 칸 (버스 2줄 × 6대)
   const rows = [off - 10, off + 14];
   let k = 0; const pbl = [];
@@ -135,10 +158,10 @@ function buildDepot(scene, e, s, side, name, color) {
   addOBox(gr.x, gr.z, 11, 9, ang, 'bld');
   // 울타리 (도로 쪽은 출입구만 비움)
   put(g, M.fence, F.at(0, off + 28), 0, 2, 0.12, 84, ang);
-  put(g, M.fence, F.at(6, off - 28), 0, 2, 0.12, 72, ang);
+  put(g, M.fence, F.at(10.5, off - 28), 0, 2, 0.12, 63, ang); put(g, M.fence, F.at(-39, off - 28), 0, 2, 0.12, 6, ang);
   for (const u of [-42, 42]) put(g, M.fence, F.at(u, off), 0, 2, 56, 0.12, ang);
   // 간판
-  const sp = F.at(-24, e.hw + 4); put(g, M.dark, sp, 0, 6.2, 0.4, 0.4, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
+  const sp = F.at(-38.5, e.hw + 4); put(g, M.dark, sp, 0, 6.2, 0.4, 0.4, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 차고지 · 관계자 외 출입금지', 0.18]], color, 512, 150));
   sm.position.set(sp.x, 5.4, sp.z); sm.scale.set(5.2, 1.5, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
   scene.add(g);
@@ -146,7 +169,7 @@ function buildDepot(scene, e, s, side, name, color) {
   // 출발 자리: 두 줄 주차 칸 사이 통로, 출입구(도로 쪽) 방향을 보고
   const sp0 = F.at(14, off + 2), sp1 = F.at(-24, off + 2);
   const spawn = { x: sp0.x, z: sp0.z, h: Math.atan2(sp1.x - sp0.x, sp1.z - sp0.z) };
-  return { C, zone: { type: 'depot', name, spawn, x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+  return { C, zone: { type: 'depot', name, spawn, yard: yardOf(F, e, s, side, -29, off + 2, 14, off + 2), x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
 }
 
 // ---------- 노선 기점 차고지 (작은 차고지) ----------
@@ -156,7 +179,7 @@ function buildMiniDepot(scene, e, s, side, name, color) {
   const F = frame(e, s, side), ang = e.heading;
   const off = e.hw + 3 + 15, C = F.at(0, off);
   flat(g, M.asphalt, C, 0.03, 30, 48, ang);
-  flat(g, M.concrete, F.at(-18, e.hw + 1.6), 0.025, 4.4, 9, ang); // 출입구 (보도를 가로질러 찻길까지)
+  flat(g, M.concrete, F.at(-16.4, e.hw + 1.6), 0.025, 4.4, 13, ang); // 출입구 (보도를 가로질러 찻길까지)
   const pbl = [];
   for (let i = 0; i < 5; i++) {
     const u = -8 + i * 6.5;
@@ -169,9 +192,9 @@ function buildMiniDepot(scene, e, s, side, name, color) {
   addOBox(of.x, of.z, 4.5, 4, ang, 'bld');
   // 울타리 (도로 쪽은 출입구만 비움)
   put(g, M.fence, F.at(0, off + 15), 0, 1.8, 0.12, 48, ang);
-  put(g, M.fence, F.at(5.5, off - 15), 0, 1.8, 0.12, 37, ang); put(g, M.fence, F.at(-23.2, off - 15), 0, 1.8, 0.12, 1.6, ang);
+  put(g, M.fence, F.at(7, off - 15), 0, 1.8, 0.12, 34, ang); put(g, M.fence, F.at(-23.2, off - 15), 0, 1.8, 0.12, 1.6, ang);
   for (const u of [-24, 24]) put(g, M.fence, F.at(u, off), 0, 1.8, 30, 0.12, ang);
-  const sp = F.at(-12.6, e.hw + 3.4); put(g, M.dark, sp, 0, 5.2, 0.35, 0.35, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
+  const sp = F.at(-23.4, e.hw + 3.6); put(g, M.dark, sp, 0, 5.2, 0.35, 0.35, ang); addOBox(sp.x, sp.z, 0.3, 0.3, ang, 'pole');
   const sm = new THREE.Mesh(PLANE, signTex([[name, 0.36], ['시내버스 기점 · 회차지', 0.18]], color, 512, 150));
   sm.position.set(sp.x, 4.5, sp.z); sm.scale.set(4.6, 1.35, 1); sm.rotation.y = ang + Math.PI / 2; g.add(sm);
   scene.add(g);
@@ -179,7 +202,7 @@ function buildMiniDepot(scene, e, s, side, name, color) {
   // 출발 자리: 주차 칸 앞 통로에서 출입구 쪽을 보고
   const sp0 = F.at(10, off - 6), sp1 = F.at(-18, off - 6);
   const spawn = { x: sp0.x, z: sp0.z, h: Math.atan2(sp1.x - sp0.x, sp1.z - sp0.z) };
-  return { C, group: g, zone: { type: 'depot', name, spawn, mini: true, x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
+  return { C, group: g, zone: { type: 'depot', name, spawn, mini: true, yard: yardOf(F, e, s, side, -18, off - 6, 10, e.hw + 17.4), x0: Math.min(pts[0].x, pts[1].x), x1: Math.max(pts[0].x, pts[1].x), z0: Math.min(pts[0].z, pts[1].z), z1: Math.max(pts[0].z, pts[1].z) } };
 }
 /**
  * 운행을 시작할 때 부름: near(첫 정류장) 가까운 길가 빈 땅에 작은 차고지를 세우고 zone 을 돌려줌 (자리가 없으면 null)
@@ -199,6 +222,8 @@ export function placeTermDepot(o) {
   }
   gen.sort((p, q) => p[0] - q[0]); cand.push(...gen);
   const dbg = { pos: 0, far: 0, rect: 0, gate: 0 };
+  // 여러 자리를 견주어 '차로 실제로 가는 길이'가 가장 짧은 곳에 (직선으론 가깝지만 빙 돌아야 하는 자리는 피함)
+  let best = null, tried = 0; const build = (q) => { const b = buildMiniDepot(o.scene, q.e, q.s, q.side, o.name, o.color); if (o.mark) o.mark(q.c.x, q.c.z, 16, 25, q.e.heading); return b.zone; };
   for (const [d0, e, sd] of cand) {
     for (const side of sd ? [sd] : [1, -1]) {
       if (e.oneway && side === -1) continue;
@@ -206,17 +231,17 @@ export function placeTermDepot(o) {
         if (s < (e.ca || 0) + 28 || s > e.len - (e.cb || 0) - 28) { dbg.pos++; continue; }
         const F = frame(e, s, side), c = F.at(0, e.hw + 3 + 15);
         if (Math.hypot(c.x - P.x, c.z - P.z) > (d0 < 0 ? 800 : maxD)) { dbg.far++; continue; }
-        if (!rectFree(o.free, c, e.heading, 15, 25)) { dbg.rect++; continue; }
+        if (!rectFree(o.free, c, e.heading, 15, 25) || (o.hit && o.hit(c, e.heading, 15.5, 24.5))) { dbg.rect++; continue; }
         if (!o.free(...Object.values(F.at(-18, e.hw + 2.5)))) { dbg.gate++; continue; }
         // 정류장 바로 앞에는 세우지 않아요 (정류장 지붕 · 손님 자리와 겹침)
         if ((o.stops || []).some((q) => { const du = (q.x - c.x) * e.dir.x + (q.z - c.z) * e.dir.z, dv = (q.x - c.x) * F.rx + (q.z - c.z) * F.rz; return Math.abs(du) < 31 && Math.abs(dv) < 21; })) continue;
-        const b = buildMiniDepot(o.scene, e, s, side, o.name, o.color);
-        if (o.mark) o.mark(c.x, c.z, 16, 25, e.heading);
-        return b.zone;
+        const q = { e, s, side, c, sc: 0 }; if (!o.score) return build(q);
+        const L = side > 0 ? e.fwd : e.bwd; if (!L) continue; q.sc = o.score(L, side > 0 ? s : e.len - s);
+        if (!best || q.sc < best.sc) best = q; if (q.sc < 500) return build(q); if (++tried > 24) return best.sc < 1e8 ? build(best) : null; break;
       }
     }
   }
-  return null;
+  return best && best.sc < 1e8 ? build(best) : null;
 }
 
 /**

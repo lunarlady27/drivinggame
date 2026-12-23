@@ -342,9 +342,9 @@ import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo,
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
-  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox,
+  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox, markCovered, okLane,
 } from './roadnet.js';
-export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear };
+export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear, okLane };
 
 // 예전 격자 지도용 상수 (사용 안 함, 다른 모듈 호환용)
 export const UP = { x: 1e9, hw: 0, z0: 0, z1: 0, zf0: 0, zf1: 0, depth: 0 };
@@ -405,6 +405,21 @@ export function groundY(x, z) {
 }
 // 길 위 한 점의 높이: 고가 · 지하차도 · 연결로는 길 자체 높이, 보통 길은 땅 높이
 export function roadYAt(L, s, x, z) { return L.y0 || L.y1 ? linkY(L, s) : groundY(x, z); }
+// 바퀴가 밟는 턱 높이: 화단 · 중앙분리 연석 0.2m, 보도 0.15m, 찻길 0
+const _st = [];
+export function stepY(x, z) {
+  queryColliders(x, z, 0.1, _st);
+  for (const k of _st) if (k.low && !k.off && (k.t === 2 ? obNearest(k, x, z).inside : k.t === 0 && x > k.x0 && x < k.x1 && z > k.z0 && z < k.z1)) return k.low;
+  let w = 0;
+  for (const e of edgesNear(x, z)) {
+    if (e.elevated || e.ramp || e.sunken || e.tunnel) continue;
+    const s = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z; if (s < -2 || s > e.len + 2) continue;
+    const l = Math.abs((x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x);
+    if (l < e.hw) return 0;
+    if (W.swOf && s > (e.ca || 0) && s < e.len - (e.cb || 0) && l < e.hw + W.swOf(e)) w = 0.15;
+  }
+  return w;
+}
 export function blocked(x, z) {
   const b = W.bounds;
   if (regionAt(x, z, -20)) {
@@ -418,7 +433,8 @@ export function blocked(x, z) {
     return !!g.off || (!g.tunnel && g.h > 2.2);
   }
   if (waterAt(x, z) && !rInfo(x, z, 'surface')) { const r = rInfo(x, z); if (!r || Math.abs(r.y) > 1.5) return true; } // 물 위: 다리 시작(낮은 경사로)은 통과
-  if (terrainH(x, z) > 2.2 && !inTunnel(x, z)) return true;
+  { const h = terrainH(x, z); // ⛰️ 완만한 언덕은 올라가고, 가파른 비탈(약 22° 넘게)이나 높은 산속만 막아요
+    if (h > 2.2 && !inTunnel(x, z)) { if (h > 30) return true; const gx = (terrainH(x + 3, z) - terrainH(x - 3, z)) / 6, gz = (terrainH(x, z + 3) - terrainH(x, z - 3)) / 6; if (gx * gx + gz * gz > 0.16) return true; } }
   return false;
 }
 // 층(지상/지하주차장/고가도로)을 고려한 바닥 높이
@@ -495,10 +511,20 @@ function stopNameFor(L) {
   e.stopName = name;
   return name;
 }
+// 정류장 지붕 · 손님 자리가 옆에서 들어오는 길 어귀에 걸리면 앞뒤로 조금 옮겨요 (지붕이 길을 막아 차가 못 지나가던 곳)
+function clearStop(L, s0) {
+  if (L.cbus) return s0; const lat = L.median / 2 + L.n * LANE_W + L.edge.shoulder + 1.55; let best = s0, bv = -1e9;
+  for (const d of [0, 6, -6, 12, -12, 18, -18, 26, -26, 36, -36]) {
+    const s = s0 + d; if (s < L.s0 + 7 || s > L.s1 - 9) { if (d) continue; } const x = L.from.x + L.dir.x * (s - 2) + L.right.x * lat, z = L.from.z + L.dir.z * (s - 2) + L.right.z * lat;
+    let m = 99; for (const e of edgesNear(x, z)) { if (e === L.edge || e.elevated || e.ramp || e.sunken) continue; m = Math.min(m, segDist(x, z, e.a.x, e.a.z, e.b.x, e.b.z) - e.hw); }
+    const v = Math.min(m, 6) - Math.abs(d) * 0.02; if (v > bv) { bv = v; best = s; } if (m >= 6) break;
+  }
+  return best;
+}
 function ensureStop(L, sHint) {
   if (L.stop) return L.stop;
   // 실제 정류장 자리(길 따라 위치)에 세워요 — 없으면 길 가운데쯤
-  const s = sHint != null && L.s1 - L.s0 > 24 ? Math.max(L.s0 + 8, Math.min(L.s1 - 12, sHint)) : L.s0 + (L.s1 - L.s0) * 0.45;
+  const s = clearStop(L, sHint != null && L.s1 - L.s0 > 24 ? Math.max(L.s0 + 8, Math.min(L.s1 - 12, sHint)) : L.s0 + (L.s1 - L.s0) * 0.45);
   // 중앙버스전용차로: 정류장은 1차로(버스) 오른쪽, 2차로 자리에 놓인 섬(교통섬 승강장)
   const lat = L.cbus ? L.median / 2 + LANE_W + 0.05 : L.median / 2 + L.n * LANE_W + L.edge.shoulder;
   const P2 = (ss, la) => ({ x: L.from.x + L.dir.x * ss + L.right.x * la, z: L.from.z + L.dir.z * ss + L.right.z * la });
@@ -541,7 +567,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
   for (const L of fromNode.out) {
     if (PV && L === PV.rev && (fromNode.out.length > 1 || noDead)) continue;
     let c = cost(L); if (c === Infinity) continue;
-    if (PV) { const d = L.dir.x * PV.dir.x + L.dir.z * PV.dir.z; if (d < -0.7) c += 300; else if (d < -0.2) c += 60; }
+    if (PV) { const d = L.dir.x * PV.dir.x + L.dir.z * PV.dir.z; if (d < -0.7) c += opts.uCost || 300; else if (d < -0.2) c += 60; }
     g[L.idx] = c; mark[L.idx] = st; prev[L.idx] = -1; heap.push(c + hOf(L), L);
   }
   const maxN = opts.maxN || 160000;
@@ -561,7 +587,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
       if (O === L.rev && (L.to.out.length > 1 || noDead)) continue; // 유턴 금지 (막다른 길도 노선은 금지)
       const oc = cost(O); if (oc === Infinity) continue;
       const dd = O.dir.x * L.dir.x + O.dir.z * L.dir.z;
-      const nc = c + oc + (dd < -0.7 ? 300 : dd < -0.2 ? 40 : 0), oi = O.idx;
+      const nc = c + oc + (dd < -0.7 || (opts.uCost && L.len < 32 && prev[li] >= 0 && W.links[prev[li]].dir.x * O.dir.x + W.links[prev[li]].dir.z * O.dir.z < -0.75) ? opts.uCost || 300 : dd < -0.2 ? 40 : 0), oi = O.idx;
       if (mark[oi] !== st || nc < g[oi]) { mark[oi] = st; g[oi] = nc; prev[oi] = li; heap.push(nc + hOf(O), O); }
     }
     if (++n > maxN) break;
@@ -1194,6 +1220,32 @@ class Inst {
     this.list = []; // 다 만든 뒤 목록은 버려서 메모리 아끼기
     return first;
   }
+}
+// 🅿️ 차고지 출입구 앞 가로수 · 가로등 치우기: 버스가 돌아 나가고 들어오는 길에 서 있는 것만 (나무 · 등을 그린 것과 부딪히는 것 둘 다)
+function clearGate(z) {
+  if (!z || !z.yard) return; const lines = [];
+  for (const R of [8.6, 9.9, 11.5]) for (const out of [true, false]) lines.push(z.yard.path(out, R).pts);
+  clearAlong(lines, 3.1, 2.3);
+}
+// 큰 차가 돌아 지나가는 선 위에 바짝 선 가로수 · 가로등 치우기 (신호등 기둥은 그대로). rT · rP: 선에서 이만큼 안쪽이면 치움
+export function clearAlong(lines, rT, rP) {
+  const cut = [], seen = new Set(), buf = [], sig = (W.nodes || []).filter((n) => n.signal);
+  for (const p of lines) for (const q of p) {
+    if (q.el) continue; buf.length = 0; queryColliders(q.x, q.z, 6, buf);
+    for (const k of buf) {
+      if (seen.has(k)) continue; if (!(k.r > 0 && k.r < 0.45) || k.low || (k.tag !== 'tree' && k.tag !== 'pole')) continue;
+      let b = 1e9; for (let i = 0; i < p.length - 1; i++) b = Math.min(b, segDist(k.x, k.z, p[i].x, p[i].z, p[i + 1].x, p[i + 1].z));
+      if (b < (k.tag === 'tree' ? rT : rP) && (k.tag === 'tree' || !sig.some((n) => Math.abs(n.x - k.x) < 26 && Math.abs(n.z - k.z) < 26))) { seen.add(k); cut.push(k); }
+    }
+  }
+  if (!cut.length) return 0; const M = new THREE.Matrix4(), O = new THREE.Matrix4().makeScale(0, 0, 0), G = new Map(), key = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
+  for (const k of cut) { k.low = true; k.r = 0.001; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const g = key(k.x + a * 8, k.z + b * 8); if (!G.has(g)) G.set(g, []); G.get(g).push(k); } }
+  for (const { m, x, z } of W.lod) {
+    if (!m.isInstancedMesh || !cut.some((k) => Math.abs(x - k.x) < INST_CELL * 1.1 && Math.abs(z - k.z) < INST_CELL * 1.1)) continue; let ch = false;
+    for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); const ix = M.elements[12] + m.position.x, iz = M.elements[14] + m.position.z, g = G.get(key(ix, iz)); if (g && g.some((k) => Math.hypot(k.x - ix, k.z - iz) < (k.tag === 'tree' ? 0.7 : 2.5))) { m.setMatrixAt(i, O); ch = true; } }
+    if (ch) m.instanceMatrix.needsUpdate = true;
+  }
+  return cut.length;
 }
 const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 // 시설 자리(차고지 · 주유소 · 주차장 …)와 그 둘레 8m는 산 높이 0, 그 밖은 기울기 0.6까지만
@@ -3240,9 +3292,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         if (m1 - m0 < 4) continue;
         const c = EP(e, (m0 + m1) / 2, 0);
         const y0 = edgeY(e, (m0 + m1) / 2);
-        obox(stat, mats.concrete, c.x, c.z, e.heading, e.median - 0.7, m1 - m0, y0 + ROADY, y0 + ROADY + (e.kind === 'highway' ? 0.95 : 0.7), undefined, pitch);
-        const k = addOB(c.x, c.z, (e.median - 0.6) / 2, (m1 - m0) / 2, e.heading, 'median'); if (e.elevated) { k.lvl = 'hwy'; k.y = y0; }
-        if (e.kind === 'city') obox(stat, mats.yellow, c.x, c.z, e.heading, 0.12, m1 - m0, y0 + 0.7, y0 + 1.3);
+        const low = e.kind !== 'highway' && !e.elevated; // 시내 중앙분리대: 낮은 연석 + 풀밭 (올라갈 수 있음) · 고속도로 · 고가는 방호벽
+        obox(stat, mats.concrete, c.x, c.z, e.heading, e.median - 0.7, m1 - m0, y0 + ROADY, y0 + (low ? 0.2 : ROADY + 0.95), undefined, pitch);
+        if (low && e.median > 1.5 && m1 - m0 > 3) obox(stat, mats.basic, c.x, c.z, e.heading, e.median - 1.2, m1 - m0 - 0.8, y0 + 0.2, y0 + 0.34, 0x4c8a3c, pitch);
+        const k = addOB(c.x, c.z, (e.median - 0.6) / 2, (m1 - m0) / 2, e.heading, 'median'); if (e.elevated) { k.lvl = 'hwy'; k.y = y0; } if (low) k.low = 0.2;
       }
     }
     // 분리 도로 사이 중앙 화단 (같은 이름 반대 방향 길과의 틈) — 다른 길과 겹치는 구간은 비움
@@ -3258,7 +3311,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
           const c = EP(e, (m0 + m1) / 2, -(e.hw + iw / 2));
           obox(stat, mats.concrete, c.x, c.z, e.heading, iw + 0.02, m1 - m0, 0, 0.2);
           if (iw > 1.1 && m1 - m0 > 6) obox(stat, mats.basic, c.x, c.z, e.heading, Math.max(0.4, iw * 2 - 1.2), m1 - m0 - 2, 0.2, 0.75, 0x3f7a35);
-          if (m1 - m0 > 10) addOB(c.x, c.z, Math.max(0.2, iw / 2), (m1 - m0) / 2 - 1, e.heading, 'median');
+          if (m1 - m0 > 10) addOB(c.x, c.z, Math.max(0.2, iw / 2), (m1 - m0) / 2 - 1, e.heading, 'median').low = 0.2; // 낮은 화단 턱: 바퀴로 올라갈 수 있어요
         }
       }
     }
@@ -3485,7 +3538,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     for (const n of NODES) {
       if (!n.signal) continue;
       for (const L of n.inc) {
-        const far = L.len + n.r * 0.85 + 2.5;
+        // 건너편이 좁은 길(1차로)이면 신호 기둥을 5m 더 안쪽으로: 모퉁이를 도는 버스 옆구리에 걸리지 않게
+        const st1 = (n.out || []).find((o) => o !== L.rev && o.dir.x * L.dir.x + o.dir.z * L.dir.z > 0.8), far = L.len + n.r * 0.85 + 2.5 + (st1 && st1.n === 1 && st1.len > 24 ? 5 : 0);
         const outer = L.median / 2 + L.n * LANE_W + 1.6;
         const pp = LP(L, far, outer);
         poles.add(pp.x, 3.6, pp.z, 0, 0.16, 7.2, 0.16);
@@ -4270,17 +4324,19 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     console.info('광주 시설', r);
     // 🚌 노선 기점 차고지: 운행을 시작할 때 첫 정류장 근처에 차고지가 없으면, 그 근처 길가 빈 땅에 작은 차고지를 세워요 (모든 버스는 차고지에서 출발)
     const TDEP = new Map();
-    W.makeTermDepot = (key, name, p, color, pref, maxD = 420) => {
+    W.makeTermDepot = (key, name, p, color, pref, maxD = 420, score = null) => {
       if (TDEP.has(key)) return TDEP.get(key);
       let z = null;
       try {
         const near = W.edges.filter((e) => (e.reg === 'gwangju' || CM) && Math.abs((e.a.x + e.b.x) / 2 - p.x) < maxD + 300 && Math.abs((e.a.z + e.b.z) / 2 - p.z) < maxD + 300);
-        z = placeTermDepot({
-          scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD,
+        // 작은 건물 하나라도 마당에 걸리면 안 돼요 (넓은 간격으로만 보면 창고 · 정자 같은 작은 집을 놓침)
+        const hit = (c, ang, hw, hl) => { const b = []; queryColliders(c.x, c.z, Math.hypot(hw, hl) + 8, b); const s = Math.sin(ang), co = Math.cos(ang); return b.some((k) => { if (k.low || k.tag === 'tree' || k.tag === 'pole') return false; const x = k.cx ?? k.x ?? (k.x0 + k.x1) / 2, zz = k.cz ?? k.z ?? (k.z0 + k.z1) / 2, r = k.t === 2 ? Math.min(k.hx, k.hz) : k.r || 1, dx = x - c.x, dz = zz - c.z; return Math.abs(dx * s + dz * co) < hl + r && Math.abs(dx * co - dz * s) < hw + r; }); };
+        z = placeTermDepot({ hit,
+          scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD, score,
           free: (x, z2) => x > B.x0 + 40 && x < B.x1 - 40 && z2 > B.z0 + 40 && z2 < B.z1 - 40 && T.free(x, z2) && ogFree(x, z2, 1, 1, 0) && terrainH(x, z2) < 1.2,
           mark: (cx, cz, hx, hz, ang) => { T.mark(cx, cz, hx, hz); ogMark(cx, cz, hx + 2, hz + 2, ang, 5); },
         });
-        if (z) { W.zones.push(z); lm(name, (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 30, { place: 'depot' }); }
+        if (z) { W.zones.push(z); lm(name, (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 30, { place: 'depot' }); clearGate(z); }
       } catch (err) { console.warn('기점 차고지', err); z = null; }
       TDEP.set(key, z); return z;
     };
@@ -4738,7 +4794,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     }
     const cones = new Inst(new THREE.ConeGeometry(1, 1, 7), leafMat);
     for (const [x, y, z, s] of pines) {
-      if (terrainH(x, z) < 2) continue; // 시설 자리로 깎인 곳
+      const th = terrainH(x, z); if (th < 2) continue; // 시설 자리로 깎인 곳
+      if (th < 32) addCircle(x, z, 0.3, 'tree'); // 산기슭까지 올라갈 수 있으니 나무에는 부딪혀요
       trunks.add(x, y + 1 * s, z, 0, 0.2 * s, 2 * s, 0.2 * s);
       const c = new THREE.Color().setHSL(0.3 + R() * 0.05, 0.4, 0.2 + R() * 0.08);
       cones.add(x, y + 5 * s, z, 0, 2.6 * s, 7.5 * s, 2.6 * s, c);
@@ -4772,6 +4829,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   poles.build(scene, { cast: true, far: 1000 });
   lampArms.build(scene, { cast: true, far: 1000 });
   W.lampHeads = lampHeads.build(scene, { far: 1400 });
+  try { markCovered(); } catch (err) { console.warn('램프 옆 차로', err); }
+  try { for (const z of W.zones) if (z.yard) clearGate(z); } catch (err) { console.warn('차고지 앞', err); }
   signPoles.build(scene, { cast: true, far: 900 });
   boxes.build(scene, { cast: true, far: 1000 });
   for (const v in speedSigns) speedSigns[v].build(scene, { far: 600 });

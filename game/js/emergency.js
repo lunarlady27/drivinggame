@@ -91,8 +91,8 @@ export class EmergencyMission {
   }
   navTarget() {
     const J = this.job; if (!J || this.done) return null;
-    if (this.state === 'go' || this.state === 'load' || this.state === 'work') return { key: 'ems-g' + this.calls.length, dest: { name: '신고 장소 · ' + J.from.name, x: J.from.curb.x, z: J.from.curb.z, icon: '🚨' } };
-    if (this.state === 'carry') return { key: 'ems-h' + this.calls.length, dest: { name: J.to.name, x: J.to.curb.x, z: J.to.curb.z, icon: '🏥' } };
+    if (this.state === 'go' || this.state === 'load' || this.state === 'work') return { key: 'ems-g' + this.calls.length, dest: { name: '신고 장소 · ' + J.from.name, x: J.from.curb.x, z: J.from.curb.z, link: J.from.curb.link, ls: J.from.curb.s, icon: '🚨' } };
+    if (this.state === 'carry') return { key: 'ems-h' + this.calls.length, dest: { name: J.to.name, x: J.to.curb.x, z: J.to.curb.z, link: J.to.curb.link, ls: J.to.curb.s, icon: '🏥' } };
     return null;
   }
   onImpact(v) { if (this.state === 'carry' && v > 1.5) this.comfort.hit(v > 4 ? 25 : 12, '충돌', this.ctx); }

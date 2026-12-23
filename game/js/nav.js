@@ -353,7 +353,12 @@ export class Nav {
   plan(from, dest, mode = this.mode) {
     const st = this.startLinkAt(from.x, from.z, from.heading);
     if (!st) return null;
-    const goals = this.goalCandidates(dest.x, dest.z, !!dest.hwy);
+    // 🚌 버스 · 트럭은 회전 반경이 커서 길 폭 안에서 유턴을 못 해요 → 유턴 대신 한 블록 돌아서 가는 길을 먼저 (짧은 연결로를 지나 바로 되돌아가는 것도 유턴)
+    const back = (A, B) => A && B && A.dir.x * B.dir.x + A.dir.z * B.dir.z < -0.75, uP = !this.big ? 0 : mode === 'short' ? 1500 : 200;
+    const uT = (P0, A, B) => (uP && (back(A, B) || (A.len < 32 && back(P0, B))) ? uP : 0);
+    // 정류장 · 손님 · 차고지처럼 '길 이쪽 편'이 정해진 곳은 꼭 그 방향 길로 (건너편에 도착하지 않게). 갈 수 없을 때만 가까운 길로
+    const near0 = () => this.goalCandidates(dest.x, dest.z, !!dest.hwy);
+    const goals = dest.link && !dest.noLink ? [{ L: dest.link, s: dest.ls, d: 0, raw: 0 }] : near0();
     const goalOf = new Map(goals.map((g) => [g.L, g]));
     // 같은 링크 앞쪽이면 바로
     const direct = goalOf.get(st.L);
@@ -369,7 +374,7 @@ export class Nav {
     const endCost0 = ((st.L.len - st.s) / Math.max(1, st.L.len)) * this.linkCost(st.L, mode);
     for (const O of st.L.to.out) {
       if (O === st.L.rev && st.L.to.out.length > 1) continue;
-      const c = endCost0 + this.turnCost(turnOf(st.L, O), mode);
+      const c = endCost0 + this.turnCost(turnOf(st.L, O), mode) + uT(null, st.L, O);
       if (!g.has(O) || c < g.get(O)) { g.set(O, c); prev.set(O, st.L); open.push(c + hOf(O), O); }
     }
     let best = null, bestC = 1e18;
@@ -388,11 +393,11 @@ export class Nav {
       const cEnd = c + this.linkCost(L, mode);
       for (const O of L.to.out) {
         if (O === L.rev && L.to.out.length > 1) continue;
-        const nc = cEnd + this.turnCost(turnOf(L, O), mode);
+        const nc = cEnd + this.turnCost(turnOf(L, O), mode) + uT(prev.get(L), L, O);
         if (!g.has(O) || nc < g.get(O)) { g.set(O, nc); prev.set(O, L); open.push(nc + hOf(O), O); }
       }
     }
-    if (!best) return null;
+    if (!best) return dest.link && !dest.noLink ? this.plan(from, { ...dest, noLink: true }, mode) : null;
     const links = [];
     let cur = best.L;
     while (cur && cur !== st.L) { links.unshift(cur); cur = prev.get(cur); }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
+import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
 import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
@@ -271,7 +271,7 @@ function popRects() {
 function busAutoStop(ad, P, sim) {
   const m = G.mission, A = m && m.ai;
   autod.keepRight = false; autod.keep2 = !!(m && m.parked && m.parked.idx === m.idx);
-  autod.busRoute = m && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null;
+  autod.busRoute = m && !m.home && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null; // 회송 중에는 노선이 아니라 차고지 가는 길로
   if (!A || P.spec.type !== 'bus' || !P.obj.doors.length) return;
   if (S.settings.ad && S.settings.ad.stop === false && m.state === 'drive') return; // 정류장은 내가 직접
   const doors = P.obj.doors, front = doors[0], rear = doors[1] || doors[0];
@@ -1361,7 +1361,7 @@ function laneNear(x, z, R = 160) {
   const L = Ls.sort((a, b) => { const qa = lanePos(a, a.n - 1, sOf(a)), qb = lanePos(b, b.n - 1, sOf(b)); return Math.hypot(qa.x - x, qa.z - z) - Math.hypot(qb.x - x, qb.z - z); })[0];
   if (!L) return null;
   const q = lanePos(L, L.n - 1, sOf(L));
-  return { x: q.x, z: q.z, heading: L.heading };
+  return { x: q.x, z: q.z, heading: L.heading, link: L, s: sOf(L) };
 }
 function hubCurb(h) { if (!h.curb) h.curb = laneNear(h.x, h.z, 160) || laneNear(h.x, h.z, 650); return h.curb; }
 function openTickets(hub) {
@@ -1412,8 +1412,12 @@ function toggleAssist(mode) {
   if (P.gearMode !== 'auto' && P.gearMode !== 'D') P.gearMode = 'auto';
   const r0 = roadInfoAt(P.sim.x, P.sim.z, P.sim.level === 'hwy' ? 'hwy' : 'surface'), road = r0 && r0.link ? r0 : null;
   if (mode === 2 && !hasOpt(P.own, 'hda2')) return toast("🤖 자율주행은 '고속도로 주행 보조 2' 옵션이 있어야 해요 — 차고 → 옵션에서 달 수 있어요 (스마트 크루즈 O는 그냥 돼요)", 'warn', 4000);
-  if (mode === 2 && !road) return toast('도로 위에서만 자율주행을 켤 수 있어요', 'warn');
-  autod.engage(mode, P.sim, road);
+  // 차고지 마당: 출입구로 나가서 찻길에 올라타요
+  const yz = mode === 2 && !road && P.sim.level === 'surface' ? (W.zones || []).find((z) => z.yard && P.sim.x > z.x0 - 4 && P.sim.x < z.x1 + 4 && P.sim.z > z.z0 - 4 && P.sim.z < z.z1 + 4) : null;
+  const near = mode === 2 && !road && !yz ? AutoDrive.nearRoad(P.sim) : null;
+  if (mode === 2 && !road && !yz && !near) return toast('도로나 차고지 안에서 자율주행을 켤 수 있어요', 'warn');
+  autod.engage(mode, P.sim, road || near);
+  if (yz) { autod.startYard(yz.yard, true, P.sim); toast(`🅿️ ${yz.name}에서 나갈게요 — 찻길 차를 보내고 들어가요`, 'good', 3000); audio.beep(); return; }
   if (mode === 2 && !(mp3 && mp3.playing)) setTimeout(() => toast('🎵 자율주행 중엔 위쪽 🎵 버튼으로 노래를 들어 보세요', 'info', 3500), 5000);
   if (mode === 2) toast(`🤖 자율주행 시작! ${nav.active ? '내비 경로를 따라가요' : '길을 따라가요 (내비 목적지를 정하면 거기까지 가요)'} · 제한속도 자동 · 깜빡이(Z/X)로 차로 변경 · 느린 차는 알아서 추월 · 브레이크(S)나 U로 끄기`, 'good', 4500);
   else toast(`🚗 스마트 크루즈 켜짐 · ${autod.set}km/h${autod.autoSpd ? ' (제한속도 자동)' : ''} · +/-: 속도 · Y: 제한속도 자동 · T: 차간거리 · S: 끄기${autod.onHwy ? '' : ' · 고속도로에선 구간 속도를 자동 유지'}`, 'good', 3500);
@@ -1906,7 +1910,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, stepSim, queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, THREE, stepSim, obNearest, act: (k) => action(k), startBus2: (id, dir) => startMode('bus', { route: id, dir, cutOk: true }), queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2056,7 +2060,7 @@ function updatePlay(dt) {
     else if (uBrk) { autod.off(); toast('🦶 브레이크를 밟아 운전 보조가 꺼졌어요', 'info', 1600); }
     else {
       { const o = S.settings.ad || {}; autod.style = o.style || 'std'; autod.ofs = +o.ofs || 0; autod.pass = o.pass !== false; if (o.gap !== undefined && autod.gapSet !== o.gap) autod.gapSet = autod.gapI = o.gap; }
-      ad = autod.update(dt, { predict: (a, t, out) => traffic.predict(a, t, out), sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
+      ad = autod.update(dt, { home: G.mission && G.mission.home && G.mission.home.yard, predict: (a, t, out) => traffic.predict(a, t, out), sim, P, cars: traffic.cars, agents: mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []), peds: traffic.peds, nav, simT: G.simT, isBus: P.spec.type === 'bus', hz: hazards });
       if (ad && ad.lost) { toast(ad.lost, ad.done ? 'good' : 'warn', 2500); ad = null; }
       else if (ad && ad.steer !== null && !tl && !tr && !G.wheelHeld) steerT = ad.steer;
       if (globalThis.__adDbg) autod.b0 = ad ? +ad.brake.toFixed(2) : -1;
@@ -2335,6 +2339,7 @@ function updatePlay(dt) {
   // ---- 내비 · 버스 운영 정산 ----
   missionNav();
   const pose = app.playerPose();
+  nav.big = !P.onFoot && P.len > 8;
   const ni = nav.update(dt, { ...pose, kmh: P.onFoot ? 0 : sim.kmh }, { camPos: camera.position });
   G.navInfo = ni;
   if (G.frame % 6 === 0) { updateNavHud(ni); updateAssistHud(); }
@@ -2570,11 +2575,15 @@ function syncPlayerModel(dt, blinkOn = false) {
   const fx = Math.sin(sim.heading) * P.len / 2, fz = Math.cos(sim.heading) * P.len / 2;
   const yf = levelAt(sim.x + fx, sim.z + fz, sim.level).y, yr = levelAt(sim.x - fx, sim.z - fz, sim.level).y;
   const slope = Math.abs(yf - yr) > 0.25 ? -Math.atan((yf - yr) / P.len) : 0;
-  o.group.position.set(sim.x, P.y, sim.z);
+  // 🛞 연석 · 화단 턱 · 보도: 앞바퀴와 뒷바퀴가 밟은 높이만큼 차가 올라가고 기울어요
+  { const on = sim.level === 'surface' && Math.abs(P.y) < 60, ax = Math.sin(sim.heading) * sim.wb / 2, az = Math.cos(sim.heading) * sim.wb / 2, sF = on ? stepY(sim.x + ax, sim.z + az) : 0, sR = on ? stepY(sim.x - ax, sim.z - az) : 0;
+    if (dt && Math.abs(sF - (P.sF0 || 0)) > 0.08 && Math.abs(sim.vl) > 0.4) { const k = Math.min(1.6, 0.35 + Math.abs(sim.kmh) / 28); if (!(P.bumpT > 0)) { P.bumpT = 0.4; P.bumpAmp = k; audio.bump(); G.shake = Math.max(G.shake || 0, k * 0.4); } if (sF > (P.sF0 || 0)) { sim.vx *= 0.93; sim.vz *= 0.93; sim.vl *= 0.93; } }
+    P.sF0 = sF; const q = dt ? Math.min(1, dt * (5 + Math.abs(sim.vl) * 2.5)) : 1; P.stF = lerp(P.stF || 0, sF, q); P.stR = lerp(P.stR || 0, sR, q); }
+  o.group.position.set(sim.x, P.y + (P.stF + P.stR) / 2, sim.z);
   o.group.rotation.order = 'YXZ';
   o.group.rotation.y = sim.heading;
   P.slope = lerp(P.slope || 0, slope, dt ? Math.min(1, dt * 10) : 1);
-  o.group.rotation.x = P.slope;
+  o.group.rotation.x = P.slope - Math.atan((P.stF - P.stR) / sim.wb);
   const bump = (P.bumpT > 0 ? Math.sin((0.4 - P.bumpT) * 16) * 0.025 * (P.bumpAmp || 1) : 0) + (G.sinkT ? 0.25 : 0);
   o.body.rotation.x = sim.pitch + bump;
   o.body.rotation.z = sim.rollA + (o.kneel || 0) * 0.02;
@@ -3138,7 +3147,7 @@ function busRoutePlan(m, from) {
   const R = m.route, st = m.stop;
   const sl = nav.startLinkAt(from.x, from.z, from.heading);
   const gi = R.links.indexOf(st.link);
-  const dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z };
+  const dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, link: st.link, ls: st.s };
   if (sl && gi >= 0) {
     const n = R.links.length;
     let bestK = -1, bestD = 1e9;
@@ -3157,10 +3166,10 @@ function missionNav() {
   if (nav.active && !nav.auto) return;
   let key = null, dest = null, routeFn = null;
   if (m instanceof BusRouteMission && !m.done && m.home) {
-    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true };
+    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : {}) };
   } else if (m instanceof BusRouteMission && !m.done) {
     const st = m.stop; key = 'bus:' + m.idx;
-    dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true };
+    dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true, link: st.link, ls: st.s };
     routeFn = (from) => busRoutePlan(m, from);
   } else if (m instanceof CheckpointMission && !m.done && m.cps && m.cps[m.idx]) {
     const cp = m.cps[m.idx]; key = 'cp:' + m.kind + m.idx;

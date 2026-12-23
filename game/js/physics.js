@@ -1,7 +1,7 @@
 import { hasOpt } from './state.js';
 import { ptPerf } from './data.js';
 import { clamp, lerp } from './util.js';
-import { queryColliders, blocked, obNearest, spill } from './world.js';
+import { queryColliders, blocked, obNearest, spill, groundY } from './world.js';
 import { WARP, warpGrad } from './warp.js';
 
 const G = 9.81;
@@ -200,6 +200,9 @@ export class VehicleSim {
     if (WARP.on) {
       const g2 = warpGrad(this.x, this.z, 4); this.slope = g2[0] * Math.sin(this.heading) + g2[1] * Math.cos(this.heading);
       if (Math.abs(vl) > 0.5) a -= G * this.slope * 0.8;
+    } else if (this.level === 'surface') { // 언덕
+      const q = groundY(this.x, this.z); this.slope = q > 0.4 ? (groundY(this.x + fx * 3, this.z + fz * 3) - groundY(this.x - fx * 3, this.z - fz * 3)) / 6 : 0;
+      if (Math.abs(vl) > 0.5) a -= G * this.slope * 0.8;
     } else this.slope = 0;
     let decel = brake * this.brakeDecel * (globalThis.__brakeMul || 1) * Math.min(1, grip + 0.2); // 🛑 설정의 브레이크 세기
     if (inp.handbrake) decel += 5.5 * grip;
@@ -293,6 +296,7 @@ export class VehicleSim {
         queryColliders(cx, cz, r + 1, _cands);
         for (const k of _cands) {
           if (!this.hits(k)) continue;
+          if (k.low) continue; // 낮은 연석 · 화단: 막지 않고 바퀴가 올라감 (높이는 stepY)
           if (spill(k, cx, cz, r, this.level === 'hwy')) continue;
           this.hitK = k; // 마지막으로 살펴본 고정물 (사고 기록용)
           let nx, nz, d;
