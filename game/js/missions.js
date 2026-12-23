@@ -571,21 +571,17 @@ export class BusRouteMission {
     if (this.home) return `🅿️ 회송 중 — ${this.home.name}까지 ${Math.round(this.homeD || 0)}m (내비를 따라가요)`;
     const info = ctx.road;
     const R = this.route;
-    if (!info || !info.link) return '노선 경로로 돌아가세요 (미니맵의 노선 색 선을 따라가요)';
+    if (!info || !info.link) return '노선 경로로 돌아가세요 (지도의 노선 색 선을 따라가요)';
     const k = R.links.indexOf(info.link);
-    if (k < 0) return '노선을 벗어났어요! 미니맵의 노선 색 선으로 돌아가세요';
+    if (k < 0) return '노선을 벗어났어요! 지도의 노선 색 선으로 돌아가세요';
     if (info.link.cbus && info.lane !== 0) return '🔴 1차로(빨간 중앙버스전용차로)로 들어가세요 — 정류장이 도로 가운데 섬에 있어요';
-    if (!info.link.cbus && info.lane !== info.link.n - 1 && info.link.n > 1) {
-      const toEnd = info.link.s1 - (info.s || 0);
-      const nx = R.links[(k + 1) % R.links.length];
-      const cr = info.link.dir.x * nx.dir.z - info.link.dir.z * nx.dir.x;
-      if (cr < 0) return `${Math.round(toEnd)}m 앞 교차로에서 ⬅ 좌회전 (1차로로)`;
-      return '오른쪽 끝 차로(버스전용차로)로 주행하세요';
-    }
-    const nx = R.links[(k + 1) % R.links.length];
-    const cr = info.link.dir.x * nx.dir.z - info.link.dir.z * nx.dir.x;
-    const toEnd = Math.round(info.link.s1 - (info.s || 0));
-    return cr < 0 ? `${toEnd}m 앞 교차로에서 ⬅ 좌회전` : cr > 0 ? `${toEnd}m 앞 교차로에서 우회전 ➡` : `${toEnd}m 앞 교차로 ⬆ 직진`;
+    // 회전 안내는 내비와 똑같이 (길이 살짝 굽은 것을 좌회전으로 말하지 않게)
+    const ni = ctx.navInfo && ctx.navInfo(), t = ni && ni.m, far = ni ? ni.dNext : 1e9, m = (d) => (d < 1000 ? Math.max(10, Math.round(d / 10) * 10) + 'm' : (d / 1000).toFixed(1) + 'km');
+    const left = t && (t.t === 'L' || t.t === 'U' || t.t === 'KL'), right = t && (t.t === 'R' || t.t === 'KR');
+    if (left && far < 300) return `${m(far)} 앞 교차로에서 ⬅ ${t.t === 'U' ? '유턴' : '좌회전'}${!info.link.cbus && info.link.n > 1 && info.lane !== 0 ? ' (1차로로)' : ''}`;
+    if (!info.link.cbus && info.lane !== info.link.n - 1 && info.link.n > 1) return '오른쪽 끝 차로(버스전용차로)로 주행하세요';
+    if (left || right) return `${m(far)} 앞 교차로에서 ${left ? '⬅ ' + (t.t === 'U' ? '유턴' : '좌회전') : '우회전 ➡'}`;
+    return t && t.t === 'G' ? `${m(far)} 앞 정류장까지 ⬆ 직진` : '⬆ 직진하세요';
   }
   serve(departed) {
     const ctx = this.ctx, st = this.stop;

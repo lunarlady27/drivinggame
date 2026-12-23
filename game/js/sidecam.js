@@ -93,7 +93,7 @@ export class SideCam {
     if (this.mode === 'side') {
       const L = st.side < 0, w = L ? this.watch.l : this.watch.r, warn = w ? 1 : 0, spots = [];
       if (H.cluster) spots.push([H.cluster.mesh, L ? H.cluster.cam.L : H.cluster.cam.R, { r: 0.09, col: H.cluster.col }, 'cluster']);
-      if (H.tablet) spots.push([H.tablet, [0, 0, 1, 1], { r: 0.05, bez: 0.012, lift: 0.0025 }, 'tablet']);
+      if (H.tablet) spots.push([H.tablet, [0.59, 0.012, 0.994, 0.988], { r: 0.05, bez: 0.012, lift: 0.0025 }, 'tablet']); // 오른쪽 칸만 — 왼쪽 내비는 늘 보여요
       if (!spots.length && H.hu) spots.push([H.hu, L ? [0.012, 0.03, 0.49, 0.97] : [0.51, 0.03, 0.988, 0.97], { r: 0.05, lift: 0.004 }, 'hu']);
       if (!spots.length && st.popup) spots.push([this.overlay, st.popup, { r: 0.085, bez: 0.045 }, 'popup']);
       spots.forEach(([h, r, o, nm], i) => { const p = this.pane(i, 'side'); this.attach(p, h, r, { ...o, flip: true, kind: 'side' }); p.u.uWarn.value += ((warn ? 1 : 0) - p.u.uWarn.value) * Math.min(1, dt * 12); this.labSide(p, L, w, P); this.where += nm + ' '; });

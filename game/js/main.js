@@ -346,7 +346,7 @@ function layoutMirrors() {
   const spots = bus ? [[innerWidth * 0.06 + w / 2, innerHeight * 0.47, 0], [innerWidth * 0.06 + w * 1.5 + 6, innerHeight * 0.47, 1]] : [[innerWidth * 0.18, innerHeight * 0.44, 0], [innerWidth * 0.84, innerHeight * 0.56, 1]];
   if (bus) { const bp = document.getElementById('blinkpad'), r = bp && bp.offsetParent ? bp.getBoundingClientRect() : null; if (r && r.height) for (const q of spots) q[1] = Math.max(q[1], innerHeight - r.top + 12 + h / 2); }
   // 작은 어라운드뷰: 미니맵 오른쪽 · 문 카메라: 거울 옆
-  const az = Math.min(170, innerHeight * 0.22), mm = document.getElementById('minimap'), mr = mm ? mm.getBoundingClientRect() : { right: 280, bottom: innerHeight - 20 };
+  const az = Math.min(170, innerHeight * 0.22), mm = document.getElementById('minimap'), mr = mm && document.body.classList.contains('tabnav') && document.body.classList.contains('pads') ? { left: innerWidth - 4, right: innerWidth - 4, top: 64, bottom: 64, width: 1 } : mm ? mm.getBoundingClientRect() : { right: 280, bottom: innerHeight - 20 };
   const mmTop = mr.width && mr.top < innerHeight * 0.4; // 패드: 미니맵이 위쪽 → 어라운드뷰는 미니맵 왼쪽, 같은 높이
   const ax = mmTop ? mr.left - 10 - az / 2 : Math.max(mr.right, 200) + 10 + az / 2, ay = mmTop ? innerHeight - mr.top - az / 2 : innerHeight - (mr.bottom || innerHeight - 20) + az / 2;
   paneQuads.around.scale.set(az, az, 1); paneQuads.around.position.set(ax, ay, 0); paneFrames.around.scale.set(az + 6, az + 6, 1); paneFrames.around.position.set(ax, ay, -0.5);
@@ -752,6 +752,7 @@ function onSpeedCamera(c, kmh) {
   audio.beep && audio.beep();
   fine(amt, `📸 과속 단속 카메라! 제한 ${c.limit}km/h · ${Math.round(kmh)}km/h (+${over})`);
 }
+$('#bigmap').addEventListener('click', () => toggleBigMap(false)); // 지도를 누르면 닫혀요
 function toggleBigMap(on) { G.bigMap = on; G.bigMapNow = on; $('#bigmap').classList.toggle('hidden', !on); } // 열자마자 바로 그림 (느린 기기에서 빈 지도가 잠깐 보이지 않게)
 
 $('#btn-pause').onclick = () => pause();
@@ -1154,7 +1155,8 @@ $('#p-photo').onclick = () => { resume(); setTimeout(() => photo.open(), 50); };
 // 마우스로 둘러보기 / 확대
 const cv = renderer.domElement;
 let drag = null;
-cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+let tap = null; // 톡 누르기 (끌지 않고 떼기)
+cv.addEventListener('pointerdown', (e) => { tap = { x: e.clientX, y: e.clientY, t: performance.now() }; drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
@@ -1162,7 +1164,13 @@ cv.addEventListener('pointermove', (e) => {
   else { G.lookYaw -= dx * 0.005; G.lookPitch = clamp(G.lookPitch - dy * 0.004, -0.9, 0.7); }
   G.lastLook = performance.now();
 });
-cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('pointerup', (e) => {
+  drag = null; const t = tap; tap = null;
+  if (!t || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 9 || performance.now() - t.t > 450) return;
+  if (G.bigMap) { toggleBigMap(false); return; }
+  if (!document.body.classList.contains('tabnav') || G.state !== 'play') return;
+  const q = view.rect(G.P.obj.tablet.mesh, camera, 0); if (q && t.x >= q[0] && t.x <= q[0] + q[2] && t.y >= q[1] && t.y <= q[1] + q[3]) toggleBigMap(true); // 태블릿을 누르면 큰 지도
+});
 cv.addEventListener('wheel', (e) => { G.zoom = clamp(G.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.45, 3); }, { passive: true });
 
 // ===================== 운전석 버튼 · 기어 · 페달 · 핸들 =====================
@@ -1497,6 +1505,7 @@ const ctx = {
   stampFx: (s, n, N) => stampFx(s, n, N),
   get inGwangju() { return true; },
   get road() { return G.road; },
+  navInfo: () => (nav && nav.active ? G.navInfo : null),
   get traffic() { return traffic; },
   get input() { return { handbrake: key('Space') || (G.P && G.P.park) }; },
   // 자유 주행의 '새 장소 찾기' 카드는 화면을 가려서 숨김 (찾으면 알림으로만)
@@ -1988,6 +1997,7 @@ function updatePlay(dt) {
       sky: { clear: '☀️ 맑음', cloudy: '☁️ 흐림', rain: '🌧️ 비', storm: '⛈️ 폭우', snow: '❄️ 눈', fog: '🌫️ 안개' }[env.weather] || '', temp: Math.round({ snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF)),
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
+      dest: !I && G.navInfo ? { name: G.navInfo.dest.name, rem: fmtDist(G.navInfo.remain), eta: (() => { const t = (h + G.navInfo.tRemain / 3600) % 24; return `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`; })() } : null,
     });
   }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
@@ -2283,6 +2293,7 @@ function updatePlay(dt) {
   missionNav();
   const pose = app.playerPose();
   const ni = nav.update(dt, { ...pose, kmh: P.onFoot ? 0 : sim.kmh }, { camPos: camera.position });
+  G.navInfo = ni;
   if (G.frame % 6 === 0) { updateNavHud(ni); updateAssistHud(); }
   if (G.frame % 3 === 0) updateHudProj(ni);
   { const cn = CAMS[G.camMode][0]; nav.updateAR({ x: pose.x, z: pose.z }, !P.onFoot && nav.show3D && (cn === 'driver' || cn === 'interior')); }
@@ -2676,6 +2687,7 @@ function updateCamera(dt) {
     let vf = name === 'driver' ? (isBus ? 82 : 76) : 75;
     if (camera.aspect > 1.75) { const hf = (isBus ? 108 : 100) * Math.PI / 180; vf = Math.max(isBus ? 56 : 52, Math.min(vf, 2 * Math.atan(Math.tan(hf / 2) / camera.aspect) * 180 / Math.PI)); }
     camera.near = 0.05; camera.fov = vf / Math.sqrt(name === 'driver' ? G.zoom : 1);
+    if (isBus && name === 'driver' && o.tablet && o.tablet.fit) o.tablet.fit(o.driverEye, wide + (o.defaultPitch ?? -0.08) - (G.dashLift || 0), Math.tan(vf * Math.PI / 360) * camera.aspect); // 화면이 좁아도 태블릿이 다 보이게
   } else if (name === 'svm') {
     // 서라운드 뷰: 차 위에서 내려다보기
     const h = (isBus ? 26 : 13) * G.zoom;
@@ -2857,7 +2869,7 @@ addEventListener('resize', () => {
 // ===================== HUD =====================
 const speedo = $('#speedo'), sg = speedo.getContext('2d');
 const SPD_SC = Math.max(2, Math.min(3, Math.ceil(devicePixelRatio || 1))); speedo.width = 300 * SPD_SC; speedo.height = 230 * SPD_SC; // 화면 픽셀에 맞춰 선명하게 (태블릿에서 흐릿하던 문제)
-const mini = $('#minimap'), mg = mini.getContext('2d');
+const mini = $('#minimap'), mg0 = mini.getContext('2d');
 // ⛰️ 해발 높이 · 오르막/내리막 (광주 실제 고도) — 길 이름 옆에 작게
 function altTxt() {
   if (!WARP.on || !G.P) return '';
@@ -3059,7 +3071,13 @@ function updateHud(dt) {
   sg.font = '700 15px "Noto Sans KR", sans-serif'; sg.fillStyle = '#9fb3c0'; sg.textAlign = 'right';
   sg.fillText(P.spec.ev ? '출력' : 'RPM', bx - 8, h - 24); sg.fillText(P.spec.ev ? '배터리' : '연료', bx - 8, h - 8);
   // 미니맵
-  if (G.frame % 2 === 0) drawMinimap();
+  {
+    const bn = busNavOn(), hb = document.body.classList;
+    if (hb.contains('tabnav') !== bn) { hb.toggle('tabnav', bn); G.scRect = null; layoutMirrors(); }
+    const tb = P.obj && P.obj.tablet; if (tb && tb.mmat && G.frame % 30 === 1) { const v = 1 - 0.3 * env.nightF; tb.mmat.color.setScalar(v); tb.mat.color.setScalar(1 - 0.12 * env.nightF); } // 밤에는 눈부시지 않게
+    if (bn) { if (G.frame % (Q === 'low' ? 6 : 3) === 1) drawBusNav(); } // 화면 위 지도는 안 그려요 (그만큼 가벼움)
+    else { if (G.frame % 2 === 0) drawMinimap(); if (tb && tb.mg && !P.onFoot && G.frame % 40 === 21) drawBusNav(); }
+  }
   if (G.bigMap && (G.bigMapNow || G.frame % 10 === 0)) {
     G.bigMapNow = false;
     const bm = $('#bigmap-canvas');
@@ -3211,20 +3229,37 @@ function laneIcon(k) {
   const parts = { L: [L], LS: [L, S2], S: [S2], SR: [S2, R], R: [R] }[k] || [S2];
   return `<svg viewBox="0 0 40 40">${parts.join('')}</svg>`;
 }
-function drawMinimap() {
+// 🧭 버스 운전석: 내비 · 지도를 화면 위 카드 대신 늘 오른쪽 태블릿에
+function busNavOn() {
+  const P = G.P; return !!(P && P.obj && P.obj.tablet && P.obj.tablet.mg && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver' && S.settings.tabNav !== false && !G.photo && !G.demo && (G.state === 'play' || G.state === 'pause') && !(transit && transit.riding) && !(G.mission instanceof DuoMission));
+}
+function drawBusNav() {
+  const T = G.P.obj.tablet, U = 270, P = G.P; paintMap(T.mg, U, U, T.mcv.width / U, 0.7);
+  const i = G.navInfo, m = i && i.m, m2 = i && i.m2; let n = null;
+  if (m) {
+    const d = fmtDist(i.dNext), t = m.toHwy || m.offHwy ? (m.t === 'S' ? 'R' : m.t) : m.t;
+    n = { t, num: d.replace(/[^0-9.]/g, ''), unit: d.replace(/[0-9.]/g, '').trim(), word: m.t === 'G' ? (G.mission && G.mission.route ? (G.mission.home ? '차고지' : '정류장') : '목적지') : m.toHwy ? '고속도로 진입' : m.offHwy ? '고속도로 출구' : TURN_WORD[m.t] || '', road: m.t === 'G' ? i.dest.name.replace(/ 정류장$/, '') : m.road || '',
+      soon: i.dNext < 120, prog: i.dNext < 300 ? clamp(1 - i.dNext / 300, 0, 1) : 0, lanes: i.lanes && i.dNext < 500 ? i.lanes : null, t2: m2 && m2.at - m.at < 400 ? m2.t : null, d2: m2 ? fmtDist(m2.at - m.at) : '' };
+  }
+  const lim = G.road && G.road.limit, ca = nav.camAhead;
+  T.navOver(n, { limit: lim || 0, over: lim && Math.abs(P.sim.kmh) > lim + 3, cam: ca ? { d: fmtDist(ca.d) } : null, road: (G.road && G.road.name) || '' });
+}
+function drawMinimap() { paintMap(mg0, mini.width, mini.height, 1); }
+// 지도 한 장: mg(그릴 곳), w · h(칸), K(칸당 화소), Z(멀리 보기 배율)
+function paintMap(mg, w, h, K = 1, Z = 1) {
   // 🗺️ 요즘 내비 모양: 모서리가 둥근 네모 · 밝은 지도 · 가는 방향이 위 · 내 차는 아래쪽 (앞길이 더 많이 보이게)
   const P = G.P, sim = P.sim;
-  const w = mini.width, h = mini.height, cx = w / 2, cy = h * 0.64;
+  const cx = w / 2, cy = h * (K > 1 ? 0.72 : 0.64);
   const px = P.onFoot ? P.px : sim.x, pz = P.onFoot ? P.pz : sim.z;
   const th = CAMS[G.camMode][0] === 'free' ? G.free.yaw : P.onFoot ? G.camHeading + G.lookYaw : sim.heading;
-  const s = w / 520 * (sim.kmh > 70 ? 0.7 : 1);
+  const s = w / 520 * (sim.kmh > 70 ? 0.7 : 1) * (Z === 1 ? 1 : 1 / Z * 0.9);
   const c = Math.cos(th), sn = Math.sin(th);
   const a = -s * c, b = -s * sn, cc = s * sn, d = -s * c;
-  mg.setTransform(1, 0, 0, 1, 0, 0);
+  mg.setTransform(K, 0, 0, K, 0, 0);
   mg.clearRect(0, 0, w, h);
   mg.fillStyle = MAPC.land; mg.fillRect(0, 0, w, h);
   mg.save();
-  mg.setTransform(a, b, cc, d, cx - (a * px + cc * pz), cy - (b * px + d * pz));
+  mg.setTransform(a * K, b * K, cc * K, d * K, (cx - (a * px + cc * pz)) * K, (cy - (b * px + d * pz)) * K);
   mg.lineCap = 'round'; mg.lineJoin = 'round';
   {
     const bm = basemap(), B = W.bounds;
@@ -3276,7 +3311,7 @@ function drawMinimap() {
     }
   }
   for (const z of W.zones) if (z.type === 'fuel' || z.type === 'ev') { mg.fillStyle = z.type === 'ev' ? '#2f8ae6' : '#f2742b'; mg.strokeStyle = '#fff'; mg.lineWidth = 2.5; mg.beginPath(); mg.arc((z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 7, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
-  mg.setTransform(1, 0, 0, 1, 0, 0);
+  mg.setTransform(K, 0, 0, K, 0, 0);
   // 화면 밖에 있는 것은 테두리에 화살표로 (네모 안쪽으로 당겨서)
   const edge = (wx, wz, m) => {
     let sx = a * (wx - px) + cc * (wz - pz), sy = b * (wx - px) + d * (wz - pz);

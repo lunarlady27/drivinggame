@@ -1877,3 +1877,8 @@ body.pads #ctrlbar button.blink { display: none; }
 body.pads.onfoot #blinkpad { display: none; }
 /* 아주 낮은 화면(휴대폰 가로): 모드 고르기를 '바로 출발' 오른쪽으로 (버튼을 가리지 않게) */
 @media (max-height: 460px) and (min-width: 641px) { .t5-mode { left: 262px; bottom: 134px; width: 270px; } }
+
+/* 🧭 버스 운전석: 내비 · 지도 · 단속 알림은 모두 태블릿 안에 (화면 위 카드는 숨겨서 앞유리가 넓게 보여요) */
+body.tabnav #navui, body.tabnav.navside #navui:not(.hidden), body.tabnav #nav-bar, body.tabnav #minimap, body.tabnav #camwarn, body.tabnav #speedo { display: none !important; }
+#bigmap { cursor: pointer; pointer-events: auto; }
+body.tabnav:not(.short) #adas { right: 14px; bottom: auto; top: 70px; } /* 지도가 태블릿으로 갔으니 오른쪽 위 빈자리로 (태블릿을 가리지 않게) */

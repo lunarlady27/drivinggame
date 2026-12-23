@@ -8,7 +8,7 @@ HP_I18N.add({
     '내비게이션 (N)': 'Navigation (N)', '🧭 내비': '🧭 Nav', '스마트 크루즈 컨트롤 (O)': 'Smart cruise control (O)', '자율주행 (U)': 'Autopilot (U)',
     '🤖 자율주행': '🤖 Autopilot', '카메라 바꾸기 (C)': 'Change camera (C)', '도움말': 'Help', '일시정지': 'Pause', '남은 거리': 'Distance left',
     '도착': 'Arrival', '안내 종료': 'End guidance', '📷 과속 단속': '📷 Speed camera', '메시지를 입력하고 Enter': 'Type a message and press Enter',
-    'Tab을 떼면 닫혀요 · N: 내비 목적지 설정': 'Release Tab to close · N: set nav destination',
+    '지도를 누르면 닫혀요 · N: 내비 목적지 설정': 'Tap the map to close · N: set nav destination',
     '왼쪽 깜빡이 (Z)': 'Left signal (Z)', '와이퍼 (K)': 'Wipers (K)', '실내등 (J)': 'Cabin light (J)', '앞문 (1)': 'Front door (1)', '뒷문 (2)': 'Rear door (2)',
     '오른쪽 깜빡이 (X)': 'Right signal (X)', '시동 (I)': 'Ignition (I)', '사이드브레이크 (B)': 'Parking brake (B)', '전조등 (L)': 'Headlights (L)',
     '정비·차고': 'Service · Garage', '사이드미러 (M)': 'Side mirrors (M)', '더 보기': 'More', '비상등 (V)': 'Hazards (V)', '경적 (H)': 'Horn (H)',
@@ -110,7 +110,7 @@ HP_I18N.add({
     '— 타고 내릴 승객이 없어 통과': '— nobody to pick up, passing', '승객이 다 타거나 내리기 전에 출발했어요': 'You left before everyone got on or off',
     '환승입니다': 'Transfer', '감사합니다': 'Thank you', '승객이 모두 타고 내렸어요. 문을 닫고(1, 2) 출발하세요': 'Everyone is on and off. Close the doors (1, 2) and go',
     '1: 앞문 열기 (승차)': '1: Open front door (boarding)', '2: 뒷문 열기 (하차)': '2: Open rear door (alighting)', '다음 정류장': 'Next stop', '🧍 대기': '🧍 Waiting',
-    '· 🚌 탑승': '· 🚌 On board', '🔔 하차벨': '🔔 Stop bell', '노선을 벗어났어요! 미니맵의 노선 색 선으로 돌아가세요': 'Off route! Return to the colored line on the minimap',
+    '· 🚌 탑승': '· 🚌 On board', '🔔 하차벨': '🔔 Stop bell', '노선을 벗어났어요! 지도의 노선 색 선으로 돌아가세요': 'Off route! Return to the colored line on the minimap',
     '오른쪽 끝 차로(버스전용차로)로 주행하세요': 'Use the far-right lane (bus lane)', '정류장 운행 완료': 'stops served', '운행 완료 보너스': 'Completion bonus', '완료!': 'Complete!',
     '노선': 'Route', '정차한 정류장': 'Stops served', '승차 승객': 'Boarded', '하차 승객': 'Alighted', '평균 정차 정확도': 'Avg. stop accuracy',
     '승객 만족도': 'Passenger satisfaction', '벌금': 'Fines', '번 돈': 'Earned', '안전운행 · 광주 시내버스': 'Drive safely · City Bus', '고속도로 · 제2순환도로 주행': 'Highway · Ring Road 2',
@@ -584,8 +584,10 @@ HP_I18N.add({
     '⚡ 급행·좌석은 주요 정류장에만 서요.': '⚡ Express and seat buses stop only at major stops.', '· 정류장': '· stops', '곳 ·': '·', '· 옵션': '· options', '에': '',
     '버스 운전 모드에서는 회사 버스를 무료로 운행할 수 있어요!': 'In bus mode you can drive company buses for free!', '도착 정보': 'Arrivals', '· 신호': '· signals', '🧭 안내 시작 ': '🧭 Start',
     'm 앞 교차로에서 ⬅ 좌회전 (1차로로)': 'm: turn left ⬅ at the junction (lane 1)', 'm 앞 교차로에서 ⬅ 좌회전': 'm: turn left ⬅ at the junction', 'm 앞 교차로에서 우회전 ➡': 'm: turn right ➡ at the junction',
+    'm 앞 정류장까지 ⬆ 직진': 'm straight to the stop ⬆', '⬆ 직진하세요': '⬆ Go straight',
     'm 앞 교차로 ⬆ 직진': 'm: straight ahead ⬆', '정류장 운행 완료 ': 'stops served', '다음:': 'Next:', '약': '~', '구매 후 남는 돈': 'Money after purchase', '정차': 'Stop',
     // 실제 차 이름 · 트림 · 선택품목
+    '운행 노선 없음': 'No route', '회송 · 자유 운행': 'Not in service', '배차실': 'Dispatch', 
     '현대': 'Hyundai', '기아': 'Kia', '제네시스': 'Genesis', '벤츠': 'Mercedes-Benz', '테슬라': 'Tesla', 'KGM 커머셜': 'KGM Commercial', '아반떼': 'Avante', '쏘나타 디 엣지': 'Sonata The Edge', '그랜저': 'Grandeur', '그랜저 (이전형)': 'Grandeur (previous)', '아이오닉 5': 'Ioniq 5', '더 뉴 아이오닉 6': 'The new Ioniq 6', '코나': 'Kona', '투싼': 'Tucson', '싼타페': 'Santa Fe', '캐스퍼': 'Casper', '캐스퍼 일렉트릭': 'Casper Electric', '아이오닉 9': 'Ioniq 9', '스타리아 투어러 9인승': 'Staria Tourer 9-seat', '팰리세이드': 'Palisade', '아반떼 N': 'Avante N', '아이오닉 6 N': 'Ioniq 6 N', '모닝': 'Morning', '레이': 'Ray', '레이 EV': 'Ray EV', '니로 하이브리드': 'Niro Hybrid', '셀토스': 'Seltos', '스포티지': 'Sportage', '쏘렌토': 'Sorento', '카니발': 'Carnival', '타스만': 'Tasman', '스팅어': 'Stinger', 'PV5 카고': 'PV5 Cargo', '무쏘 EV': 'Musso EV', 'GV60 마그마': 'GV60 Magma', 'A클래스': 'A-Class', 'C클래스': 'C-Class', 'E클래스': 'E-Class', 'S클래스': 'S-Class', 'G클래스': 'G-Class', 'V클래스': 'V-Class', '모델 3': 'Model 3', '모델 3 퍼포먼스': 'Model 3 Performance', '모델 Y': 'Model Y', '모델 Y L': 'Model Y L', '사이버트럭': 'Cybertruck', '사이버트럭 사이버비스트': 'Cybertruck Cyberbeast', '로드스터 (2세대)': 'Roadster (2nd gen)', '트렌디': 'Trendy', '노블레스': 'Noblesse', '노블레스 라이트': 'Noblesse Light', '베스트 셀렉션': 'Best Selection', '블랙 잉크': 'Black Ink', '시그니처 블랙': 'Signature Black', '드라이브 와이즈': 'Drive Wise', '모니터링': 'Monitoring', '모니터링 팩': 'Monitoring pack', 'HUD + 빌트인 캠 2': 'HUD + Built-in Cam 2', '듀얼 선루프': 'Dual sunroof', '파노라마 선루프': 'Panoramic sunroof', '스마트 커넥트': 'Smart Connect', '스타일': 'Style', '컴포트': 'Comfort',
     // 카드 · 회사 이름
     '한빛 모터스': 'Hanbit Motors', '소라': 'Sora', '벨덴': 'Velden', '제니스': 'Zenith', '슈테른': 'Stern', '한빛 상용': 'Hanbit Commercial', '케이모빌': 'K-Mobil', '노르트': 'Nord',
