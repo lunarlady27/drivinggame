@@ -1,6 +1,6 @@
 // 스마트 크루즈 컨트롤(SCC) · 고속도로 주행 보조(HDA) · 자율주행
 // mode 0: 꺼짐 · 1: SCC(설정 속도 + 앞차 거리 유지) · 2: 자율주행(차선 유지 + 길 따라가기 + 신호 정지 + 내비 경로)
-import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap } from './world.js';
+import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap, clearAlong } from './world.js';
 import { clamp, angDiff } from './util.js';
 import { scanPath, arcPath, needDecel, staticHit } from './guard.js';
 
@@ -150,18 +150,19 @@ export class AutoDrive {
   tryLoop(sim, P, L, roadS, nav, simT) {
     if (P.len < 8 || roadS < L.s1 - 9 || L.edge.elevated || L.edge.ramp || L.edge.kind === 'highway' || this.loopL === L) return false;
     let K = L, sum = 0, mid = 0, N = null; const rk = this.rk;
-    for (let q = 0; q < 5; q++) { const nx = this.nextLink(K, nav); if (!nx || (K.to.signal && (K === L ? signalState(L.to, L.axis, simT).l !== 'G' : !(K.from.signal && K.len < 32))) || nx.edge.elevated || nx.edge.ramp) break; sum += angDiff(K.heading, nx.heading); if (Math.abs(sum) > 2.3) { N = nx; break; } mid += nx.len; if (mid > 46) break; K = nx; }
+    for (let q = 0; q < 5; q++) { const nx = this.nextLink(K, nav); if (!nx || (K.to.signal && !(K.from.signal && K.len < 32) && (K !== L || signalState(L.to, L.axis, simT)[angDiff(L.heading, nx.heading) > 0.5 ? 'l' : 's'] !== 'G')) || nx.edge.elevated || nx.edge.ramp) break; sum += angDiff(K.heading, nx.heading); if (Math.abs(sum) > 2.3) { N = nx; break; } mid += nx.len; if (mid > 46) break; K = nx; }
     this.rk = rk; if (!N) { if (!L.to.signal) this.loopL = L; return false; }
     this.loopL = L;
     const R = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.04, a = { x: sim.x, z: sim.z, h: sim.heading }; let best = null;
     for (let e = 1; e < 34 && N.s0 + e < N.s1 - 1; e += 4) {
       const p = lanePos(N, N.n - 1, N.s0 + e, {});
       for (const w of arcWays(a, { x: p.x, z: p.z, h: N.heading }, R)) {
-        let c = w.len + e * 0.3; if (w.len > 110) continue; for (let k = 0; k < w.pts.length; k += 2) { const q = w.pts[k]; if (staticHit(sim, q.x, q.z, P.wid / 2 + 0.35)) c += 40; if (!roadInfoAt(q.x, q.z, 'surface')) c += 0.6; }
+        let c = w.len + e * 0.3; if (w.len > 110) continue; for (let k = 0; k < w.pts.length; k += 2) { const q = w.pts[k]; const hk = staticHit(sim, q.x, q.z, P.wid / 2 + 0.35); if (hk) c += hk.r < 0.45 ? 6 : 40; if (!roadInfoAt(q.x, q.z, 'surface')) c += 0.6; }
         if (!best || c < best.c) best = { c, e, pts: w.pts };
       }
     }
     if (!best || best.c > 190) return false;
+    if (best.pts.some((q) => staticHit(sim, q.x, q.z, P.wid / 2 + 0.35))) clearAlong([best.pts], 2.5, 2.2, true); // 돌아 나갈 자리에 선 가는 기둥 · 가로수는 치워요
     for (let d = 1; d <= 14; d++) { const p = lanePos(N, N.n - 1, N.s0 + best.e + d, {}); best.pts.push({ x: p.x, z: p.z }); }
     this.yard = { pts: best.pts, gate: 0, L: N, i: 0, wait: 0, loop: Math.sign(sum) }; return true;
   }

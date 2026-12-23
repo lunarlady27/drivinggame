@@ -1234,8 +1234,8 @@ function clearGate(z) {
   clearAlong(lines, 3.1, 2.3);
 }
 // 큰 차가 돌아 지나가는 선 위에 바짝 선 가로수 · 가로등 치우기 (신호등 기둥은 그대로). rT · rP: 선에서 이만큼 안쪽이면 치움
-export function clearAlong(lines, rT, rP) {
-  const cut = [], seen = new Set(), buf = [], sig = (W.nodes || []).filter((n) => n.signal);
+export function clearAlong(lines, rT, rP, all = false) {
+  const cut = [], seen = new Set(), buf = [], sig = all ? [] : (W.nodes || []).filter((n) => n.signal);
   for (const p of lines) for (const q of p) {
     if (q.el) continue; buf.length = 0; queryColliders(q.x, q.z, 6, buf);
     for (const k of buf) {
@@ -1248,7 +1248,7 @@ export function clearAlong(lines, rT, rP) {
   for (const k of cut) { k.low = true; k.r = 0.001; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const g = key(k.x + a * 8, k.z + b * 8); if (!G.has(g)) G.set(g, []); G.get(g).push(k); } }
   for (const { m, x, z } of W.lod) {
     if (!m.isInstancedMesh || !cut.some((k) => Math.abs(x - k.x) < INST_CELL * 1.1 && Math.abs(z - k.z) < INST_CELL * 1.1)) continue; let ch = false;
-    for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); const ix = M.elements[12] + m.position.x, iz = M.elements[14] + m.position.z, g = G.get(key(ix, iz)); if (g && g.some((k) => Math.hypot(k.x - ix, k.z - iz) < (k.tag === 'tree' ? 0.7 : 2.5))) { m.setMatrixAt(i, O); ch = true; } }
+    for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); const ix = M.elements[12] + m.position.x, iz = M.elements[14] + m.position.z, g = G.get(key(ix, iz)); if (g && g.some((k) => Math.hypot(k.x - ix, k.z - iz) < (k.tag === 'tree' || all ? 0.7 : 2.5))) { m.setMatrixAt(i, O); ch = true; } }
     if (ch) m.instanceMatrix.needsUpdate = true;
   }
   return cut.length;

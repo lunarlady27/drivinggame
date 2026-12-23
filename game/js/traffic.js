@@ -574,11 +574,14 @@ export class Traffic {
         const ok = st.s === 'R' && st.l === 'R';
         if (p.mode === 'waiting') {
           moving = false; p.vx = p.vz = 0;
-          if (ok && Math.random() < dt * 2) p.mode = 'crossing';
+          if (ok && Math.random() < dt * 2) { // 차가 횡단보도에 걸쳐 서 있으면 지나갈 때까지 기다려요
+            const cx = player.x - (L.to.x - L.dir.x * p.back), cz = player.z - (L.to.z - L.dir.z * p.back), al = cx * L.dir.x + cz * L.dir.z, la = cx * L.right.x + cz * L.right.z;
+            if (!(Math.abs(la) < p.edge && Math.abs(al) < (player.len || 5) / 2 + 1)) p.mode = 'crossing';
+          }
           p.fx = -L.right.x * p.side; p.fz = -L.right.z * p.side;
         } else if (p.mode === 'crossing') {
           const w = -p.side * p.spd * (ok ? 1 : 1.6); p.lat += w * dt; p.vx = L.right.x * w; p.vz = L.right.z * w;
-          if (p.lat * p.side < -p.edge) { p.side = -p.side; p.lat = p.edge * p.side; p.mode = 'waiting'; if (Math.random() < 0.4) p.active = false; }
+          if (p.lat * p.side < -p.edge) { p.side = -p.side; p.lat = p.edge * p.side; p.mode = 'waiting'; if (Math.random() < 0.75) p.active = false; }
         }
         p.x = L.to.x - L.dir.x * p.back + L.right.x * p.lat;
         p.z = L.to.z - L.dir.z * p.back + L.right.z * p.lat;
@@ -600,7 +603,11 @@ export class Traffic {
     const n = pick(ns), L = pick(n.inc);
     p.mode = 'waiting'; p.L = L;
     p.back = L.len - L.s1 + 2.4;
-    p.edge = L.edge.hw + 1.4;
+    // 기다리는 자리: 옆에서 만나는 길(우회전하는 버스가 지나는 자리) 위면 더 안쪽으로, 그래도 길 위면 이 횡단보도는 쓰지 않아요
+    const px = L.to.x - L.dir.x * p.back, pz = L.to.z - L.dir.z * p.back; let ed = 0;
+    for (let e = L.edge.hw + 1.7; e < L.edge.hw + 5 && !ed; e += 0.8) { let ok = true; for (const sg of [1, -1]) { const x = px + L.right.x * e * sg, z = pz + L.right.z * e * sg; for (const q of edgesNear(x, z)) { if (q === L.edge || q.elevated || q.ramp) continue; const dx = x - q.a.x, dz = z - q.a.z, t = Math.max(0, Math.min(q.len, dx * q.dir.x + dz * q.dir.z)); if (Math.hypot(dx - q.dir.x * t, dz - q.dir.z * t) < q.hw + 1.1) { ok = false; break; } } if (!ok) break; } if (ok) ed = e; }
+    if (!ed) { p.mode = 'walk'; p.active = false; return; }
+    p.edge = ed;
     p.side = Math.random() < 0.5 ? 1 : -1;
     p.lat = p.edge * p.side;
     p.spd = 1.2 + Math.random() * 0.4;
