@@ -631,7 +631,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a10';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a16';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -739,7 +739,7 @@ W._stopLinksAt = stopLinksAt; // (검사용)
 function linksFromStops(list0, step = 1, keep = []) {
   // 정류장이 많으면 길 찾기는 몇 개 건너 한 번씩 (기점 · 종점 · 꺾이는 곳은 꼭 포함)
   const list = step > 1 ? list0.filter((q, i) => i === 0 || i === list0.length - 1 || keep.includes(i) || i % step === 0) : list0;
-  const plen = (p) => p.reduce((a, L) => a + L.len, 0);
+  const plen = (p) => p.reduce((a, L) => a + L.len, 0), pw = (p) => p.reduce((a, L) => a + L.len * (L.edge.kind === 'alley' ? 1.8 : 1), 0); // 고를 때는 골목을 더 멀게 쳐요
   // 앞 정류장 차선 A → 다음 정류장 차선 B: B로 들어가는 길까지 (중간 어디에서도 유턴 X, 막다른 골목에서 되돌기 X)
   const join = (A, B, far = 0) => {
     if (A === B) return [];
@@ -769,10 +769,11 @@ function linksFromStops(list0, step = 1, keep = []) {
         if (g) { g.push(c); continue; }
         groups.push([c]); if (C.length < 3) C.push(c);
       }
-      for (const c of C.slice(0, 2)) { if (C.length >= 5) break; const r = c.L.rev && all.find((q) => q.L === c.L.rev); if (r && !C.includes(r)) C.push(r); }
+      for (const c of C.slice(0, 2)) { if (C.length >= 5) break; const r = c.L.rev ? all.find((q) => q.L === c.L.rev) : all.find((q) => q.L.edge.oneway && q.d < c.d + 30 && q.L.edge.name === c.L.edge.name && Math.abs(angDiff(q.L.heading, c.L.heading)) > 2.6); /* 중앙분리대로 나뉜 길: 맞은편 길도 후보 */ if (r && !C.includes(r)) C.push(r); }
     }
     if (!C.length) { skip++; skipN.push(nm + ':far'); continue; }
-    const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
+    const big = C.some((c) => c.L.edge.kind !== 'alley' && c.d < 45); // 큰길 정류장이 뒷골목에 붙지 않게
+    const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0) + (big && c.L.edge.kind === 'alley' ? 90 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
     if (!layers.length) { layers.push({ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }); continue; }
     const step = (P) => {
       const cost = [], back = [], seg = [];
@@ -783,7 +784,7 @@ function linksFromStops(list0, step = 1, keep = []) {
           if (P.cost[i] === Infinity) continue;
           const sg = join(P.C[i].L, C[j].L, Math.hypot(x - P.x, z - P.z)); if (!sg || sg.length > 400) continue;
           const pl = plen(sg); if (pl < minLen) minLen = pl;
-          const v = P.cost[i] + pl + (P.C[i].L === C[j].L ? 0 : C[j].L.len * 0.3) + emit[j];
+          const v = P.cost[i] + pw(sg) + (P.C[i].L === C[j].L ? 0 : C[j].L.len * 0.3) + emit[j];
           if (v < bc) { bc = v; bi = i; bs = sg; }
         }
         cost.push(bc); back.push(bi); seg.push(bs);
@@ -1257,15 +1258,20 @@ function clearGate(z) {
 }
 // 큰 차가 돌아 지나가는 선 위에 바짝 선 가로수 · 가로등 치우기 (신호등 기둥은 그대로). rT · rP: 선에서 이만큼 안쪽이면 치움
 export function clearAlong(lines, rT, rP, all = false) {
-  const cut = [], seen = new Set(), buf = [], sig = all ? [] : (W.nodes || []).filter((n) => n.signal);
+  const cut = [], mv = [], seen = new Set(), buf = [], sig = all ? [] : (W.nodes || []).filter((n) => n.signal);
   for (const p of lines) for (const q of p) {
     if (q.el) continue; buf.length = 0; queryColliders(q.x, q.z, 6, buf);
     for (const k of buf) {
       if (seen.has(k)) continue; if (!(k.r > 0 && k.r < 0.45) || k.low || (k.tag !== 'tree' && k.tag !== 'pole')) continue;
       let b = 1e9; for (let i = 0; i < p.length - 1; i++) b = Math.min(b, segDist(k.x, k.z, p[i].x, p[i].z, p[i + 1].x, p[i + 1].z));
       if (b < (k.tag === 'tree' ? rT : rP) && (k.tag === 'tree' || !sig.some((n) => Math.abs(n.x - k.x) < 26 && Math.abs(n.z - k.z) < 26))) { seen.add(k); cut.push(k); }
+      else if (k.tag === 'pole' && b < 2.1) { // 신호등 기둥은 치우지 않고 길 바깥으로 조금 옮겨요 (버스 옆구리에 걸리지 않게)
+        let bx = 0, bz = 0, bd = 1e9; for (const r of p) { const d = Math.hypot(k.x - r.x, k.z - r.z); if (d < bd) { bd = d; bx = r.x; bz = r.z; } }
+        const w = 2.7 - b, dl = Math.max(0.05, bd); seen.add(k); mv.push({ k, x: k.x, z: k.z, nx: k.x + ((k.x - bx) / dl) * w, nz: k.z + ((k.z - bz) / dl) * w });
+      }
     }
   }
+  if (mv.length) movePoles(mv);
   if (!cut.length) return 0; const M = new THREE.Matrix4(), O = new THREE.Matrix4().makeScale(0, 0, 0), G = new Map(), key = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
   for (const k of cut) { k.low = true; k.r = 0.001; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const g = key(k.x + a * 8, k.z + b * 8); if (!G.has(g)) G.set(g, []); G.get(g).push(k); } }
   for (const { m, x, z } of W.lod) {
@@ -1274,6 +1280,24 @@ export function clearAlong(lines, rT, rP, all = false) {
     if (ch) m.instanceMatrix.needsUpdate = true;
   }
   return cut.length;
+}
+// 신호 기둥(과 가로로 뻗은 팔)을 조금 옮기기
+function movePoles(mv) {
+  const M = new THREE.Matrix4();
+  for (const o of mv) { o.k.low = true; o.k.r = 0.001; if (!onAnyRoad(o.nx, o.nz, null, 0.2)) addCircle(o.nx, o.nz, 0.22, 'pole'); }
+  for (const { m, x, z } of W.lod) {
+    if (!m.isInstancedMesh) continue; const near = mv.filter((o) => Math.abs(x - o.x) < INST_CELL * 1.1 && Math.abs(z - o.z) < INST_CELL * 1.1); if (!near.length) continue; let ch = false;
+    for (let i = 0; i < m.count; i++) {
+      m.getMatrixAt(i, M); const E = M.elements, ix = E[12] + m.position.x, iz = E[14] + m.position.z;
+      for (const o of near) {
+        if (Math.abs(ix - o.x) > 14 || Math.abs(iz - o.z) > 14) continue;
+        if (Math.hypot(ix - o.x, iz - o.z) < 0.4) { E[12] += o.nx - o.x; E[14] += o.nz - o.z; m.setMatrixAt(i, M); ch = true; break; }
+        const l = Math.hypot(E[0], E[2]); if (l < 2 || Math.hypot(E[4], E[5], E[6]) > 0.2) continue; // 가는 가로 팔
+        for (const sg of [0.5, -0.5]) if (Math.hypot(ix + E[0] * sg - o.x, iz + E[2] * sg - o.z) < 0.5) { const fx = ix - E[0] * sg, fz = iz - E[2] * sg; E[0] = (o.nx - fx) * Math.sign(sg); E[2] = (o.nz - fz) * Math.sign(sg); E[12] += (o.nx - o.x) / 2; E[14] += (o.nz - o.z) / 2; m.setMatrixAt(i, M); ch = true; break; }
+      }
+    }
+    if (ch) m.instanceMatrix.needsUpdate = true;
+  }
 }
 const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 // 시설 자리(차고지 · 주유소 · 주차장 …)와 그 둘레 8m는 산 높이 0, 그 밖은 기울기 0.6까지만

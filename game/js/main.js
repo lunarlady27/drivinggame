@@ -693,6 +693,8 @@ function unstick(dt, P, sim) {
     for (const a of traffic.cars) if (a.active && !(a.ghost > 0) && Math.hypot(a.x - x, a.z - z) < (P.len + (a.len || 4.5)) / 2 + 1) return false;
     return !((m && m.obst) || []).some((a) => Math.hypot(a.x - x, a.z - z) < P.len / 2 + 5);
   };
+  if (G.unstickX && Math.hypot(sim.x - G.unstickX.x, sim.z - G.unstickX.z) < 60) G.unstickX.n++; else G.unstickX = { x: sim.x, z: sim.z, n: 0 }; // 같은 자리에서 또 막히면 점점 더 앞으로
+  s0 += Math.min(4, G.unstickX.n) * 16; while (rl && i >= 0 && L && s0 > L.len && rl[i + 1]) { s0 -= L.len; L = rl[++i]; }
   for (let hop = 0; hop < 5 && L; hop++) {
     for (let s = Math.max(s0, (L.s0 || 0) + 1); s < Math.min(L.len, L.s1 ?? L.len) - 1 && gone + s - s0 < 90; s += 4) {
       const lo = L.lo || 0, hi = L.hi ?? L.n - 1, ln = clamp(L.n - 1, lo, hi), q = lanePos(L, ln, s);
