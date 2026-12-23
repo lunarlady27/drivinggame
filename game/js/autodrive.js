@@ -207,6 +207,7 @@ export class AutoDrive {
     const { sim, P, cars, agents, nav, simT, isBus } = c;
     if (!this.mode) return null;
     const v = Math.max(0, sim.vl);
+    if (!c.home) this.homeLs = null; else if (nav && nav.active && nav.route && nav.route.links[nav.route.links.length - 1] === c.home.L) this.homeLs = nav.route.links;
     if (this.rvN && Math.hypot(sim.x - this.rvX, sim.z - this.rvZ) > 30) this.rvN = 0;
     if (this.rv) {
       const R = this.rv; R.t += dt; const gone = Math.hypot(sim.x - R.x, sim.z - R.z);
@@ -551,6 +552,7 @@ export class AutoDrive {
       const ls = nav.route.links, k = ls.indexOf(L);
       if (k >= 0 && k < ls.length - 1) return ls[k + 1];
     }
+    if (this.homeLs) { const k = this.homeLs.indexOf(L); if (k >= 0 && k < this.homeLs.length - 1) return this.homeLs[k + 1]; } // 안내가 먼저 끝나도 차고지 앞까지는 그 길 그대로
     let best = null, bd = 9;
     for (const o of L.to.out) {
       if (o.to === L.from || o.edge === L.edge) continue; // 유턴 안 함

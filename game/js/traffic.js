@@ -317,7 +317,7 @@ export class Traffic {
       this.jamFocus = out;
     }
     this.blink = (simT % 0.8) < 0.4;
-    this.rebuildGrid(player, extras); this.me = player && player.cx === undefined ? player : null;
+    this.rebuildGrid(player, extras); this.me = player && player.cx === undefined ? player : null; this.pl = player; this.meT = player && Math.abs(player.v || 0) < 0.4 ? (this.meT || 0) + dt : 0;
     // 활성 차량 수 조절 + 먼 차 재배치
     this.respawnT -= dt;
     if (this.respawnT <= 0) {
@@ -445,7 +445,9 @@ export class Traffic {
     if (gap < 0.3 && lv < 0.5) a.v = Math.min(a.v, 0.3);
     if (a.dwell > 0) a.v = 0;
     a.braking = acc < -0.6 || (a.v < 0.2 && gap < 6);
-    if (a.v < 0.15 && !atLight && a.dwell === 0) { a.stuck += dt; if (a.stuck > (a.link && a.link.edge.kind === 'highway' ? 4 : 9)) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
+    // 신호 대기 줄 · 정류장에 선 버스 · 건너는 사람 뒤에 선 차는 '막힌 게' 아니에요 (앞차를 뚫고 지나가지 않게, 앞에서부터 차례로 알려 줌)
+    { const w = ld.who; a.wait = atLight || a.dwell > 0 || !!(w && gap < 9 && (w === this.pl ? this.meT < 45 : w.wait === true || w.mode === 'crossing')); }
+    if (a.v < 0.15 && !a.wait && a.dwell === 0) { a.stuck += dt; if (a.stuck > (a.link && a.link.edge.kind === 'highway' ? 4 : 9)) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
 
     // 이동
     if (a.state === 'road') {

@@ -4319,6 +4319,24 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     if (!e) continue;
     roadside(name, e, (p.x - e.a.x) * e.dir.x + (p.z - e.a.z) * e.dir.z);
   }
+  const termMaker = (edgeOk, free, mark) => {
+    const TDEP = new Map();
+    return (key, name, p, color, pref, maxD = 420, score = null) => {
+      if (TDEP.has(key)) return TDEP.get(key);
+      let z = null;
+      try {
+        const near = W.edges.filter((e) => edgeOk(e) && Math.abs((e.a.x + e.b.x) / 2 - p.x) < maxD + 300 && Math.abs((e.a.z + e.b.z) / 2 - p.z) < maxD + 300);
+        // 작은 건물 하나라도 마당에 걸리면 안 돼요 (넓은 간격으로만 보면 창고 · 정자 같은 작은 집을 놓침)
+        const hit = (c, ang, hw, hl) => { const b = []; queryColliders(c.x, c.z, Math.hypot(hw, hl) + 8, b); const s = Math.sin(ang), co = Math.cos(ang); return b.some((k) => { if (k.low || k.tag === 'tree' || k.tag === 'pole') return false; const x = k.cx ?? k.x ?? (k.x0 + k.x1) / 2, zz = k.cz ?? k.z ?? (k.z0 + k.z1) / 2, r = k.t === 2 ? Math.min(k.hx, k.hz) : k.r || 1, dx = x - c.x, dz = zz - c.z; return Math.abs(dx * s + dz * co) < hl + r && Math.abs(dx * co - dz * s) < hw + r; }); };
+        z = placeTermDepot({ hit,
+          scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD, score,
+          free, mark,
+        });
+        if (z) { W.zones.push(z); lm(name, (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 30, { place: 'depot' }); clearGate(z); }
+      } catch (err) { console.warn('기점 차고지', err); z = null; }
+      TDEP.set(key, z); return z;
+    };
+  };
   // ---------- 주유소 · 버스 차고지 더 (큰길 옆 빈 땅) ----------
   try {
     const T = freeTesterForRegion(GJ, (x, z) => !!rInfo(x, z, 'surface'), (x, z) => waterAt(x, z));
@@ -4333,23 +4351,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     });
     console.info('광주 시설', r);
     // 🚌 노선 기점 차고지: 운행을 시작할 때 첫 정류장 근처에 차고지가 없으면, 그 근처 길가 빈 땅에 작은 차고지를 세워요 (모든 버스는 차고지에서 출발)
-    const TDEP = new Map();
-    W.makeTermDepot = (key, name, p, color, pref, maxD = 420, score = null) => {
-      if (TDEP.has(key)) return TDEP.get(key);
-      let z = null;
-      try {
-        const near = W.edges.filter((e) => (e.reg === 'gwangju' || CM) && Math.abs((e.a.x + e.b.x) / 2 - p.x) < maxD + 300 && Math.abs((e.a.z + e.b.z) / 2 - p.z) < maxD + 300);
-        // 작은 건물 하나라도 마당에 걸리면 안 돼요 (넓은 간격으로만 보면 창고 · 정자 같은 작은 집을 놓침)
-        const hit = (c, ang, hw, hl) => { const b = []; queryColliders(c.x, c.z, Math.hypot(hw, hl) + 8, b); const s = Math.sin(ang), co = Math.cos(ang); return b.some((k) => { if (k.low || k.tag === 'tree' || k.tag === 'pole') return false; const x = k.cx ?? k.x ?? (k.x0 + k.x1) / 2, zz = k.cz ?? k.z ?? (k.z0 + k.z1) / 2, r = k.t === 2 ? Math.min(k.hx, k.hz) : k.r || 1, dx = x - c.x, dz = zz - c.z; return Math.abs(dx * s + dz * co) < hl + r && Math.abs(dx * co - dz * s) < hw + r; }); };
-        z = placeTermDepot({ hit,
-          scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD, score,
-          free: (x, z2) => x > B.x0 + 40 && x < B.x1 - 40 && z2 > B.z0 + 40 && z2 < B.z1 - 40 && T.free(x, z2) && ogFree(x, z2, 1, 1, 0) && terrainH(x, z2) < 1.2,
-          mark: (cx, cz, hx, hz, ang) => { T.mark(cx, cz, hx, hz); ogMark(cx, cz, hx + 2, hz + 2, ang, 5); },
-        });
-        if (z) { W.zones.push(z); lm(name, (z.x0 + z.x1) / 2, (z.z0 + z.z1) / 2, 30, { place: 'depot' }); clearGate(z); }
-      } catch (err) { console.warn('기점 차고지', err); z = null; }
-      TDEP.set(key, z); return z;
-    };
+    W.makeTermDepot = termMaker((e) => e.reg === 'gwangju' || CM, (x, z2) => x > B.x0 + 40 && x < B.x1 - 40 && z2 > B.z0 + 40 && z2 < B.z1 - 40 && T.free(x, z2) && ogFree(x, z2, 1, 1, 0) && terrainH(x, z2) < 1.2, (cx, cz, hx, hz, ang) => { T.mark(cx, cz, hx, hz); ogMark(cx, cz, hx + 2, hz + 2, ang, 5); });
     W.turnarounds = addTurnarounds(scene, W.nodes.filter((n) => n.edges.length === 1 && n.edges[0].reg === 'gwangju'), mats.asphalt, (x, z) => groundY(x, z));
   } catch (err) { console.warn('facilities', err); }
   // ⛰️ 차고지 · 주유소 · 주차장 자리는 산을 깎아 평평하게 (실제 산이 덮어서 차가 못 나오던 문제) → 그다음 산을 그림
@@ -4936,6 +4938,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         if (!deps.length) deps.push({ name: `${def.name} 시내버스 차고지`, color: '#2a8c82' });
         addTurnarounds(scene, W.nodes.filter((n) => n.edges.length === 1 && n.edges[0].reg === id), mats.asphalt, (x, z) => groundY(x, z));
         placeFacilities({ edges: W.edges.filter((e) => e.reg === id && !e.corr), scene, free: T.free, mark: T.mark, gasEvery: 1300, maxGas: id === 'seoul' || id === 'busan' ? 14 : 8, depots: deps, landmark: lm });
+        (W.termDepotOf || (W.termDepotOf = {}))[id] = termMaker((e) => e.reg === id && !e.corr, T.free, T.mark); // 다른 도시도 노선 첫 정류장 근처에 기점 차고지
       } catch (err) { console.warn('facilities', id, err); }
       for (const [name, lat, lon, r, cat] of def.places) { const p = toXZ(lat, lon); lm(name, p.x, p.z, r, cat ? { cat } : {}); }
       for (const k in def.spawns) { const sp = spawnAt(...def.spawns[k]); if (sp) W.spawns[k] = sp; else delete W.spawns[k]; }

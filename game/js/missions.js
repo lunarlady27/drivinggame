@@ -63,6 +63,7 @@ function findDepot(R, p0, any = false, maxD = 3500) {
   const best = deps.sort((a, b) => near(a) - near(b))[0];
   return any || near(best) < maxD ? best : null;
 }
+const mkDep = (R) => (R.region ? W.termDepotOf && W.termDepotOf[R.region] : W.makeTermDepot) || null; // 그 도시에서 기점 차고지를 세우는 함수
 // 차고지 출입구 ↔ 정류장: 차로 실제로 가는 길이 (m). out: 차고지 → 정류장(그 정류장이 있는 방향으로 들어가야 함) / 아니면 정류장 → 차고지
 function driveLen(L, s, st, out) {
   const A = out ? L : st.link, B = out ? st.link : L, sa = out ? s : st.s, sb = out ? st.s : s; if (!A || !B) return 1e9;
@@ -76,8 +77,8 @@ function pickDepot(R, st, name, out, pre) {
   const p = st.curb, near = (W.zones || []).filter((z) => z.type === 'depot' && z.yard).map((z) => ({ z, d: Math.hypot(z.spawn.x - p.x, z.spawn.z - p.z) })).filter((q) => q.d < 3500).sort((a, b) => a.d - b.d).slice(0, 5);
   let best = null; for (const q of near) { q.len = driveLen(q.z.yard.L, q.z.yard.gateS, st, out); if (!best || q.len < best.len) best = q; }
   if (best && best.len < 1100) return best.z;
-  if (!R.region && W.makeTermDepot) for (const maxD of [420, 1600]) {
-    const z = W.makeTermDepot(`${out ? 'o' : 'i'}${st.link.id}:${maxD}`, name, p, R.color, pre, maxD, (L, s) => driveLen(L, s, st, out));
+  if (mkDep(R)) for (const maxD of [420, 1600]) {
+    const z = mkDep(R)(`${out ? 'o' : 'i'}${st.link.id}:${maxD}`, name, p, R.color, pre, maxD, (L, s) => driveLen(L, s, st, out));
     if (z && z.yard) { const len = driveLen(z.yard.L, z.yard.gateS, st, out); if (!best || len < best.len) best = { z, len }; }
     if (best && best.len < 2200) return best.z;
   }
@@ -118,6 +119,13 @@ export class BusRouteMission {
     this.ctx = ctx;
     const R = this.route;
     // 실제 노선(한 방향): 첫 정류장 바로 앞 길에서 출발 (기점 회차지) — 차고지는 아주 가까울 때만
+    // 🔁 다른 도시의 순환 노선: 차고지에서 가장 가까이 갈 수 있는 정류장을 첫 정류장으로 (차고지를 나와 몇 km를 빈 차로 달리지 않게)
+    if (R.region && !R.oneWay && !R._rot && R.stops.length > 4) {
+      R._rot = true; const deps = (W.zones || []).filter((z) => z.type === 'depot' && z.yard), c = [];
+      R.stops.forEach((st, i) => { for (const z of deps) { const d = Math.hypot(z.spawn.x - st.curb.x, z.spawn.z - st.curb.z); if (d < 4000) c.push([d, i, z, st]); } });
+      c.sort((a, b) => a[0] - b[0]); let b = null; for (const [, i, z, st] of c.slice(0, 14)) { const l = driveLen(z.yard.L, z.yard.gateS, st, true); if (l < 1e8 && (!b || l < b[0])) b = [l, i]; }
+      if (b && b[1] > 0) { const k = R.links.indexOf(R.stops[b[1]].link); R.stops = R.stops.slice(b[1]).concat(R.stops.slice(0, b[1])); if (k > 0) R.links = R.links.slice(k).concat(R.links.slice(0, k)); }
+    }
     // 🌳 버스가 크게 꺾는 모퉁이에 바짝 붙어 선 가로수 · 가로등은 실제처럼 물러나 있게 (노선마다 한 번)
     if (!R._cl) { R._cl = true; try { clearAlong(busTurns(R.links), 2.7, 2.1); } catch (e) { console.warn('모퉁이', e); } }
     const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
@@ -130,9 +138,9 @@ export class BusRouteMission {
     const pre = []; for (let k = R.links.length - 1, acc = 0; k >= 0 && acc < 800 && pre.length < 12; k--) { const Lk = R.links[k]; if (Lk.edge) pre.push([Lk.edge, Lk === Lk.edge.fwd ? 1 : -1]); acc += Lk.len; }
     const dep = this.opts.precision || this.opts.noDepot ? null : ((s0 && pickDepot(R, s0, tname, true, pre))
       || findDepot(R, sp0, false, 600)
-      || (!R.region && W.makeTermDepot && W.makeTermDepot(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
+      || (mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
       || findDepot(R, p, false, 4000)
-      || (!R.region && W.makeTermDepot && W.makeTermDepot(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}:w`, tname, sp0, R.color, pre, 1600)) // 가까이에 빈 땅이 없으면 조금 멀리(1.6km)까지
+      || (mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}:w`, tname, sp0, R.color, pre, 1600)) // 가까이에 빈 땅이 없으면 조금 멀리(1.6km)까지
       || findDepot(R, p, false, 9000) // 그래도 없으면 9km 안에서 가장 가까운 차고지
       || termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6));
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
@@ -624,9 +632,9 @@ export class BusRouteMission {
     // 종점 가까이(600m) 차고지 → 출발한 차고지가 가까우면 거기 → 종점 근처에 기점 차고지를 세움 → 4km 안 회사 차고지
     let dep = (last && pickDepot(R, last, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, false, null)) || findDepot(R, at, false, 600);
     if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 1500) dep = this.depot;
-    if (!dep && last && !R.region && W.makeTermDepot) dep = W.makeTermDepot(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color);
+    if (!dep && last && mkDep(R)) dep = mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color);
     if (!dep) dep = findDepot(R, at, false, 4000);
-    if (!dep && last && !R.region && W.makeTermDepot) dep = W.makeTermDepot(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600);
+    if (!dep && last && mkDep(R)) dep = mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600);
     if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = this.depot;
     if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
     if (!dep) return false;

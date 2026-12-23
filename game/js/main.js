@@ -1913,7 +1913,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, stepSim, obNearest, act: (k) => action(k), startBus2: (id, dir) => startMode('bus', { route: id, dir, cutOk: true }), queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { app, G, THREE, stepSim, obNearest, signalState, act: (k) => action(k), startBus2: (id, dir) => startMode('bus', { route: id, dir, cutOk: true }), queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -3185,6 +3185,8 @@ function missionNav() {
   }
   else if (m.navTarget && !m.done) { const t = m.navTarget(); if (t) { key = t.key; dest = { ...t.dest, auto: true }; } }
   if (!key) { if (nav.auto) nav.stop(true); G.navKey = null; return; }
+  // 차고지 근처에서 안내가 일찍 끝났는데 아직 못 들어갔으면 다시 안내 (자율주행이 길을 잃고 동네를 빙빙 돌지 않게)
+  if (key === G.navKey && key === 'bus:home' && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
   if (key === G.navKey) return;
   G.navKey = key;
   dest.routeFn = routeFn;
