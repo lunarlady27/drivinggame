@@ -1830,7 +1830,7 @@ export function buildBus(spec, opts = {}) {
     const dX = W / 2 - 0.62, dZ = L / 2 - 1.25;
     seat(dX, dZ, dFloor + 0.12, MAT.seat);
     M.add(GEO.box, MAT.interior, mx(W / 2 - 0.75, dFloor + 0.75, L / 2 - 0.45, 0, 0, 0, 1.25, 0.32, 0.6));
-    M.add(GEO.box, MAT.interior, mx(-0.1, floorY + 0.5, L / 2 - 0.35, 0, 0, 0, 1.6, 0.25, 0.35));
+    M.add(GEO.box, MAT.interior, mx(-0.1, Math.min(floorY + 0.5, dFloor + 0.7), L / 2 - 0.35, 0, 0, 0, 1.6, 0.25, 0.35));
     // 운전석 보호 칸막이 (버스 만들기에서 끌 수 있어요)
     if (!BC || BC.part !== false) M.add(GEO.box, MAT.glass, mx(W / 2 - 1.08, floorY + 1.0, dZ - 0.23, 0, 0, 0, 0.03, 0.9, 0.64)); // 앞쪽은 태블릿이 보이게 짧게
     }
@@ -2027,7 +2027,7 @@ export function buildBus(spec, opts = {}) {
     body.add(dm);
     obj.dash = dash; obj.dashMesh = dm;
     // 🚌 운전석 오른쪽 태블릿 (운행 단말기 · 옆 카메라)
-    { const tab = makeBusTablet(), t = addBusTablet(body, tab, dx - 0.485, dFloor + 1.44, fz - 0.8, dFloor + 1.03, fz - 0.55); obj.tablet = Object.assign(tab, { mesh: t.mesh, group: t.group, fit: t.fit }); }
+    { const tab = makeBusTablet(), t = addBusTablet(body, tab, { dx, y: dFloor, z: fz, top: roofY, id: spec.id }); obj.tablet = Object.assign(tab, { mesh: t.mesh, group: t.group, fit: t.fit, setMount: t.set, mapRect: t.map }); }
     // 스위치 판 그림 (로커 스위치 · 라벨)
     {
       const st = canvasTex(512, 384, (g, w, h) => {

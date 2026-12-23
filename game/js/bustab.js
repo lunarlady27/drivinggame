@@ -52,9 +52,11 @@ export function makeBusTablet() {
   return {
     tex, mat, canvas: cv, mtex, mmat, mcv, mg: m2, get lay() { return lay; }, get navW() { return NW; },
     // 화면 고르기: { full } 또는 { l, r }
-    setLayout(o) {
-      const n = layOf(o); if (n.full === lay.full && n.l === lay.l && n.r === lay.r) return false; lay = n; key = lkey = '';
-      const w = n.full ? W : NAV_W; if (w !== NW) { NW = w; mcv.width = Math.round(MP * NW / NAV_W); mtex.dispose(); if (this.navMesh) { this.navMesh.scale.x = NW / W; this.navMesh.position.x = -0.5 + NW / W / 2; } }
+    setLayout(o, force) {
+      this.want = o; let n = layOf(o); if (this.split && n.full) n = { full: '', l: n.full, r: 'disp' }; // 두 칸으로 나뉜 단말기는 전체 화면이 없어요
+      if (force) lay = { full: '?', l: '', r: '' };
+      if (n.full === lay.full && n.l === lay.l && n.r === lay.r) return false; lay = n; key = lkey = '';
+      const w = n.full ? W : NAV_W; if (w !== NW) { NW = w; mcv.width = Math.round(MP * NW / NAV_W); mtex.dispose(); if (this.navFit) this.navFit(); }
       return true;
     },
     // 왼쪽(또는 전체) 칸에 지도 말고 다른 화면
@@ -129,34 +131,89 @@ export function makeBusTablet() {
     },
   };
 }
-// 태블릿 몸통 (알루미늄 테 + 검은 유리) · 팔. 화면 판을 돌려줘요. x,y,z: 화면 가운데
-export function addBusTablet(body, tab, x, y, z, footY, footZ) {
-  const w = 0.34, h = w * H / W, R = [-0.24, Math.PI - 0.66, 0];
-  const grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.set(R[0], R[1], 0, 'YXZ'); body.add(grp);
-  const slab = (ww, hh, d, r, mat, dz) => {
-    const s = new THREE.Shape(), a = ww / 2, b = hh / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b);
-    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 6 }), mat); m.position.z = dz; grp.add(m); return m;
+// 📍 태블릿 자리 · 모양: 버스마다 달라요 (고르기 판에서 직접 바꿀 수도 있어요)
+//  p: 화면 가운데 (운전석 가운데에서 옆 · 바닥에서 위 · 앞 유리에서 뒤), r: [앞뒤 기울기, 운전사 쪽으로 도는 각], w: 화면 너비
+export const MOUNTS = {
+  arm: { n: '받침대', p: [-0.485, 1.44, -0.8], r: [-0.24, 0.66], w: 0.34, fr: 'alu', stand: 'arm' },
+  dash: { n: '계기판 옆 매립', p: [-0.52, 1.335, -0.66], r: [-0.36, 0.5], w: 0.33, fr: 'built', stand: 'box' },
+  wide: { n: '큰 화면', p: [-0.55, 1.445, -0.68], r: [-0.24, 0.54], w: 0.42, fr: 'slim', stand: 'fin' },
+  hang: { n: '위에서 매달기', p: [-0.4, 1.655, -0.72], r: [0.06, 0.5], w: 0.32, fr: 'black', stand: 'hang' },
+  two: { n: '단말기 두 대', p: [-0.54, 1.465, -0.72], r: [-0.2, 0.58], w: 0.36, fr: 'black', stand: 'arm', split: 'side' },
+  tall: { n: '세로로 긴 화면', p: [-0.52, 1.52, -0.72], r: [-0.12, 0.6], w: 0.4, fr: 'slim', stand: 'fin', split: 'tall' },
+  door: { n: '문 쪽 기둥', p: [-0.62, 1.56, -0.72], r: [-0.1, 0.72], w: 0.32, fr: 'rug', stand: 'pole' },
+  mini: { n: '작은 단말기', p: [-0.42, 1.4, -0.7], r: [-0.26, 0.56], w: 0.27, fr: 'rug', stand: 'cup' },
+};
+// 버스 종류마다 다른 자리 (같은 자리라도 높이 · 크기 · 테 색이 조금씩 달라요)
+const BY_BUS = {
+  hb_super_low: ['arm', {}], hb_super_high: ['dash', { col: 0x3a3630 }], hb_ecity_low: ['wide', {}], hb_ecity_high: ['two', {}], hb_country: ['mini', { col: 0xf2a21a }], hb_country_e: ['mini', { p: [-0.46, 1.5, -0.72], w: 0.29, col: 0x2fb36b }],
+  km_low: ['hang', {}], km_high: ['door', { col: 0xf2c21a }], km_ev_low: ['tall', {}], km_coach: ['two', { p: [-0.55, 1.46, -0.7], fr: 'alu' }], nd_low: ['dash', { p: [-0.545, 1.36, -0.67], w: 0.36, col: 0x24384c }], nd_high: ['arm', { p: [-0.53, 1.47, -0.74], w: 0.37, fr: 'black' }],
+  nd_ev_low: ['tall', { p: [-0.58, 1.46, -0.7], fr: 'alu' }], hb_h2_low: ['wide', { p: [-0.55, 1.5, -0.7], w: 0.4, fr: 'alu' }], hb_double: ['hang', { p: [-0.42, 1.64, -0.7], w: 0.33, fr: 'alu' }], hb_coach: ['wide', { p: [-0.57, 1.42, -0.66], w: 0.42, col: 0x6b4a2f }], hb_artic: ['door', { p: [-0.6, 1.5, -0.7], w: 0.35, col: 0x2a63d4 }],
+};
+export const mountOf = (id, pick) => { const b = BY_BUS[id] || ['arm', {}], t = MOUNTS[pick] ? pick : b[0]; return { id: t, ...MOUNTS[t], ...(t === b[0] ? b[1] : {}) }; };
+export const mountName = (id) => MOUNTS[(BY_BUS[id] || ['arm'])[0]].n;
+
+// 태블릿을 붙여요. o: { dx, y(운전석 바닥), z(앞 유리), top(천장 높이), id(버스) }. 돌려주는 것: { mesh, group, fit, nav, set(자리, 크기) }
+export function addBusTablet(body, tab, o) {
+  const root = new THREE.Group(); body.add(root); const std = (c, m, r) => new THREE.MeshStandardMaterial({ color: c, metalness: m, roughness: r });
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tab.mat), nav = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tab.mmat), grp = new THREE.Group(); scr.add(nav); grp.add(scr);
+  const R0 = NAV_W / W, half = new THREE.PlaneGeometry(1, 1), full = scr.geometry; // half: 오른쪽 칸만 (두 대로 나뉜 모양)
+  { const a = half.attributes.position, u = half.attributes.uv; for (let i = 0; i < 4; i++) if (a.getX(i) < 0) { a.setX(i, -0.5 + R0); u.setX(i, R0); } }
+  let M0 = null, last = ''; const api = { mesh: scr, group: grp, nav };
+  const _e = new THREE.Vector3(), rot = new THREE.Quaternion();
+  const clear = () => { for (const c of root.children.slice()) { root.remove(c); if (c !== grp) c.traverse((q) => { if (q.isMesh && q.userData.own) q.geometry.dispose(); }); } for (const c of grp.children.slice()) if (c !== scr) { grp.remove(c); if (c.geometry && c.userData.own) c.geometry.dispose(); } };
+  // pick: 자리 이름('' = 버스마다 다른 기본), size: 0.85 | 1 | 1.15
+  api.set = (pick, size = 1) => {
+    const m = mountOf(o.id, pick), key = m.id + size; if (key === M0) return false; M0 = key; last = ''; clear();
+    const w = m.w * size, h = w * H / W, x = o.dx + m.p[0], y = o.y + m.p[1], z = o.z + m.p[2], tall = m.split === 'tall', side = m.split === 'side';
+    grp.position.set(x, y, z); grp.rotation.set(m.r[0], Math.PI - m.r[1], 0, 'YXZ'); root.add(grp); scr.scale.set(w, h, 1); rot.copy(grp.quaternion);
+    // 화면 칸 자리 (scr 안 좌표: 너비 · 높이 1)
+    const pw = 1 - R0, gap = side ? 0.075 : 0; let nx = -0.5 + R0 / 2 - gap, ny = 0, sx = R0, sy = 1;
+    if (tall) { sx = pw; sy = pw * W / H; nx = 0.5 - pw / 2; ny = 0.5 + 0.02 + sy / 2; }
+    scr.geometry = m.split ? half : full; scr.position.set(tall ? -(0.5 - pw / 2) * w : side ? gap / 2 * w : 0, tall ? -(0.02 + sy) / 2 * h : 0, 0);
+    api.navBox = { nx, ny, sx, sy }; tab.split = !!m.split; tab.setLayout(tab.want, true); api.navFit();
+    // 몸통: 한 판 또는 두 판
+    const slab = (cx, cy, ww, hh, d, r, mat, dz) => {
+      const s = new THREE.Shape(), a = ww / 2, b = hh / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b);
+      const q = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 6 }), mat); q.position.set(cx, cy, dz); q.userData.own = true; grp.add(q); return q;
+    };
+    const fr = m.fr, body2 = fr === 'alu' ? std(m.col ?? 0x8d969e, 0.85, 0.32) : fr === 'slim' ? std(m.col ?? 0x23262a, 0.7, 0.3) : fr === 'rug' ? std(m.col ?? 0xf2a21a, 0.05, 0.75) : std(m.col ?? 0x17181b, 0.25, 0.6), glass = std(0x050608, 0.2, 0.16), dark = std(0x1b1d20, 0.5, 0.5);
+    const box = [], sc = (lx, ly, lw, lh) => [scr.position.x + lx * w, scr.position.y + ly * h, lw * w, lh * h];
+    if (!m.split) box.push([0, 0, w, h]); else if (side) box.push(sc(nx, ny, sx, sy), sc(0.5 - pw / 2, 0, pw, 1)); else box.push(sc(nx, (ny + sy / 2 - 0.5) / 2, pw, sy + 1.02));
+    const ed = fr === 'built' ? 0.05 : fr === 'rug' ? 0.044 : fr === 'slim' ? 0.016 : 0.03, dp = fr === 'built' ? 0.06 : fr === 'rug' ? 0.026 : 0.012;
+    for (const [cx, cy, bw, bh] of box) {
+      slab(cx, cy, bw + ed, bh + ed, dp, fr === 'rug' ? 0.022 : fr === 'built' ? 0.02 : 0.014, body2, -dp - 0.004); slab(cx, cy, bw + Math.min(ed, 0.025), bh + Math.min(ed, 0.025), 0.003, 0.01, glass, -0.0042);
+      const cam = new THREE.Mesh(GEO.cyl8, new THREE.MeshBasicMaterial({ color: 0x1d2a38 })); cam.scale.set(0.0026, 0.001, 0.0026); cam.rotation.x = Math.PI / 2; cam.position.set(cx, cy + bh / 2 + 0.0062, 0); grp.add(cam);
+      if (fr === 'rug') for (const a of [-1, 1]) for (const b of [-1, 1]) slab(cx + a * (bw / 2 + 0.008), cy + b * (bh / 2 + 0.008), 0.034, 0.034, 0.034, 0.012, dark, -0.032); // 튼튼한 고무 귀퉁이
+      if (fr === 'built') { const lip = slab(cx, cy + bh / 2 + ed / 2 + 0.004, bw + ed + 0.02, 0.012, 0.05, 0.005, body2, -0.02); lip.rotation.x = 0.12; } // 햇빛 가리개
+      if (fr === 'slim') slab(cx, cy - bh / 2 - ed / 2 - 0.0035, bw * 0.96, 0.0026, 0.004, 0.0012, new THREE.MeshBasicMaterial({ color: 0x39c6ff }), -0.006); // 아래 불빛 줄
+    }
+    // 받침: 대시보드 · 천장 · 기둥에서 태블릿 뒤로
+    const S = new Merger(), rod = (x0, y0, z0, x1, y1, z1, r) => { const g = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), l = g.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), g.normalize()); S.add(GEO.cyl8, dark, new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), q, new THREE.Vector3(r, l, r))); };
+    const bx = x + Math.sin(m.r[1]) * -0.03, bz = z + Math.cos(m.r[1]) * 0.035, dY = o.y + 1.03, dZ = o.z - 0.5; // 태블릿 등 쪽
+    if (m.stand === 'arm') { rod(x, dY, dZ, bx, y, bz, 0.011); S.add(GEO.cyl, dark, mx(x, dY + 0.006, dZ, 0, 0, 0, 0.04, 0.012, 0.04)); S.add(GEO.sph || GEO.cyl8, dark, mx(bx, y, bz, 0, 0, 0, 0.02, 0.02, 0.02)); }
+    else if (m.stand === 'cup') { rod(x, dY, dZ + 0.04, bx, y, bz, 0.016); S.add(GEO.cyl, dark, mx(x, dY + 0.012, dZ + 0.04, 0, 0, 0, 0.055, 0.026, 0.055)); }
+    else if (m.stand === 'fin') { const c = Math.cos(m.r[1]) * 0.05, q = Math.sin(m.r[1]) * 0.05; for (const g of [-1, 1]) rod(bx + g * c, dY - 0.04, dZ - 0.02, bx + g * c, y - 0.02, bz + g * q + 0.012, 0.012); }
+    else if (m.stand === 'box') S.add(GEO.box, body2, mx(bx + Math.sin(m.r[1]) * -0.05, (dY + y) / 2 - 0.09, bz + Math.cos(m.r[1]) * 0.09, 0, -m.r[1], 0, w * 0.7, Math.max(0.12, y - dY + 0.02), 0.08));
+    else if (m.stand === 'hang') { const ty = Math.min(o.top - 0.02, y + 0.75); rod(x - 0.06, ty, z + 0.1, bx - 0.05, y + h * 0.3, bz, 0.012); rod(x + 0.06, ty, z + 0.1, bx + 0.05, y + h * 0.3, bz, 0.012); S.add(GEO.box, dark, mx(x, ty, z + 0.1, 0, 0, 0, 0.2, 0.03, 0.09)); }
+    else if (m.stand === 'pole') { const px = bx - 0.09, pz = bz + 0.02; rod(px, o.y + 0.5, pz, px, Math.min(o.top - 0.05, y + 0.55), pz, 0.018); rod(px, y, pz, bx, y, bz, 0.013); }
+    S.build(root);
+    for (const c of root.children) if (c !== grp) c.traverse((q) => { q.userData.own = true; });
+    api.w = w; api.h = h; api.x = x; api.yaw = m.r[1]; api.right = side ? w / 2 + gap / 2 * w : tall ? pw * w / 2 : w / 2; api.up = tall ? (1 + 0.02 + sy) / 2 * h : h / 2; tab.mount = m.id; return true;
   };
-  const alu = new THREE.MeshStandardMaterial({ color: 0x8d969e, metalness: 0.85, roughness: 0.32 }), glass = new THREE.MeshStandardMaterial({ color: 0x050608, metalness: 0.2, roughness: 0.16 });
-  slab(w + 0.03, h + 0.03, 0.012, 0.014, alu, -0.016); slab(w + 0.025, h + 0.025, 0.003, 0.012, glass, -0.0042);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tab.mat); scr.scale.set(w, h, 1); grp.add(scr);
-  const nav = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tab.mmat); nav.scale.set(NAV_W / W, 1, 1); nav.position.set(-0.5 + NAV_W / W / 2, 0, 0.0009); scr.add(nav); // 내비 칸
-  const cam = new THREE.Mesh(GEO.cyl8, new THREE.MeshBasicMaterial({ color: 0x1d2a38 })); cam.scale.set(0.0026, 0.001, 0.0026); cam.rotation.x = Math.PI / 2; cam.position.set(0, h / 2 + 0.0062, 0); grp.add(cam);
-  // 받침 팔: 대시보드에서 태블릿 뒤로
-  const M = new Merger(), dy = y - footY, dz = z - footZ, len = Math.hypot(dy, dz), am = new THREE.MeshStandardMaterial({ color: 0x1b1d20, metalness: 0.5, roughness: 0.5 });
-  M.add(GEO.cyl8, am, mx(x, footY + dy / 2, footZ + dz / 2 + 0.012, Math.atan2(dz, dy), 0, 0, 0.011, len, 0.011)); M.add(GEO.cyl, am, mx(x, footY + 0.006, footZ, 0, 0, 0, 0.04, 0.012, 0.04)); M.add(GEO.sph || GEO.cyl8, am, mx(x - 0.008, y, z + 0.02, 0, 0, 0, 0.02, 0.02, 0.02)); M.build(body);
+  // 지도 칸: 전체 지도면 태블릿을 다 덮어요
+  api.navFit = () => { const b = api.navBox, f = !tab.split && tab.navW > NAV_W + 1; nav.scale.set(f ? 1 : b.sx, b.sy, 1); nav.position.set(f ? 0 : b.nx, b.ny, 0.0009); };
+  // 왼쪽 칸 네모(0~1)를 지금 모양의 자리로
+  api.map = (r) => { if (!tab.split || r[2] > 0.6) return r; const b = api.navBox, fx = (u) => b.nx + (u / R0 - 0.5) * b.sx + 0.5, fy = (v) => 0.5 - (b.ny + (0.5 - v) * b.sy); return [fx(r[0]), fy(r[1]), fx(r[2]), fy(r[3])]; };
   // 어떤 화면에서도 오른쪽 끝이 잘리지 않게: 운전석 눈(eye) · 고개 각도(pit) · 화각으로 실제로 보이는 자리를 계산해서 왼쪽 끝을 기준으로 줄여요
-  const _e = new THREE.Vector3(), rot = grp.quaternion.clone(); let last = '';
-  const place = (k) => { grp.scale.setScalar(k); grp.position.x = x + (1 - k) * w / 2 * Math.cos(0.66); };
-  const fit = (eye, pit, hx) => {
+  const place = (k) => { grp.scale.setScalar(k); grp.position.x = api.x + (1 - k) * api.right * Math.cos(api.yaw); };
+  api.fit = (eye, pit, hx) => {
     const key = pit.toFixed(2) + hx.toFixed(3); if (key === last) return; last = key; let k = 1;
     for (; k > 0.62; k -= 0.02) {
       place(k); let m = 0;
-      for (const [a, b] of [[0.55, 0.55], [0.55, -0.55]]) { _e.set(a * w * k, b * h * k, 0).applyQuaternion(rot).add(grp.position).sub(eye); m = Math.max(m, -_e.x / Math.max(0.05, _e.z * Math.cos(pit) + _e.y * Math.sin(pit))); }
+      for (const b of [1.08, -1.08]) { _e.set(1.08 * api.right * k, b * api.up * k, 0).applyQuaternion(rot).add(grp.position).sub(eye); m = Math.max(m, -_e.x / Math.max(0.05, _e.z * Math.cos(pit) + _e.y * Math.sin(pit))); }
       if (m <= hx * 0.985) break;
     }
     place(k);
   };
-  tab.navMesh = nav;
-  return { mesh: scr, group: grp, fit, nav };
+  tab.fresh = true; tab.navMesh = nav; tab.navFit = api.navFit; api.set('', 1); return api;
 }

@@ -113,6 +113,7 @@ export class SideCam {
     this.keep = null;
     if (H.tablet && st.tabCam) for (const c of st.tabCam) {
       let r = c.rect; if (this.mode === 'side') { if (c.side === 'r') continue; if (c.side === 'f') r = [0.006, 0.012, 0.577, 0.988]; }
+      if (c.side !== 'r' && st.tabMap) r = st.tabMap(r);
       const p = this.pane(c.side === 'r' ? 4 : 3, c.kind); this.attach(p, H.tablet, r, { r: 0.05, bez: 0.012, lift: 0.0022, flip: c.kind === 'rear', kind: c.kind }); (this.keep || (this.keep = [])).push(c.kind);
       if (c.kind === 'top') this.labTop(p, P, null); else this.labRear(p, P, st.steer || 0, null);
     }

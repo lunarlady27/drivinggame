@@ -254,7 +254,7 @@ function sideCamFrame(dt) {
   if ((drv || cam === 'interior') && o.tablet) hosts.tablet = o.tablet.mesh;
   if (side || rev) { if (G.frame % 12 === 0 || !G.scRect || G.scW !== innerWidth + innerHeight * 7) { G.scRect = popRects(); G.scW = innerWidth + innerHeight * 7; } } else G.scRect = null;
   const tl = hosts.tablet && o.tablet.lay, tabCam = !tl ? null : tl.full ? (isCam(tl.full) ? [{ kind: tl.full, side: 'f', rect: [0.006, 0.012, 0.994, 0.988] }] : null) : [isCam(tl.l) && { kind: tl.l, side: 'l', rect: [0.006, 0.012, 0.577, 0.988] }, isCam(tl.r) && { kind: tl.r, side: 'r', rect: [0.59, 0.012, 0.994, 0.988] }].filter(Boolean);
-  sidec.update(dt, { P, scene, side, rev, hosts, tabCam: tabCam && tabCam.length ? tabCam : null, steer: G.steerIn, dist: camv.dist, popup: G.scRect && G.scRect.side, revPopup: G.scRect && G.scRect.rev, nightF: env.nightF });
+  sidec.update(dt, { P, scene, side, rev, hosts, tabCam: tabCam && tabCam.length ? tabCam : null, tabMap: o.tablet && o.tablet.mapRect, steer: G.steerIn, dist: camv.dist, popup: G.scRect && G.scRect.side, revPopup: G.scRect && G.scRect.rev, nightF: env.nightF });
   { const hu = sidec.where.includes('hu'), c = huHi.firstChild, cp = hu && !rev ? (side < 0 ? 'inset(0 0 0 50%)' : 'inset(0 50% 0 0)') : ''; if (c && c.style && c.style.clipPath !== cp) c.style.clipPath = cp; hb.toggle('revcam', hu && rev); } hb.toggle('camfb', rev && sidec.where === 'popup');
   G.dashCam = sidec.where.includes('cluster') ? (rev ? 'rev' : side < 0 ? 'L' : 'R') : null;
 }
@@ -1180,8 +1180,10 @@ cv.addEventListener('pointerup', (e) => {
   if (G.bigMap) { toggleBigMap(false); return; }
   if (pickOpen()) { closePick(); return; }
   if (!busTab() || G.state !== 'play') return;
-  const tb = G.P.obj.tablet, q = view.rect(tb.mesh, camera, 0); if (!q || t.x < q[0] || t.x > q[0] + q[2] || t.y < q[1] || t.y > q[1] + q[3]) return;
-  if (busNavOn() && (tb.lay.full || (t.x - q[0]) / q[2] < 0.585)) toggleBigMap(true); else choose('tablet'); // 태블릿의 지도를 누르면 큰 지도 · 다른 칸을 누르면 화면 고르기
+  const tb = G.P.obj.tablet; let q = view.rect(tb.mesh, camera, 0); if (q && tb.split && tb.navMesh) { const n = view.rect(tb.navMesh, camera, 0); if (n) { const x0 = Math.min(q[0], n[0]), y0 = Math.min(q[1], n[1]); q = [x0, y0, Math.max(q[0] + q[2], n[0] + n[2]) - x0, Math.max(q[1] + q[3], n[1] + n[3]) - y0]; } }
+  if (!q || t.x < q[0] || t.x > q[0] + q[2] || t.y < q[1] || t.y > q[1] + q[3]) return;
+  const nq = tb.split && tb.navMesh ? view.rect(tb.navMesh, camera, 0) : null;
+  if (busNavOn() && (nq ? t.x > nq[0] && t.x < nq[0] + nq[2] && t.y > nq[1] && t.y < nq[1] + nq[3] : tb.lay.full || (t.x - q[0]) / q[2] < 0.585)) toggleBigMap(true); else choose('tablet'); // 태블릿의 지도를 누르면 큰 지도 · 다른 칸을 누르면 화면 고르기
 });
 cv.addEventListener('wheel', (e) => { G.zoom = clamp(G.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.45, 3); }, { passive: true });
 
@@ -2024,7 +2026,7 @@ function updatePlay(dt) {
   document.body.classList.toggle('isbus', !!(P && P.spec && P.spec.type === 'bus' && !P.onFoot));
   if (G.frame % 12 === 0) swRender();
   // 🚌 운전석 오른쪽 태블릿: 실제 시각 · 다음 정류장 · 앞차 / 뒷차 · 배차실 문자 (늘 켜져 있어요)
-  if (P.obj.tablet && !P.onFoot && G.frame % 20 === 3) {
+  if (P.obj.tablet && !P.onFoot && (G.frame % 20 === 3 || P.obj.tablet.fresh)) { P.obj.tablet.fresh = false;
     const M = G.mission, gp = M && M.gap, I = gp && gp.info, R = gp && gp.R, h = clockH(env.hour), hh = Math.floor(h), mm = Math.floor((h % 1) * 60), now = new Date();
     const ns = I && gp.nextStop(), A = M && M.ai, far = A && Number.isFinite(A.routeDist) ? A.routeDist : null;
     const td = {
@@ -2033,7 +2035,7 @@ function updatePlay(dt) {
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
       dest: !I && G.navInfo ? { name: G.navInfo.dest.name, rem: fmtDist(G.navInfo.remain), eta: (() => { const t = (h + G.navInfo.tRemain / 3600) % 24; return `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`; })() } : null,
-    }, tb = P.obj.tablet; tb.setLayout(S.settings.tab); tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
+    }, tb = P.obj.tablet; if (tb.setMount) tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1); tb.setLayout(S.settings.tab); { const bt = busTab(), cl = document.body.classList; cl.toggle('btab', bt); cl.toggle('mt-hang', bt && tb.mount === 'hang'); cl.toggle('mt-tall', bt && tb.mount === 'tall'); } tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
   }
   if (P.obj.tablet && !P.onFoot && P.obj.tablet.lay.l === 'around' && G.frame % (Q === 'low' ? 5 : 3) === 2 && G.td) { G.td.around = aroundData(P); P.obj.tablet.left(G.td); }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
@@ -2853,7 +2855,7 @@ function render() {
   sideCamFrame(Math.min(0.1, (performance.now() - (G.scT || performance.now())) / 1000)); G.scT = performance.now();
   if (fxOn()) { if (!post) post = new PostFX(renderer); post.render(scene, camera, env.nightF, PERF.pr); view.pr = PERF.pr; } else view.world(scene, camera, PERF.pr);
   { // 계기판 · 태블릿만 진짜 화소로 한 번 더
-    const o = P && P.obj; if (o && G.state !== 'loading' && !P.onFoot && !G.photo && (cam === 'driver' || cam === 'interior')) view.screens(scene, camera, o.group, [o.dashMesh, o.tablet && o.tablet.mesh, sidec.where.includes('hu') && o.huMesh]); else view.rects.length = 0;
+    const o = P && P.obj; if (o && G.state !== 'loading' && !P.onFoot && !G.photo && (cam === 'driver' || cam === 'interior')) view.screens(scene, camera, o.group, [o.dashMesh, o.tablet && o.tablet.mesh, o.tablet && o.tablet.split && o.tablet.navMesh, sidec.where.includes('hu') && o.huMesh]); else view.rects.length = 0;
   }
   dashOverlay();
   if (G.shotCb) { const cb = G.shotCb; G.shotCb = null; try { cb(renderer.domElement.toDataURL('image/jpeg', 0.92)); } catch (e) { toast('사진을 찍지 못했어요', 'bad'); } }
@@ -3311,7 +3313,7 @@ function aroundData(P) {
 // 🎛 태블릿 화면 · 자율주행 방식 고르기
 function choose(which) {
   if (G.state !== 'play' || !G.P || G.P.onFoot) return; toggleBigMap(false);
-  openPick({ S, save, autod, toast, bus: busTab(), engage: () => action('KeyU'), apply: () => { const tb = G.P.obj.tablet; if (tb && tb.setLayout) { tb.setLayout(S.settings.tab); if (G.td) { tabExtra(G.td, tb.lay, G.P); if (tb.lay.l === 'around') G.td.around = aroundData(G.P); tb.draw(G.td); tb.left(G.td); } } } }, which);
+  openPick({ S, save, autod, toast, bus: busTab(), engage: () => action('KeyU'), busId: G.P.spec.id, apply: () => { const tb = G.P.obj.tablet; if (tb && tb.setLayout) { if (tb.setMount && tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1)) G.snap = true; tb.setLayout(S.settings.tab); if (G.td) { tabExtra(G.td, tb.lay, G.P); if (tb.lay.l === 'around') G.td.around = aroundData(G.P); tb.draw(G.td); tb.left(G.td); } } } }, which);
 }
 function busTab() { const P = G.P; return !!(P && P.obj && P.obj.tablet && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver'); }
 // 🧭 버스 운전석: 내비 · 지도를 화면 위 카드 대신 늘 오른쪽 태블릿에

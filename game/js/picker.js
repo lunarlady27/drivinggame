@@ -1,6 +1,7 @@
 // 🎛 고르기 판: 버스 태블릿 화면 · 자율주행 방식을 누르는 즉시 바꿔요 (달리는 화면을 보면서)
 import { VIEWS, PRESETS, layOf } from './tabviews.js';
 import { STYLES } from './autodrive.js';
+import { MOUNTS, mountName } from './bustab.js';
 
 const $ = (q, r = document) => r.querySelector(q);
 let el = null, api = null, tab = 'tablet';
@@ -24,6 +25,8 @@ function render() {
     <h4>왼쪽 화면</h4>${chips('l', VIEWS.filter((v) => v[3]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full ? '' : L.l)}
     <h4>오른쪽 화면</h4>${chips('r', VIEWS.filter((v) => v[4]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full ? '' : L.r)}
     <h4>화면 전체에 하나만</h4>${chips('f', VIEWS.filter((v) => v[5]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full)}
+    <h4>태블릿 자리</h4>${chips('pos', [['', '이 버스 그대로', mountName(api.busId)], ...Object.entries(MOUNTS).map(([k, m]) => [k, m.n])], S.settings.tabPos || '')}
+    <h4>태블릿 크기</h4>${chips('size', [[0.85, '작게'], [1, '보통'], [1.15, '크게']], S.settings.tabSize || 1)}
     <p>깜빡이를 켜면 오른쪽 칸에 옆 카메라가 잠깐 떠요. 내비 지도를 빼면 길 안내는 화면 위 카드로 나와요.</p>`;
   const aeb = S.settings.aeb === false ? 'off' : S.settings.aebLv || 'std';
   const auto = () => `<button data-go class="pk-go ${api.autod.mode === 2 ? 'stop' : ''}">${api.autod.mode === 2 ? '■ 자율주행 끄기' : '▶ 자율주행 켜기'}</button>
@@ -41,6 +44,8 @@ function render() {
 function pick(g, v) {
   const S = api.S, st = S.settings;
   if (g === 'l' || g === 'r') { const L = layOf(st.tab), o = L.full ? { l: 'nav', r: 'disp' } : { l: L.l, r: L.r }; o[g] = v; if (o.l === o.r) o[g === 'l' ? 'r' : 'l'] = g === 'l' ? 'disp' : 'nav'; st.tab = o; api.apply('tab'); }
+  else if (g === 'pos') { st.tabPos = v; api.apply('tab'); }
+  else if (g === 'size') { st.tabSize = +v; api.apply('tab'); }
   else if (g === 'f') { st.tab = { full: v }; api.apply('tab'); }
   else if (g === 'aeb') { st.aeb = v !== 'off'; if (v !== 'off') st.aebLv = v; }
   else if (g === 'gap') { api.autod.gapI = +v; (st.ad || (st.ad = {})).gap = +v; }
