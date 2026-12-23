@@ -689,6 +689,9 @@ function renderMap() {
   $$('#map-time-presets button:not([data-now])').forEach((b) => b.onclick = () => { S.settings.realTime = false; hr.value = b.dataset.h; S.world.hour = Number(b.dataset.h); lab(); app.setTimeWeather(S.world.hour, S.world.weather); save(); });
   $('#map-weather').innerHTML = WEATHER_LIST.map((w) => `<button class="${S.world.weather === w.id ? 'sel' : ''}" data-w="${w.id}">${{ clear: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', snow: '❄️', fog: '🌫️' }[w.id]} ${w.name}</button>`).join('');
   $$('#map-weather button').forEach((b) => b.onclick = () => { S.world.weather = b.dataset.w; save(); app.setTimeWeather(S.world.hour, S.world.weather); renderMap(); });
+  { const cur = S.settings.season || 'real', el = $('#map-season'); // 계절: 가로수 잎 색 · 겨울 가지 (나무를 다시 심어야 해서 새로 열어요)
+    if (el) { el.innerHTML = [['real', '📅 오늘 계절'], ['spring', '🌸 봄'], ['summer', '🌳 여름'], ['autumn', '🍁 가을'], ['winter', '🌲 겨울']].map(([k, n]) => `<button data-sn="${k}" class="${k === cur ? 'sel' : ''}">${n}</button>`).join('');
+      $$('button', el).forEach((b) => b.onclick = () => { if (b.dataset.sn === cur) return; S.settings.season = b.dataset.sn; save(); renderMap(); setTimeout(() => location.reload(), 350); }); } }
   $('#map-go').textContent = app.inGame() ? '이 위치로 이동' : '확인';
   $('#map-go').onclick = () => { save(); if (app.inGame()) app.teleport(S.world.spawn); else show('title'); };
   mapScreen(dist);

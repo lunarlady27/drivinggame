@@ -337,6 +337,7 @@ import { initRegion, regionAt, regionWater } from './region.js';
 import { addPlaces, markSchoolZones } from './places.js';
 import { placeFacilities, placeTermDepot, freeTesterForRegion, addTurnarounds } from './facilities.js';
 import { addSubwayLines } from './subway.js';
+import { TreeSet, streetKind, parkKind } from './trees.js';
 import { buildFarRing } from './farring.js';
 import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo, markBaked, subdivBake } from './warp.js';
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
@@ -3679,13 +3680,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       signPoles.build(group, { cast: true }); boxes.build(group, { cast: true });
       for (const v in speedSigns) speedSigns[v].build(group, {});
       if (out.trees.length) {
-        const tt = new Inst(GEO.cyl8, CELL_TREE.trunk), tc = new Inst(CELL_TREE.crownGeo, CELL_TREE.leaf);
+        const ts = new TreeSet(Inst, GEO.cyl8, CROWN_GEO, CELL_TREE.leaf, CELL_TREE.trunk);
         for (let q = 0; q < out.trees.length; q += 2) {
-          const x = out.trees[q], z = out.trees[q + 1], r = 0.85 + ((x * 7.3 + z * 3.1) % 1 + 1) % 1 * 0.4;
-          const hh = ((x * 3.7 + z * 1.3) % 1 + 1) % 1, col = LEAF_COLS[Math.floor(hh * LEAF_COLS.length)], tall = 0.85 + hh * 0.35;
-          tt.add(x, 1.7 * r, z, 0, 0.18 + r * 0.04, 3.4 * r, 0.18 + r * 0.04); tc.add(x, 4.7 * r + tall * 0.4, z, x % 6, 2.1 * r, 2.2 * r * tall, 2.1 * r, col);
+          const x = out.trees[q], z = out.trees[q + 1], r = 0.75 + ((x * 7.3 + z * 3.1) % 1 + 1) % 1 * 0.3, hh = ((x * 3.7 + z * 1.3) % 1 + 1) % 1;
+          ts.add(streetKind(Math.floor(x / 420) + ',' + Math.floor(z / 420)), x, 0, z, r, hh);
         }
-        tt.build(group, { cast: true }); tc.build(group, { cast: true });
+        ts.build(group, { cast: true });
       }
     } finally {
       ({ tris, stat, marks, arrowsI, busTextI, poles, lampArms, lampHeads, lampPools, signPoles, speedSigns, boxes } = keep);
@@ -4621,9 +4621,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const zk = zoneOf((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2);
     if ((zk === 'rural' || zk === 'ind') && (e.n || 1) < 2) continue;
     if (e.tunnel || e.mtn || e.bridge || e.elevated) continue; // 터널 안 · 다리 위에는 나무를 심지 않아요
+    const kd = streetKind(e.name || Math.floor(e.a.x / 400) + ',' + Math.floor(e.a.z / 400)); // 길마다 정해진 가로수
     for (let s = wk.s0 + 8; s < wk.s1 - 6; s += (e.n || 1) >= 2 ? 10 : 19) {
       const q = EP(e, s, wk.side * (e.hw + 1.3));
-      if (!onAnyRoad(q.x, q.z, e)) trees.push([q.x, 0.15, q.z, rr(0.75, 1.05)]);
+      if (!onAnyRoad(q.x, q.z, e)) trees.push([q.x, 0.15, q.z, rr(0.75, 1.05), kd]);
     }
   }
   progress(0.82, '버스 정류장을 세우는 중...');
@@ -4789,29 +4790,27 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
 
   // ---------- 나무 ----------
   {
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 });
     W.mats.leaf = leafMat;
     const trunks = new Inst(GEO.cyl8, trunkMat);
-    const crowns = new Inst(CROWN_GEO, leafMat);
-    for (const [x, y, z, s] of trees) {
+    const TS = new TreeSet(Inst, GEO.cyl8, CROWN_GEO, leafMat, trunkMat);
+    for (const [x, y, z, s, kd] of trees) {
       if (OG.a && y < 1) { const i = Math.floor((x - OG.x0) / OG.cell), j = Math.floor((z - OG.z0) / OG.cell); const v = OG.a[j * OG.nx + i]; if (v === 4) continue; }
       if (waterAt(x, z)) continue;
-      trunks.add(x, y + 1.7 * s, z, 0, 0.18 * s, 3.4 * s, 0.18 * s);
-      const c = new THREE.Color().setHSL(0.25 + R() * 0.07, 0.5, 0.26 + R() * 0.1);
-      crowns.add(x, y + 4.9 * s, z, R() * 6, 2.3 * s, 2.3 * s, 2.3 * s, c);
+      const r = R(); TS.add(kd || parkKind(r), x, y, z, s, R());
       if (y > 0.1 && y < 1) addCircle(x, z, 0.35, 'tree');
     }
     const cones = new Inst(new THREE.ConeGeometry(1, 1, 7), leafMat);
     for (const [x, y, z, s] of pines) {
       const th = terrainH(x, z); if (th < 2) continue; // 시설 자리로 깎인 곳
       if (th < 32) addCircle(x, z, 0.3, 'tree'); // 산기슭까지 올라갈 수 있으니 나무에는 부딪혀요
-      trunks.add(x, y + 1 * s, z, 0, 0.2 * s, 2 * s, 0.2 * s);
+      trunks.add(x, y + 1 * s, z, 0, 0.2 * s, 2 * s, 0.2 * s, 0x5a4030);
       const c = new THREE.Color().setHSL(0.3 + R() * 0.05, 0.4, 0.2 + R() * 0.08);
       cones.add(x, y + 5 * s, z, 0, 2.6 * s, 7.5 * s, 2.6 * s, c);
     }
     trunks.build(scene, { cast: true, far: 1300 });
-    W.treeCrowns = crowns.build(scene, { cast: true, far: 1500 });
+    W.treeCrowns = TS.build(scene, { cast: true, far: 1500 });
     W.pineCrowns = cones.build(scene, { cast: true, far: 1600 });
   }
   // 🌲🌾 땅 쓰임새 장식 (숲 나무 · 과수원 · 비닐하우스 · 묘지 봉분): 내 주변만 그려요
@@ -5083,7 +5082,7 @@ function lumpyCrown() {
   return g;
 }
 const CROWN_GEO = lumpyCrown();
-const CELL_TREE = { trunk: new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 }), leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 }), crownGeo: CROWN_GEO };
+const CELL_TREE = { trunk: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9 }), crownGeo: CROWN_GEO };
 // 가로수 잎 색: 은행 · 느티 · 벚 · 소나무 느낌 섞기 (계절 무관 초록 계열)
 const LEAF_COLS = ['#4f8a3a', '#5c9640', '#3f7a35', '#6aa048', '#4a7f3f', '#577f2e', '#3d6e3a'];
 // ===================== 출발 위치 =====================

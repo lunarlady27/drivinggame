@@ -358,6 +358,12 @@ export class VehicleSim {
     return 0;
   }
   // 다른 차와의 충돌 (상대는 움직이지 않는다고 가정)
+  // 둥근 물체와 겹치는지만 (밀지 않음)
+  touches(px, pz, pr) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), r = this.wid / 2, n = Math.max(2, Math.round(this.len / this.wid));
+    for (let i = 0; i < n; i++) { const off = -this.len / 2 + r + ((this.len - 2 * r) * i) / (n - 1); if (Math.hypot(this.x + s * off - px, this.z + c * off - pz) < r + pr) return true; }
+    return false;
+  }
   pushFrom(px, pz, pr) {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     const r = this.wid / 2;

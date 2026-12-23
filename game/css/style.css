@@ -1922,3 +1922,6 @@ body.btab #gearsel button { padding: 0 0 0 13px; font-size: min(2.3vw, 4.4vh); }
 body.btab #gearsel button.auto { padding-left: 13px; margin: 0 0 3px; }
 body.btab #gearsel button.sel { font-weight: 800; }
 body.btab #gearsel button.sel::before { content: none; }
+/* 태블릿이 위에 매달린 버스 · 세로로 긴 단말기: 화면 지도와 겹치지 않게 */
+body.btab.mt-hang #minimap { display: none; }
+body.btab.mt-tall #minimap { transform: scale(.72); transform-origin: 100% 0; }

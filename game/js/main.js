@@ -482,6 +482,7 @@ async function boot() {
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
+    globalThis.__rkSeason = S.settings.season;
     await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, liteHome: S.world && S.world.cityPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
@@ -2173,9 +2174,11 @@ function updatePlay(dt) {
       if (!a.active || Math.abs((a.y || 0) - (P.y || 0)) > 2.6) continue; // 지하차도 위 · 고가 아래로 지나가는 차와는 부딪히지 않아요
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;
-      const k = Math.max(2, Math.round(a.len / a.wid));
+      const k = Math.max(2, Math.round(a.len / a.wid)), still = Math.abs(sim.vl) < 0.4; // 내가 서 있으면 다가온 차가 서야지, 내 차가 옆으로 밀려나면 안 돼요
+      if (still && a.ghost > 0) continue;
       for (let i = 0; i < k; i++) {
         const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1);
+        if (still) { if (sim.touches(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)) a.v = 0; continue; }
         const imp = sim.pushFrom(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2);
         if (imp > 0) { impact = Math.max(impact, imp); a.v = 0; }
       }

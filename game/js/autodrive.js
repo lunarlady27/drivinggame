@@ -209,7 +209,7 @@ export class AutoDrive {
     if (this.rvN && Math.hypot(sim.x - this.rvX, sim.z - this.rvZ) > 30) this.rvN = 0;
     if (this.rv) {
       const R = this.rv; R.t += dt; const gone = Math.hypot(sim.x - R.x, sim.z - R.z);
-      if (this.mode !== 2 || gone > R.d || R.t > 9 || (R.t > 0.5 && this.rearRoom(sim, P, cars.concat(agents || []), 1.2) < 0.7)) { this.rv = null; this.accF = 0; this.v0 = null; }
+      if (this.mode !== 2 || gone > R.d || R.t > 12 || (R.t > 0.5 && this.rearRoom(sim, P, cars.concat(agents || []), 1.2) < 0.7)) { this.rv = null; this.accF = 0; this.v0 = null; }
       else { this.status = this.why = '뒤로 조금 빼서 다시 돌기'; this.lead = null; return { throttle: 0, brake: sim.vl > 0.3 ? 0.5 : sim.vl < -1.6 ? 0 : 0.3, steer: R.st, blink: 0, rev: true }; }
     }
     const r0 = roadInfoAt(sim.x, sim.z, sim.level === 'hwy' ? 'hwy' : 'surface');
@@ -297,8 +297,9 @@ export class AutoDrive {
         if (L.n > 1 && agents && agents.length && !this.lock) {
           const bl = this._bl || (this._bl = []); bl.length = 0; let any = false;
           for (const o of agents) { if (o.v || o.s || o.active === false || o.x === undefined || (o.pid !== undefined)) continue; const dx = o.x - L.from.x, dz = o.z - L.from.z, s = dx * L.dir.x + dz * L.dir.z; if (s < sNow - P.len / 2 - 3 || s > Math.min(L.len, sNow + 75)) continue; const l = dx * L.right.x + dz * L.right.z, a = lanePos(L, 0, 0, {}), k = (l - ((a.x - L.from.x) * L.right.x + (a.z - L.from.z) * L.right.z)) / LANE_W, w = ((o.wid || 2) / 2 + P.wid / 2 + 0.35) / LANE_W; for (let q = 0; q < L.n; q++) if (Math.abs(q - k) < w) { bl[q] = true; any = true; } }
-          if (any && bl[this.lane]) { let b = -1; for (let d = 1; d < L.n && b < 0; d++) { if (this.lane - d >= 0 && !bl[this.lane - d]) b = this.lane - d; else if (this.lane + d < L.n && !bl[this.lane + d]) b = this.lane + d; } if (b >= 0 && b !== this.lane) { this.lane = b; this.status = '막힌 차로 비켜 가기'; } }
+          if (any && bl[this.lane]) { let b = -1; for (let d = 1; d < L.n && b < 0; d++) { if (this.lane - d >= 0 && !bl[this.lane - d]) b = this.lane - d; else if (this.lane + d < L.n && !bl[this.lane + d]) b = this.lane + d; } if (b >= 0 && b !== this.lane) { this.lane = b; this.status = '막힌 차로 비켜 가기'; this.avoidT = 4; } }
         }
+        if (this.avoidT > 0) this.avoidT -= dt;
         const roadS = sNow; if (this.loopL && this.loopL !== L) this.loopL = null;
         if (this.tryLoop(sim, P, L, roadS, nav, simT)) { c.dt = dt; return this.update(0, c); }
         const next = this.nextLink(L, nav);
@@ -346,7 +347,7 @@ export class AutoDrive {
           if (roadS > L.s0) { const a = lanePos(L, 0, 0, {}), lf = ((sim.x - a.x) * L.right.x + (sim.z - a.z) * L.right.z) / LANE_W; if (Math.abs(lf - this.lane) < 3) this.laneF = clamp(lf, -0.25, L.n - 0.75); this.lc = null; }
         }
 // 차로 바꾸기: 거리에 맞춘 부드러운 S 곡선 (끝에서 넘쳐 중앙분리대 쪽으로 쏠리지 않게)
-        if (!this.lc || this.lc.to !== this.lane) this.lc = { from: this.laneF, to: this.lane, u: 0, D: clamp(v * (isBus ? 4.6 : 3.6) * Math.sqrt(Math.max(0.3, Math.abs(this.lane - this.laneF))), isBus ? 26 : 18, 110) };
+        if (!this.lc || this.lc.to !== this.lane) this.lc = { from: this.laneF, to: this.lane, u: 0, D: clamp(v * (isBus ? 4.6 : 3.6) * Math.sqrt(Math.max(0.3, Math.abs(this.lane - this.laneF))), this.avoidT > 0 ? 15 : isBus ? 26 : 18, 110) };
         const lc = this.lc, sB = Math.max(roadS, L.s0), laneAt = (d) => { const u = clamp(lc.u + d / lc.D, 0, 1); return lc.from + (lc.to - lc.from) * u * u * u * (u * (6 * u - 15) + 10); };
         if (roadS >= L.s0) lc.u = Math.min(1, lc.u + (v * dt) / lc.D); // 교차로를 다 빠져나온 뒤에 옮기기 시작
         this.laneF = laneAt(0); const laneEnd = laneAt(Math.max(0, L.s1 - sB)); this.endLane = laneEnd;
@@ -485,10 +486,11 @@ export class AutoDrive {
     const pj = v < 0.3 && scan && scan.kind === 'ped' && scan.gap < 4 && scan.who && scan.who.mode !== 'crossing';
     this.pedT = pj ? (this.pedT || 0) + dt : 0;
     if (this.pedT > 3) { const w = scan.who, rx = -Math.cos(sim.heading), rz = Math.sin(sim.heading), sg = (w.x - sim.x) * rx + (w.z - sim.z) * rz >= 0 ? 1 : -1; w.nx = (w.nx || 0) + rx * sg * dt * 1.1; w.nz = (w.nz || 0) + rz * sg * dt * 1.1; if (this.pedT > 12) { w.active = false; if (w.mesh) w.mesh.visible = false; this.pedT = 0; } }
-    this.blockT = scan && scan.kind === 'wall' && scan.gap < 3 && v < 0.3 ? (this.blockT || 0) + dt : 0;
+    const wcar = scan && scan.who && scan.who.tag === 'car'; // 서 있는 차(불법 주차)가 막음
+    this.blockT = scan && scan.kind === 'wall' && scan.gap < (wcar ? 7 : 3) && v < 0.3 ? (this.blockT || 0) + dt : 0;
     if (this.mode === 2 && this.blockT > 2.5 && (this.rvN || 0) < 5) { // 🔄 좁은 모퉁이에 걸림: 뒤로 조금 빼면서 반대로 꺾어 방향을 틀고 다시 가요 (실제 기사님처럼)
-      const room = this.rearRoom(sim, P, cars.concat(agents || []), 6.5);
-      if (room > 1.6) { this.rv = { x: sim.x, z: sim.z, t: 0, d: Math.min(5.5, room - 0.8), st: -Math.sign(Math.abs(steer) > 0.06 ? steer : angDiff(sim.heading, this.nextH ?? sim.heading) || 1) }; this.rvN = (this.rvN || 0) + 1; this.rvX = sim.x; this.rvZ = sim.z; this.blockT = 0; }
+      const room = this.rearRoom(sim, P, cars.concat(agents || []), wcar ? 11 : 6.5);
+      if (room > 1.6) { this.rv = { x: sim.x, z: sim.z, t: 0, d: Math.min(wcar ? 10 : 5.5, room - 0.8), st: wcar ? 0 : -Math.sign(Math.abs(steer) > 0.06 ? steer : angDiff(sim.heading, this.nextH ?? sim.heading) || 1) }; this.rvN = (this.rvN || 0) + 1; this.rvX = sim.x; this.rvZ = sim.z; this.blockT = 0; }
     }
     if (this.blockT > 6) { this.off(); this.blockT = 0; return { lost: '🧱 앞이 막혀서 자율주행을 껐어요 — 살짝 뒤로 빼서 다시 켜 주세요' }; }
     if (need > 3.2) { throttle = 0; brake = Math.max(brake, clamp(need / BD * 1.2, 0.35, 1)); }
