@@ -401,6 +401,24 @@ function assignHeightsOSM(NODES, E) {
     }
   };
   spread(up); spread(dn);
+  // 너무 가파른 진입로 펴기: 땅 높이에 고정된 교차로에서부터 8.5% 비탈로 갈 수 있는 높이까지만 (진짜로 엇갈리는 자리는 지나갈 높이를 지킴)
+  {
+    const need = new Float32Array(N), lim = new Float32Array(N).fill(1e9), hp = new MinHeap(), G = 0.085;
+    for (const e of E) if ((e.bridge || e.tunnel) && inCh[e.a.hi]) {
+      // 엇갈리는 자리(t: a에서 b까지 0~1)에서만 높이를 지키면 돼요 → 먼 쪽 끝은 그만큼 낮아도 됨
+      const tn = !!e.tunnel, F0 = tn ? 6.8 : Math.min(up[e.a.hi], up[e.b.hi]), H0 = tn ? 5.2 : F0 < 8 ? 5.8 : F0, ts = [];
+      crosses(e, (o) => { if (tn ? o.tunnel : false) return true; if (o === e || o.a === e.a || o.a === e.b || o.b === e.a || o.b === e.b) return true; const X = segInter(e.a, e.b, o.a, o.b); if (X) ts.push(clamp(((X.x - e.a.x) * e.dir.x + (X.z - e.a.z) * e.dir.z) / e.len, 0, 1)); return true; });
+      if (!ts.length) continue; const w = Math.min(0.45, 9 / e.len), lo = Math.max(0, Math.min(...ts) - w), hi = Math.min(1, Math.max(...ts) + w);
+      const far = (t) => (t > 0.95 ? 0 : Math.max(0, (H0 - F0 * t) / (1 - t))); // 가까운 쪽은 F0, 먼 쪽은 이만큼
+      const A = lo > 1 - hi ? far(lo) : F0, Bq = lo > 1 - hi ? F0 : far(1 - hi);
+      need[e.a.hi] = Math.max(need[e.a.hi], Math.min(A, F0 < 8 || tn ? 99 : F0)); need[e.b.hi] = Math.max(need[e.b.hi], Bq);
+    }
+    for (const n of NODES) if (pinned(n)) { lim[n.hi] = 0; hp.push(0, n); }
+    while (hp.size) { const n = hp.pop(), v = hp.topKey; if (v > lim[n.hi] + 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (!(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v + G * e.len; if (nv < lim[m.hi] - 0.01 && nv < 30) { lim[m.hi] = nv; hp.push(nv, m); } } }
+    // 높이를 지키는 자리에서 이어지는 길도 계단이 되지 않게 비탈로 이어 내려와요
+    { const h2 = new MinHeap(); for (let i = 0; i < N; i++) if (need[i] > 0 && NODES[i]) h2.push(-need[i], NODES[i]); while (h2.size) { const n = h2.pop(), v = -h2.topKey; if (v < need[n.hi] - 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (pinned(m) || !(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v - G * e.len; if (nv > need[m.hi] + 0.01) { need[m.hi] = nv; h2.push(-nv, m); } } } }
+    for (let i = 0; i < N; i++) { if (up[i] > 0) up[i] = Math.max(Math.min(up[i], lim[i]), Math.min(up[i], need[i])); if (dn[i] > 0) dn[i] = Math.max(Math.min(dn[i], lim[i]), Math.min(dn[i], need[i])); }
+  }
   for (const n of NODES) { const u = up[n.hi], d = dn[n.hi]; n.y = u >= d ? (u > 0.3 ? u : 0) : (d > 0.3 ? -d : 0); }
   for (const e of E) {
     e.ya = e.a.y; e.yb = e.b.y;

@@ -4838,6 +4838,15 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   poles.build(scene, { cast: true, far: 1000 });
   lampArms.build(scene, { cast: true, far: 1000 });
   W.lampHeads = lampHeads.build(scene, { far: 1400 }); lampPools.build(scene, { far: 520 });
+  // 지하차도 어귀(땅과 만나는 곳)와 지하에서 급하게 꺾이는 곳의 난간: 큰 차 옆구리가 살짝 스쳐도 걸리지 않게
+  try {
+    const buf = []; for (const n of W.nodes) {
+      const ee = n.edges.filter((e) => e.ramp || e.elevated); if (!ee.length) continue; let bend = 0;
+      if (n.y < -0.3) for (const a of n.inc) for (const b of n.out) if (b !== a.rev && b.edge !== a.edge) bend = Math.max(bend, Math.abs(angDiff(a.heading, b.heading)) < 1.6 ? Math.abs(angDiff(a.heading, b.heading)) : 0);
+      const r = bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? 7 : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r, buf);
+      for (const k of buf) if (k.tag === 'barrier' && k.t === 2 && Math.hypot(k.cx - n.x, k.cz - n.z) < r + Math.min(k.hz, 4) && Math.abs((k.y || 0) - (n.y || 0)) < 1.3) k.low = true;
+    }
+  } catch (err) { console.warn('난간', err); }
   try { markCovered(); } catch (err) { console.warn('램프 옆 차로', err); }
   try { for (const z of W.zones) if (z.yard) clearGate(z); } catch (err) { console.warn('차고지 앞', err); }
   signPoles.build(scene, { cast: true, far: 900 });
