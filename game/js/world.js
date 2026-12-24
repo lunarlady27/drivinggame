@@ -673,7 +673,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a31';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a32';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -1012,6 +1012,7 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
     for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) { const key = gx * 100003 + gz; let a = grid.get(key); if (!a) grid.set(key, a = []); a.push(k); }
   }
   // 정류장마다 후보 자리 (노선이 그 근처를 지나는 곳 모두: 가는 길 · 오는 길 · 겹쳐 지나는 곳)
+  const closed = n > 1 && links[n - 1].to === links[0].from;
   const uEnd = n > 1 && !!links[0].from && links[n - 1].from === links[0].to && links[n - 1].to === links[0].from; // 같은 길로 돌아와 끝나는 노선: 마지막 정류장 하나 때문에 골목으로 돌아 나가지 않고 오던 쪽 길가에 세워요
   const cand = list.map(([, x, z], i) => {
     const c = [];
@@ -1025,7 +1026,9 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
       }
       const cost = d + sl * 0.25 + (side < -2.5 && !mid ? 34 : side < 0.5 ? 5 : 0), pos = cum[k] + t;
       c.push({ k, pos, cost, f: 0, bi: -1, bj: -1, t: sl ? t : undefined });
-      if (i >= N - 3 && pos < 700) c.push({ k, pos: pos + total, cost: cost + (uEnd ? 48 : 0), f: 0, bi: -1, bj: -1 }); // 종점 = 기점 (한 바퀴 돌아 처음 자리)
+      // 종점 = 기점 (한 바퀴 돌아 처음 자리) — 길이 끝에서 처음으로 이어져 있을 때만.
+      //  (머리 · 꼬리를 잘라 낸 노선은 끝과 처음 사이가 떨어져 있어요: 75번 종점에서 버스가 80m를 길 없이 가로지르려다 밭에 서 버린 문제)
+      if (closed && i >= N - 3 && pos < 700) c.push({ k, pos: pos + total, cost: cost + (uEnd ? 48 : 0), f: 0, bi: -1, bj: -1 });
     }
     return c;
   });
