@@ -1351,7 +1351,8 @@ export function trimBld(lines, need = 1.55, cap = 1.4) {
     for (let j = 0; j < m; j++) {
       const x = a.x + (b.x - a.x) * j / m, z = a.z + (b.z - a.z) * j / m; buf.length = 0; queryColliders(x, z, 3, buf);
       for (const k of buf) {
-        if ((k.tag !== 'bld' && k.tag !== 'barrier') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요
+        if ((k.tag !== 'bld' && k.tag !== 'barrier') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier' && !((k.y || 0) > 0.5)) continue; // 지하차도 옹벽은 그대로 (조각끼리 어긋나면 더 걸려요)
+        if (k.tag === 'barrier') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요
           if (ev > eu && eu < 0.5) { const us = o0.get(k) || 0, c = Math.min(2.5 - ev, 1.1 - us); if (c > 0.03 && ev > 0) { o0.set(k, us + c); n++; const s = Math.sign(v) * c; k.cx -= k.cs * s; k.cz += k.sn * s; } continue; } // 옆으로 바짝 붙은 난간은 조금 바깥으로
           if (d >= 2.5 || ev > 1.25 || k.hz < 2) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.2 - eu), 7 - us); if (c <= 0.05) continue; o0.set(k, us + c); n++; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; continue;
         }

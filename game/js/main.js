@@ -41,7 +41,7 @@ import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Metro3D } from './metro3d.js';
 import { Hazards } from './hazards.js';
-import { busTurns, AutoDrive, manualPath, planPath } from './autodrive.js';
+import { busTurns, hairpins, AutoDrive, manualPath, planPath } from './autodrive.js';
 import { layOf, isCam, setSkin } from './tabviews.js';
 import { openPick, closePick, pickOpen, styleName } from './picker.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
@@ -3283,13 +3283,13 @@ function missionNav() {
   if (!key) { if (nav.auto) nav.stop(true); G.navKey = null; return; }
   // 차고지 근처에서 안내가 일찍 끝났는데 아직 못 들어갔으면 다시 안내 (자율주행이 길을 잃고 동네를 빙빙 돌지 않게)
   if (key === G.navKey && key === 'bus:home' && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
+  if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
   if (key === G.navKey) return;
   G.navKey = key;
   dest.routeFn = routeFn;
   const pose = app.playerPose();
   const r = routeFn ? routeFn(pose) : null;
   nav.start(dest, pose, 'fast', { auto: true, silent: true, route: r || undefined });
-  if (key === 'bus:home') try { const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); } catch (e) { /* 무시 */ } // 차고지 가는 길 모퉁이도 노선처럼 치워요
 }
 // ---- 내비 HUD ----
 let lastNavHtml = '';

@@ -226,7 +226,7 @@ export class Metro3D {
   landing(t, rem) { // 자동운전 마지막 몇 미터: 남은 거리에 딱 맞는 제동으로 사뿐히
     if (rem > 5 || t.v > 3.2) return false; if (rem < 0.04) { t.v = 0; t.a = 0; return true; } t.a = t.v < 0.16 ? 0.05 : -(t.v * t.v) / (2 * Math.max(0.03, rem - 0.02)); return true; }
   near(t) { const f = this.focus(); return Math.abs(t.s - f) < 130; }
-  focus() { return this.mode === 'drive' || (this.p && this.p.in === 'tr') ? this.me.s : this.ML.st[this.sti].s; }
+  focus() { if (this.me && (this.mode !== 'walk' || (this.p && this.p.in === 'tr'))) return this.me.s; const q = this.ML.st[this.sti]; return q ? q.s : this.me ? this.me.s : 0; }
   sched(dt) { // 걸어 다닐 때: 이 역에 열차가 때맞춰 들어와요
     if (this.p.in === 'tr') { // 맞은편 열차 하나
       if (!this.trains.some((t) => t !== this.me) && (this.opT = (this.opT || 0) - dt) < 0) { const m = this.me, s = m.s + m.dir * 700; this.opT = 50; if (s > 60 && s < this.ML.len - 60) this.addTrain(-m.dir, s, false); } return; }

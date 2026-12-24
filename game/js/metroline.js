@@ -62,19 +62,13 @@ export function metroLine(L) {
   // 3) 역 자리는 곧게, 나머지는 부드럽게 (급한 꺾임이 없어질 때까지)
   let pv = 0; const at = L.st.map((s, j) => { let b = pv, bd = 1e9; for (let i = pv; i < p.length; i++) { const d = Math.hypot(p[i][0] - s.x, p[i][1] - s.z) + (j ? (i - pv) * 0.03 : 0); if (d < bd) { bd = d; b = i; } } pv = b + (j ? 8 : 8); return b; }); // 순서대로 (한 바퀴 도는 2호선도)
   for (let i = 1; i < at.length; i++) if (at[i] <= at[i - 1] + 14) at[i] = at[i - 1] + 14;
-  const fix = new Uint8Array(p.length), H = 5;
+  const fix = new Uint8Array(p.length);
   const smooth = (it) => { for (let r = 0; r < it; r++) { const q = p.map((v) => v.slice()); for (let i = 1; i < p.length - 1; i++) if (!fix[i]) { q[i][0] = p[i][0] * 0.4 + (p[i - 1][0] + p[i + 1][0]) * 0.3; q[i][1] = p[i][1] * 0.4 + (p[i - 1][1] + p[i + 1][1]) * 0.3; } p = q; } };
-  smooth(30);
-  for (const c0 of at) { // 역 앞뒤 50m를 한 직선 위로
-    const c = clamp(c0, H, p.length - 1 - H), a = p[Math.max(0, c - H - 3)], b = p[Math.min(p.length - 1, c + H + 3)], m = p[c], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d;
-    for (let k = -H; k <= H; k++) { p[c + k] = [m[0] + ux * 10 * k, m[1] + uz * 10 * k]; fix[c + k] = 1; }
-  }
-  smooth(60);
-  for (let g = 0; g < 14; g++) { // 아직 너무 급한 굽이(반지름 110m 안)가 있으면 그 둘레를 더 부드럽게 (역은 그대로, 역 바로 옆이면 역도 조금 돌려요)
-    let bad = 0; const hd = (i) => Math.atan2(p[i + 1][0] - p[i - 1][0], p[i + 1][1] - p[i - 1][1]);
-    for (let i = 4; i < p.length - 4; i++) { let d = Math.abs(hd(i + 2) - hd(i - 2)); if (d > Math.PI) d = 2 * Math.PI - d; if (d / 40 > 1 / 110) { bad++; if (g > 6) for (let k = -3; k <= 3; k++) if (p[i + k]) fix[i + k] = 0; } }
-    if (!bad) break; smooth(50);
-  }
+  // 역(앞뒤 60m)은 곧게 펴고 둘레는 부드럽게 — 번갈아 여러 번 하면 역이 저절로 둘레 길의 방향으로 돌아서, 역 안은 곧고 밖은 완만한 굽이가 돼요
+  let dev = 0; const st8 = (H) => { fix.fill(0); for (const c0 of at) { const c = clamp(c0, H, p.length - 1 - H); let mx = 0, mz = 0, n = 0; for (let k = -H; k <= H; k++) { mx += p[c + k][0]; mz += p[c + k][1]; n++; } mx /= n; mz /= n; let a = 0, b = 0, d = 0; for (let k = -H; k <= H; k++) { const x = p[c + k][0] - mx, z = p[c + k][1] - mz; a += x * x; b += x * z; d += z * z; } const th = 0.5 * Math.atan2(2 * b, a - d); let ux = Math.cos(th), uz = Math.sin(th); if (ux * (p[c + H][0] - p[c - H][0]) + uz * (p[c + H][1] - p[c - H][1]) < 0) { ux = -ux; uz = -uz; } const L0 = Math.hypot(p[c + H][0] - p[c - H][0], p[c + H][1] - p[c - H][1]) / (2 * H); for (let k = -H; k <= H; k++) { const ox = p[c + k][0] - mx, oz = p[c + k][1] - mz; dev = Math.max(dev, Math.abs(ox * uz - oz * ux)); p[c + k] = [mx + ux * L0 * k, mz + uz * L0 * k]; fix[c + k] = 1; } } }; 
+  smooth(30); for (let r = 0; r < 220; r++) { dev = 0; st8(6); if (r > 40 && dev < 0.3) break; fix.fill(0); smooth(r < 40 ? 7 : 4); } st8(6);
+  for (let g = 0; g < 14; g++) { let bad = 0; const hd = (i) => Math.atan2(p[i + 1][0] - p[i - 1][0], p[i + 1][1] - p[i - 1][1]); for (let i = 4; i < p.length - 4; i++) { let d = Math.abs(hd(i + 2) - hd(i - 2)); if (d > Math.PI) d = 2 * Math.PI - d; if (d / 40 > 1 / 150) bad++; } if (!bad && dev < 1.2) break; for (let r = 0; r < 6; r++) { fix.fill(0); smooth(20); dev = 0; st8(6); } }
+  fix.fill(0); smooth(2); const ce = at.map((i) => p[clamp(i, 6, p.length - 7)]); // 곧게 편 구간의 한가운데 = 역 가운데
   p = resample(p, STEP);
   const n = p.length, X = new Float64Array(n), Z = new Float64Array(n), HD = new Float64Array(n), K = new Float64Array(n);
   for (let i = 0; i < n; i++) { X[i] = p[i][0]; Z[i] = p[i][1]; }
@@ -82,7 +76,7 @@ export function metroLine(L) {
   for (let i = 1; i < n; i++) { while (HD[i] - HD[i - 1] > Math.PI) HD[i] -= 2 * Math.PI; while (HD[i] - HD[i - 1] < -Math.PI) HD[i] += 2 * Math.PI; } // 이어지는 각도
   for (let i = 0; i < n; i++) { const a = Math.max(0, i - 6), b = Math.min(n - 1, i + 6); K[i] = Math.abs(HD[b] - HD[a]) / ((b - a) * STEP); }
   const len = (n - 1) * STEP;
-  pv = 0; const st = L.st.map((s, j) => { let b = pv, bd = 1e9; for (let i = pv; i < n; i++) { const d = Math.hypot(X[i] - s.x, Z[i] - s.z) + (j ? (i - pv) * 0.015 : 0); if (d < bd) { bd = d; b = i; } } pv = b + 16; return { name: s.name, s: b * STEP, x: s.x, z: s.z }; });
+  pv = 0; const st = L.st.map((s, j) => { let b = pv, bd = 1e9; for (let i = pv; i < n; i++) { const d = Math.hypot(X[i] - ce[j][0], Z[i] - ce[j][1]) + (j ? (i - pv) * 0.0015 : 0); if (d < bd) { bd = d; b = i; } } pv = b + 16; return { name: s.name, s: b * STEP, x: s.x, z: s.z }; });
   for (let i = 1; i < st.length; i++) if (st[i].s < st[i - 1].s + 150) st[i].s = st[i - 1].s + 150;
   st.forEach((s) => { s.island = !!ISLAND[L.city + ':' + s.name]; });
   // 4) 땅 위 · 땅속

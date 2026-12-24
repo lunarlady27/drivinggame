@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider, pathLinks, clearAlong, trimBld } from './world.js';
-import { busTurns } from './autodrive.js';
+import { busTurns, hairpins } from './autodrive.js';
 import { buildPed, animPed, sitPed, holdPed, buildVehicle } from './models.js';
 import { clamp, angDiff, won, CLK, clockH } from './util.js';
 import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } from './data.js';
@@ -128,7 +128,7 @@ export class BusRouteMission {
       if (b && b[1] > 0) { const k = R.links.indexOf(R.stops[b[1]].link); R.stops = R.stops.slice(b[1]).concat(R.stops.slice(0, b[1])); if (k > 0) R.links = R.links.slice(k).concat(R.links.slice(0, k)); }
     }
     // 🌳 버스가 크게 꺾는 모퉁이에 바짝 붙어 선 가로수 · 가로등은 실제처럼 물러나 있게 (노선마다 한 번)
-    if (!R._cl) { R._cl = true; try { const T = busTurns(R.links); clearAlong(T, 2.7, 2.1); R._trim = trimBld(T); } catch (e) { console.warn('모퉁이', e); } }
+    if (!R._cl) { R._cl = true; try { const T = busTurns(R.links); clearAlong(T, 2.7, 2.1); R._trim = trimBld(T); clearAlong(hairpins(R.links), 5.5, 5); } catch (e) { console.warn('모퉁이', e); } }
     const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
     let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)

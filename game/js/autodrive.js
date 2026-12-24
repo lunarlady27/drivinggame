@@ -587,5 +587,14 @@ export function busTurns(links, R = 9.8) {
   for (let i = 3; i < q.length - 3; i++) { const a = Math.atan2(q[i].x - q[i - 3].x, q[i].z - q[i - 3].z), b = Math.atan2(q[i + 3].x - q[i].x, q[i + 3].z - q[i].z); if (Math.abs(angDiff(a, b)) > 0.22) { if (!cur) { cur = q.slice(Math.max(0, i - 5), i); out.push(cur); } idle = 0; } else if (cur && ++idle > 5) cur = null; if (cur) cur.push(q[i]); }
   return out;
 }
+// ↩ 좁은 데서 거의 되돌아 도는 곳(중앙분리대 너머 반대 길로): 앞뒤로 움직이며 넓게 도는 자리라 둘레 가로수 · 가는 기둥을 치울 가운데 선들
+export function hairpins(links) {
+  const out = []; if (!links) return out;
+  for (let k = 0; k + 1 < links.length; k++) {
+    const A = links[k]; let run = 0;
+    for (let j = k + 1; j < links.length && run < 34; run += links[j].len, j++) { const B = links[j]; if (A.dir.x * B.dir.x + A.dir.z * B.dir.z < -0.72 && B !== A.rev) { const f = (L, s) => ({ x: L.from.x + L.dir.x * s, z: L.from.z + L.dir.z * s, el: false }); out.push([f(A, Math.max(0, A.len - 14)), f(A, A.len), f(B, 0), f(B, Math.min(B.len, 14)), f(B, Math.min(B.len, 32))]); break; } }
+  }
+  return out;
+}
 // 길 a → b 를 그 차로로 지나는 점들 (지도 검사 · 시험용)
 export function planPath(L, lane, N, ln) { const pts = []; pushLane(pts, L, lane, L.s0, L.s1, 3); if (N) { pushTurn(pts, L, lane, N, ln); pushLane(pts, N, ln, N.s0 + 3, N.s1, 3); } return pts; }
