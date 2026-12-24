@@ -55,12 +55,13 @@ function yardOf(F, e, s, side, ug, av, su, vmax) {
     path(out, R) {
       const uv = [], arc = (cu, cv, a0, a1) => { const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) / 0.2)); for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; uv.push([cu + R * Math.cos(a), cv + R * Math.sin(a)]); } };
       const U = (d > 0) === out, H = Math.PI / 2; let a = av;
+      const okU = (u) => (out ? sL(u) < L.s1 - 1 : sL(u) > L.s0 + 1); // 길이 짧으면(막다른 골목 끝 차고지) 길 끝까지만 — 교차로를 지나쳐 밭으로 가지 않게
       if (U) { // 통로 → 출입구 → 찻길에서 반대쪽으로 크게 돌아 나감 (나갈 때 순서로 만들고, 들어올 땐 뒤집음)
         a = Math.min(vmax, Math.max(av, v0 + 2 * R)); const r2 = Math.min(R, (a - v0) / 2), uc = ug + r2, R0 = R; R = r2;
-        uv.push([su, av]); if (a > av + 0.3) uv.push([Math.max(uc + 1, su - 9), a]); arc(uc, a - R, H, 2 * H); arc(uc, v0 + R, 2 * H, 3 * H); R = R0; for (let k = 4; k <= 60; k += 4) uv.push([uc + k, v0]);
+        uv.push([su, av]); if (a > av + 0.3) uv.push([Math.max(uc + 1, su - 9), a]); arc(uc, a - R, H, 2 * H); arc(uc, v0 + R, 2 * H, 3 * H); R = R0; for (let k = 4; k <= 60 && okU(uc + k); k += 4) uv.push([uc + k, v0]);
       } else { // 통로 → 비스듬히 → 같은 방향 찻길
         const D = av - v0, th = D >= 2 * R ? H : Math.acos(1 - D / (2 * R)), h = R * Math.sin(th);
-        uv.push([su, av]); if (su > ug + h + 1) uv.push([ug + h, av]); arc(ug + h, av - R, H, H + th); arc(ug - h, v0 + R, -H + th, -H); for (let k = 4; k <= 60; k += 4) uv.push([ug - h - k, v0]);
+        uv.push([su, av]); if (su > ug + h + 1) uv.push([ug + h, av]); arc(ug + h, av - R, H, H + th); arc(ug - h, v0 + R, -H + th, -H); for (let k = 4; k <= 60 && okU(ug - h - k); k += 4) uv.push([ug - h - k, v0]);
       }
       let gate = uv.findIndex((q) => q[1] < e.hw + 2.2); const end = uv[uv.length - 1][0]; if (!out) { uv.reverse(); gate = uv.length - gate; }
       return { pts: uv.map(([u, v]) => ({ ...F.at(u, v), y: 0, el: false })), gate, s: sL(end), in: !out, L };

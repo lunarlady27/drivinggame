@@ -143,7 +143,7 @@ export class AutoDrive {
       if (busy && Y.wait < 14) { Y.wait += c.dt; halt(Math.max(0.2, d - P.len / 2 - 1), '찻길 차 먼저 보내기'); }
     }
     if (Y.in) { let e = -bt * seg(bi); for (let k = bi; k < pts.length - 1; k++) e += seg(k); halt(Math.max(0.1, e), '차고지 도착'); if (e < 2 && v < 0.4) Y.done = true; }
-    else if (bi >= pts.length - 8) { Y.done = true; }
+    else if (bi >= pts.length - 2 || (bi >= pts.length - 8 && bi > Y.gate && Math.abs(angDiff(sim.heading, Y.L.heading)) < 0.22)) { Y.done = true; }
     return steer;
   }
   // 🔄 큰 차가 작은 회차로(짧은 길 몇 개로 빙 도는 곳) · 막다른 길 끝을 돌 때: 실제로 돌 수 있는 길을 한 번에 정해서 끝까지 따라가요

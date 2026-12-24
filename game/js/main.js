@@ -314,8 +314,9 @@ function busAutoStop(ad, P, sim) {
     autod.keepRight = true;
     stopHard();
     const pend = A.board + A.alight + (A.runner ? 1 : 0);
+    if (m.stopT > 60 && m.serve) { front.target = 0; rear.target = 0; m.serve(false); return; } // 무슨 까닭이든 너무 오래 서 있으면 문 닫고 다음 정류장으로
     if (pend > 0) {
-      if ((A.board > 0 || A.runner) && front.target === 0) { front.target = 1; audio.door(true); }
+      if ((A.board > 0 || A.runner || (A.alight > 0 && rear === front)) && front.target === 0) { front.target = 1; audio.door(true); }
       if (A.alight > 0 && rear !== front && rear.target === 0) { rear.target = 1; audio.door(true, true); }
     } else if (m.stopT > 1.2 && (front.target || rear.target)) {
       // 다 타고 내리면 문 닫기 (닫히면 미션이 출발 처리)

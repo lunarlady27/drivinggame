@@ -1650,7 +1650,7 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .t5-go-tx b { font-size: 30px; font-weight: 900; line-height: 1.05; }
 .t5-go-tx small { font-size: 14px; font-weight: 700; opacity: .95; margin-top: 2px; }
 @keyframes t5pulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.08); } }
-.t5-cards { position: absolute; left: 24px; right: 24px; bottom: 34px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.t5-cards { position: absolute; left: 24px; right: 24px; bottom: 34px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .t5-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px 14px; min-height: 112px; border: none; border-radius: 22px; cursor: pointer; color: #fff; text-align: left; overflow: hidden;
   box-shadow: 0 5px 0 rgba(0,0,0,.18), 0 12px 26px rgba(10,30,60,.22); transition: transform .12s; }
 .t5-card:active { transform: translateY(3px) scale(.99); }
@@ -1661,6 +1661,7 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .c-bus { background: linear-gradient(160deg, #3d8bff, #1f5fd6); }
 .c-free { background: linear-gradient(160deg, #ff6b6b, #e8434e); }
 .c-map { background: linear-gradient(160deg, #34c77b, #1d9a5a); }
+.c-metro { background: linear-gradient(160deg, #22c3b0, #0a8f86); }
 .c-mp { background: linear-gradient(160deg, #a36bff, #7a42e0); }
 .c-more { background: linear-gradient(160deg, #ffffff, #e7edf4); color: #1b2a3a; }
 .t5-hidden { display: none !important; }
