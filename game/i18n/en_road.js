@@ -791,3 +791,21 @@ HP_I18N.add({
     ['^E: 🚇 지하철 (.+) (.+)역으로 들어가기$', 'E: 🚇 Enter $2 station ($1)'],
   ],
 });
+
+// 🎮 게임패드 · 레이싱 휠
+HP_I18N.add({
+  exact: {
+    '🎮 게임패드 · 레이싱 휠': '🎮 Gamepad · racing wheel',
+    '게임패드 · 레이싱 휠': 'Gamepad · racing wheel',
+    '🎮 게임패드는 꽂으면 바로 돼요: 왼쪽 스틱 핸들 · 오른쪽 트리거 가속 · 왼쪽 트리거 브레이크.': '🎮 A gamepad works as soon as you plug it in: left stick steering · right trigger accelerator · left trigger brake.',
+    '레이싱 휠(핸들 · 페달 · 기어봉)은': 'A racing wheel (wheel · pedals · shifter) needs a one-time setup in',
+    '설정 → 게임패드 · 레이싱 휠': 'Settings → Gamepad · racing wheel',
+    '에서 한 번 맞춘 뒤에 써요. 버튼마다 맡길 일도 거기서 정해요.': '. You can also choose what each button does there.',
+    '먼저 차를 멈추면 후진(R)이 들어가요': 'Stop first — then reverse (R) goes in',
+    '먼저 차를 멈추면 주행(D)이 들어가요': 'Stop first — then drive (D) goes in',
+  },
+  patterns: [
+    ['^🎮 컨트롤러 연결됨 — (.+) · 바로 운전할 수 있어요$', '🎮 Controller connected — $1 · ready to drive'],
+    ['^🎮 컨트롤러 연결됨 — (.+) · 설정에서 핸들 · 페달을 맞춰 주세요$', '🎮 Controller connected — $1 · set up the wheel and pedals in Settings'],
+  ],
+});

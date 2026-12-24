@@ -10,6 +10,7 @@ import { ensureQuests, timeLeft } from './quests.js';
 import { won, clamp } from './util.js';
 import { carcoSync, carcoRate, carcoProfit } from './carco.js';
 import { MODES } from './missions.js';
+import { padPanel } from './gamepad.js';
 import { HB_PLANS } from './jobs.js';
 import { VehicleSim } from './physics.js';
 import { renderStampBook, stampCount, STAMPS } from './stamps.js';
@@ -1014,6 +1015,10 @@ function renderSettings() {
     <div class="fare-pre">${[[1000, '마을'], [1250, '시내 기본'], [1500, '급행'], [2000, '직행']].map(([v, n]) => `<button type="button" data-fare="${v}">${n} ${v.toLocaleString()}원</button>`).join('')}</div>
     <label>FPS 표시 ${sel('st-fps', [['false', '끄기'], ['true', '켜기']], !!st.fps)}</label>
     <p class="muted">그래픽 품질은 다음에 게임을 열 때 완전히 적용돼요.</p>
+    <div class="save-box pad-box">
+      <h3>🎮 게임패드 · 레이싱 휠</h3>
+      <div id="pad-panel"></div>
+    </div>
     <div class="save-box">
       <h3>💾 저장 · 백업</h3>
       <p class="muted">진행 상황은 15초마다, 그리고 메뉴로 나갈 때 자동 저장돼요 (이 기기 저장소 2곳${cloudStatus() === 'on' ? ' + 내 계정' : ''}). 혹시 기록이 사라질 때를 대비해 <b>저장 코드</b>를 복사해 두면 언제든 그대로 되살릴 수 있어요.</p>
@@ -1021,6 +1026,7 @@ function renderSettings() {
       <textarea id="sv-code" rows="3" placeholder="여기에 저장 코드를 붙여 넣고 [저장 코드 불러오기]를 누르세요"></textarea>
       <small id="sv-msg" class="muted"></small>
     </div>`;
+  try { if (app.pad && $('#pad-panel')) padPanel($('#pad-panel'), app.pad, (t, k, ms) => app.toast && app.toast(t, k, ms)); } catch (e) { console.warn('컨트롤러 화면', e); }
   $('#sv-copy').onclick = async () => {
     save();
     const code = await exportCode();

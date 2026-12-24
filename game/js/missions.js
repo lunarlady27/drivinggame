@@ -137,12 +137,13 @@ export class BusRouteMission {
     const s0 = R.stops[0], sp0 = s0 ? s0.curb : p, tname = `${String((s0 && s0.name) || R.from || '기점').replace(/\s*\(.*\)$/, '')} 차고지`;
     //    (기점 차고지는 첫 정류장으로 들어오는 노선 길 오른쪽부터 찾아요 → 나오면 바로 노선 위)
     const pre = []; for (let k = R.links.length - 1, acc = 0; k >= 0 && acc < 800 && pre.length < 12; k--) { const Lk = R.links[k]; if (Lk.edge) pre.push([Lk.edge, Lk === Lk.edge.fwd ? 1 : -1]); acc += Lk.len; }
-    const dep = this.opts.precision || this.opts.noDepot ? null : ((s0 && pickDepot(R, s0, tname, true, pre))
-      || findDepot(R, sp0, false, 600)
-      || (mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
-      || findDepot(R, p, false, 4000)
-      || (mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}:w`, tname, sp0, R.color, pre, 1600)) // 가까이에 빈 땅이 없으면 조금 멀리(1.6km)까지
-      || findDepot(R, p, false, 9000) // 그래도 없으면 9km 안에서 가장 가까운 차고지
+    // (차고지에서 첫 정류장까지 빈 차로 3km 넘게 달려야 하면 그 차고지는 쓰지 않아요 → 기점 길가 회차지에서 출발. 69번은 9.7km를 빈 차로 갔어요)
+    const tooFar = (z) => { if (!z || z.term) return false; const d0 = Math.hypot(z.spawn.x - sp0.x, z.spawn.z - sp0.z), l = z.yard && s0 ? driveLen(z.yard.L, z.yard.gateS, s0, true) : d0 * 1.4; return l >= 1e8 ? d0 > 1500 : l > 3000; }, near = (z) => (z && !tooFar(z) ? z : null);
+    const dep = this.opts.precision || this.opts.noDepot ? null : (near(s0 && pickDepot(R, s0, tname, true, pre))
+      || near(findDepot(R, sp0, false, 600))
+      || near(mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
+      || near(findDepot(R, p, false, 4000))
+      || near(mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}:w`, tname, sp0, R.color, pre, 1600)) // 가까이에 빈 땅이 없으면 조금 멀리(1.6km)까지
       || termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6));
     if (dep) { p = { x: dep.spawn.x, z: dep.spawn.z }; ctx.placePlayer(p.x, p.z, dep.spawn.h); this.depot = dep; }
     else ctx.placePlayer(p.x, p.z, L.heading);

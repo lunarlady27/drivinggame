@@ -59,7 +59,68 @@ const OSM_T = [
 ];
 // 서울 중앙버스전용차로가 실제로 깔린 큰길 (도로 이름 기준)
 const CBUS_ROADS = /^(도봉로|동소문로|미아로|성산로|수색로|강남대로|마포대로|한강대로|시흥대로|망우로|왕산로|천호대로|송파대로|통일로|노량진로|신촌로|양화로|공항대로|경인로|동작대로|종로|의주로|은평로)$/;
+// ✂️ T자 교차로 잇기: 지도 자료에서 길 끝이 다른 길의 '가운데'에 딱 닿아 있는데 교차점이 안 찍힌 곳(광주만 370곳)은
+//  서로 못 넘어가는 끊긴 길이 돼요 → 닿은 길을 그 자리에서 둘로 잘라 교차점으로 만들어요.
+//  (다리 · 터널 가운데는 위아래로 엇갈리는 길일 수 있어 그대로 두고, 골목 끝이 고속도로에 닿은 것도 그대로)
+export function splitTees(map) {
+  if (!map || !map.nodes || !map.ways || map._tees) return map;
+  const N = map.nodes, Wy = map.ways, TOL = 2.5, C = 40;
+  const deg = new Int32Array(N.length);
+  for (const w of Wy) { deg[w[2]]++; deg[w[3]]++; }
+  const own = new Map(), g = new Map(), gk = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  for (const w of Wy) for (const n of [w[2], w[3]]) if (deg[n] === 1 && N[n]) { own.set(n, w); const k = gk(N[n][0], N[n][1]); let a = g.get(k); if (!a) g.set(k, a = []); a.push(n); }
+  if (!own.size) { map._tees = true; return map; }
+  const best = new Map();
+  for (let k = 0; k < Wy.length; k++) {
+    const w = Wy[k]; if (w[1] & 3) continue;
+    const a = N[w[2]], b = N[w[3]]; if (!a || !b) continue;
+    const mids = w[4] || [];
+    for (let i = 0; i <= mids.length; i++) {
+      const p = i ? mids[i - 1] : a, q = i < mids.length ? mids[i] : b, dx = q[0] - p[0], dz = q[1] - p[1], L2 = dx * dx + dz * dz; if (L2 < 1) continue;
+      const gx0 = Math.floor((Math.min(p[0], q[0]) - TOL) / C), gx1 = Math.floor((Math.max(p[0], q[0]) + TOL) / C), gz0 = Math.floor((Math.min(p[1], q[1]) - TOL) / C), gz1 = Math.floor((Math.max(p[1], q[1]) + TOL) / C);
+      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const n of g.get(gx * 100003 + gz) || []) {
+        if (n === w[2] || n === w[3]) continue;
+        const x = N[n][0], z = N[n][1], t = ((x - p[0]) * dx + (z - p[1]) * dz) / L2; if (t < 0 || t > 1) continue;
+        const d = Math.hypot(p[0] + dx * t - x, p[1] + dz * t - z); if (d > TOL) continue;
+        if (Math.hypot(a[0] - x, a[1] - z) < 6 || Math.hypot(b[0] - x, b[1] - z) < 6) continue; // 그 길의 끝 근처는 '가까운 교차점에 붙이기'가 맡아요
+        const o = own.get(n); if (w[0] === 0 && !(o[1] & 4) && o[0] > 1) continue;
+        const cur = best.get(n); if (!cur || d < cur.d) best.set(n, { k, pos: i + t, d });
+      }
+    }
+  }
+  if (!best.size) { map._tees = true; return map; }
+  const cuts = new Map();
+  for (const [n, h] of best) { let l = cuts.get(h.k); if (!l) cuts.set(h.k, l = []); l.push({ pos: h.pos, n }); }
+  const out = [];
+  // 조각 끝 교차점에 거의 붙은 꺾임점은 빼요 (1m 안 되는 조각은 길이 안 만들어져 다시 끊기므로)
+  const clean = (arr, a, b) => arr.filter((p) => Math.hypot(p[0] - N[a][0], p[1] - N[a][1]) >= 1.5 && Math.hypot(p[0] - N[b][0], p[1] - N[b][1]) >= 1.5);
+  for (let k = 0; k < Wy.length; k++) {
+    const l = cuts.get(k); if (!l) { out.push(Wy[k]); continue; }
+    const w = Wy[k], mids = w[4] || []; l.sort((p, q) => p.pos - q.pos);
+    let from = w[2], m0 = 0;
+    for (const c of l) { const seg = Math.min(mids.length, Math.floor(c.pos)); out.push([w[0], w[1], from, c.n, clean(mids.slice(m0, seg), from, c.n), w[5]]); from = c.n; m0 = seg; }
+    out.push([w[0], w[1], from, w[3], clean(mids.slice(m0), from, w[3]), w[5]]);
+  }
+  W.teeJoins = (W.teeJoins || 0) + best.size;
+  return { ...map, ways: out, _tees: true };
+}
+// 🩹 광주 자료에서 길이 통째로 빠진 곳 (버스 노선이 지나는 곳만, 직접 확인한 것): [x1, z1, x2, z2, 길 등급]
+const GJ_HOLES = [
+  [15361, 419, 15433, 424, 3], // 송산 마을길 → 영광로 (72m): 90 · 97 · 197번이 송산에서 막혀 돌아가던 곳
+  [16388, 812, 16804, 882, 3], // 삼도로: 지동 → 삼도초교 (420m)
+  [16388, 812, 16360, 735, 3], // 삼도로 → 영광로 광주 쪽 차로 (82m): 돌아오는 길이 큰길로 올라가는 곳
+  [15720, -4517, 15730, -4595, 4], // 대덕마을 들머리 (78m): 96번이 대덕마을 · 학동마을로 못 들어가던 곳
+];
+export function patchHoles(map) {
+  if (!map || !map.nodes || !map.ways || map._holes) return map;
+  const N = map.nodes, deg = new Int32Array(N.length); for (const w of map.ways) { deg[w[2]]++; deg[w[3]]++; }
+  const near = (x, z) => { let bi = -1, bd = 10; for (let i = 0; i < N.length; i++) { if (!deg[i]) continue; const d = Math.abs(N[i][0] - x) + Math.abs(N[i][1] - z); if (d < bd) { bd = d; bi = i; } } return bi; };
+  const add = [];
+  for (const [x1, z1, x2, z2, cls] of GJ_HOLES) { const a = near(x1, z1), b = near(x2, z2); if (a >= 0 && b >= 0 && a !== b && !map.ways.some((w) => (w[2] === a && w[3] === b) || (w[2] === b && w[3] === a))) add.push([cls, 0, a, b, [], -1]); }
+  return { ...map, ways: add.length ? map.ways.concat(add) : map.ways, _holes: true };
+}
 function ingestOSM(map, reg) {
+  map = splitTees(map);
   const e0 = W.edges.length, n0 = W.nodes.length;
   const base = map.nodes.map(([x, z]) => mkNode(x, z, 0));
   // 일방통행·연결로가 지도 데이터 틈 때문에 막다른 길로 끝나면, 가까운 교차점(30m 이내)에 이어 붙임

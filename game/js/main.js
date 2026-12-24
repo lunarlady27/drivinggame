@@ -41,6 +41,7 @@ import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Metro3D } from './metro3d.js';
 import { Hazards } from './hazards.js';
+import { PadInput } from './gamepad.js';
 import { busTurns, hairpins, AutoDrive, manualPath, planPath } from './autodrive.js';
 import { layOf, isCam, setSkin } from './tabviews.js';
 import { openPick, closePick, pickOpen, styleName } from './picker.js';
@@ -753,6 +754,24 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { G.keys[e.code] = false; if (e.code === 'KeyH') audio.horn(false); if (e.code === 'Tab') toggleBigMap(false); });
 addEventListener('blur', () => { G.keys = {}; audio.horn(false); });
 
+// 🎮 컨트롤러 버튼 → 키보드와 같은 일
+const padIn = new PadInput();
+const PAD_API = {
+  press(code) {
+    if (code === 'Escape') { if (G.state === 'play') pause(); else if (G.state === 'pause' && currentScreen() === 'pause') resume(); return; }
+    if (G.state !== 'play') return;
+    const P = G.P;
+    if (P && !P.onFoot && G.cam !== 'free') {
+      // 패들: 클러치를 안 밟아도 한 단씩 (반자동처럼)
+      if ((code === 'KeyR' || code === 'KeyF') && P.sim.manual) return mShift(code === 'KeyR' ? 1 : -1, undefined, true);
+      // 후진 ↔ 전진 (기어봉이 없는 핸들 · 게임패드용)
+      if (code === 'PadRev') { if (P.sim.manual) mShift(0, P.sim.mg === -1 ? 1 : -1, true); else setGear(P.gearMode === 'R' ? (G.padDirect ? 'D' : 'auto') : 'R'); return; }
+    }
+    if (code !== 'PadRev') action(code);
+  },
+  release(code) { if (code === 'KeyH') audio.horn(false); },
+};
+padIn.onConnect = (gp) => { try { toast(`🎮 컨트롤러 연결됨 — ${String(gp.id).replace(/\s*\(.*\)\s*/, '').slice(0, 28)}${gp.mapping === 'standard' ? ' · 바로 운전할 수 있어요' : ' · 설정에서 핸들 · 페달을 맞춰 주세요'}`, 'good', 3800); } catch (e) { /* 무시 */ } };
 function action(code) {
   const P = G.P;
   if (P && P.onFoot && transit && transit.key(code)) return;
@@ -1253,10 +1272,10 @@ document.querySelectorAll('#ctrlbar [data-act], #blinkpad [data-act]').forEach((
 });
 document.querySelectorAll('#gearsel [data-g]').forEach((b) => b.addEventListener('click', () => { if (G.state === 'play') setGear(b.dataset.g); }));
 // 수동 변속 (뉴 슈퍼 에어로시티 고상급): R 윗단 · F 아랫단 / 화면 ▲▼
-function mShift(d, direct) {
+function mShift(d, direct, noClutch) {
   const P = G.P; if (!P || !P.sim.manual || P.onFoot) return;
-  // 클러치를 밟아야 기어가 들어가요 (안 밟으면 "끼긱")
-  if (!autod.on && (G.clutch || 0) < 0.6) { audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast('🦶 클러치(왼쪽 페달 · 키보드 왼쪽 Shift)를 끝까지 밟고 기어를 바꿔요', 'warn', 2000); return; }
+  // 클러치를 밟아야 기어가 들어가요 (안 밟으면 "끼긱") — 컨트롤러의 패들 · 클러치 페달 없는 기어봉은 알아서 끊어 줘요
+  if (!autod.on && !noClutch && (G.clutch || 0) < 0.6) { audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast('🦶 클러치(왼쪽 페달 · 키보드 왼쪽 Shift)를 끝까지 밟고 기어를 바꿔요', 'warn', 2000); return; }
   const r = P.sim.shift(d, direct);
   if (r === 'ok') { audio.thunk(0, 0.25); audio.tone(180, 0.05, 'square', 0.04); }
   else if (r === 'grind') { audio.burst && audio.burst(0.35, 2400, 'bandpass', 0.18, 6); toast(P.sim.mg >= 0 && d < 0 && P.sim.vl * 3.6 > 3 && P.sim.mg === 0 ? '⚠️ 앞으로 가는 중엔 R(후진)이 안 들어가요 — 먼저 멈춰요' : '⚠️ 끼긱! 속도에 비해 너무 낮은 단이에요', 'warn', 1500); }
@@ -1946,7 +1965,7 @@ function startModeUI(modeId, opts = {}) {
   }, 60);
 }
 const app = {
-  W, audio, thumbs: makeThumbs, ready: false, waiters: [],
+  W, audio, thumbs: makeThumbs, ready: false, waiters: [], pad: padIn,
   whenReady(f) { if (app.ready) f(); else { app.waiters.push(f); goLoad(true, G.worldP || 0, '광주 실제 지도를 만드는 중이에요…'); } },
   goLoad, startModeUI, G,
   openRace() { if (race) return race.open(); return false; },
@@ -2130,6 +2149,46 @@ function updatePlay(dt) {
   const camName = CAMS[G.camMode][0];
   try { rainGlass(dt, camName); } catch (e) { /* 무시 */ }
   const control = !P.onFoot && camName !== 'free' && !G.photo;
+  // 🎮 게임패드 · 레이싱 휠: 핸들은 화면 핸들과 같은 자리(G.wheelSteer)로, 페달은 화면 페달과 같은 자리(밟은 깊이)로 넣어요
+  { const pd = padIn.poll(dt, PAD_API);
+    if (pd.on) {
+      if (pd.held) G.steerSrc = 'pad'; else if (G.wheelHeld && !G.padHeld) G.steerSrc = 'touch'; // 마지막으로 잡은 쪽(진짜 핸들 · 화면 핸들)을 따라요
+      if (control && G.steerSrc === 'pad' && (pd.held || !autod.on)) G.wheelSteer = pd.steer;
+      G.padSteer = true;
+      if (pd.held) G.wheelHeld = true; else if (G.padHeld) G.wheelHeld = false; G.padHeld = pd.held;
+      G.padDirect = pd.kind === 'wheel' && !pd.need; // 진짜 핸들 · 페달: 돌린 만큼 바로, 브레이크를 밟고 있어도 저절로 후진하지 않아요
+      G.pedalAmt = G.pedalAmt || {};
+      for (const [k, v, th] of [['KeyW', pd.gas, 0.03], ['KeyS', pd.brake, 0.03], ['Clutch', pd.clutch, 0.05]]) {
+        if (v > th) { G.touch[k] = true; G.pedalAmt[k] = Math.max(0.04, v); (G.padPed = G.padPed || {})[k] = true; }
+        else if (G.padPed && G.padPed[k]) { G.padPed[k] = false; G.touch[k] = false; G.pedalAmt[k] = 1; }
+      }
+      // 기어봉(H 모양): 봉을 움직인 순간 차의 기어를 그 자리로 (그 뒤에 패들 · 화면 단추로 바꾼 것은 그대로 둬요)
+      if (pd.gear !== null && !P.onFoot && control) {
+        if (G.padSim !== P.sim) { G.padSim = P.sim; G.padLv = undefined; G.padLeverWarn = false; } // 차가 바뀌면 봉 자리부터 다시 맞춰요
+        if (pd.gear !== G.padLv) { G.padLv = pd.gear; G.padPend = pd.gear; G.padGearTry = null; G.padGearT = 0; G.padLeverWarn = false; }
+        if (G.padPend !== null && G.padPend !== undefined) {
+          const want = G.padPend;
+          if (P.sim.manual) {
+            if (P.sim.mg === want) G.padPend = null;
+            else if (want === 0) { P.sim.shift(0, 0); mShiftUI(); G.padPend = null; } // 중립으로 빼는 것은 언제나
+            else {
+              const clOk = autod.on || !pd.hasClutch || (G.clutch || 0) >= 0.6, tk = want + ':' + (clOk ? 1 : 0);
+              if (G.padGearTry !== tk) { G.padGearTry = tk; G.padGearT = 0; mShift(0, want, !pd.hasClutch); } // 넣는 순간 · 클러치를 밟는 순간에 한 번
+              else if (clOk && (G.padGearT += dt) > 1) { G.padGearT = 0; if (P.sim.shift(0, want) === 'ok') { audio.thunk(0, 0.25); mShiftUI(); } } // 속도가 맞아지면 조용히 다시
+            }
+          } else if (want === -1) {
+            // 자동 변속 차: 후진 자리 = R, 앞으로 가는 자리 = D (가운데로 빼는 것은 그대로) — 아직 굴러가는 중이면 멈춘 뒤에 들어가요
+            if (P.gearMode === 'R') G.padPend = null; else if (P.sim.vl <= 1) { setGear('R'); G.padPend = null; } else if (!G.padLeverWarn) { G.padLeverWarn = true; toast('먼저 차를 멈추면 후진(R)이 들어가요', 'warn', 1500); }
+          } else if (want >= 1) {
+            if (P.gearMode === 'auto' || P.gearMode === 'D') G.padPend = null; else if (P.sim.vl >= -1) { setGear('D'); G.padPend = null; } else if (!G.padLeverWarn) { G.padLeverWarn = true; toast('먼저 차를 멈추면 주행(D)이 들어가요', 'warn', 1500); }
+          } else G.padPend = null;
+        }
+      }
+      // 부딪히거나 덜컹할 때 떨림
+      if ((G.shake || 0) > (G.padShake || 0) + 0.15) padIn.rumble(Math.min(1, 0.35 + G.shake * 0.6), 120 + Math.min(260, G.shake * 220));
+      G.padShake = G.shake || 0;
+    } else if (G.padSteer) { G.padSteer = false; G.padDirect = false; if (G.steerSrc === 'pad') G.steerSrc = ''; if (G.padHeld) { G.padHeld = false; G.wheelHeld = false; } for (const k of Object.keys(G.padPed || {})) if (G.padPed[k]) { G.padPed[k] = false; G.touch[k] = false; G.pedalAmt[k] = 1; } }
+  }
   const tl = control && key('KeyA', 'ArrowLeft'), tr = control && key('KeyD', 'ArrowRight');
   let steerT = (tl ? 1 : 0) - (tr ? 1 : 0);
   if (control && G.wheelSteer && !tl && !tr) steerT = G.wheelSteer;
@@ -2190,7 +2249,7 @@ function updatePlay(dt) {
     if (G.sideHold) { const L = G.road && G.road.link, err = L ? angDiff(sim.heading, L.heading - G.sideHold * 0.03) : 0; steerT = clamp(err * 2.2, -0.45, 0.45); esaNow = true; }
   }
   if (!control) G.wheelSteer = 0;
-  const sr = esaNow ? 8 : steerT === 0 ? 5 : Math.sign(steerT) !== Math.sign(G.steerIn) ? 6 : (P.spec.type === 'bus' ? 2.2 : 3.2);
+  const sr = esaNow ? 8 : G.padDirect && G.steerSrc === 'pad' && !(ad && ad.steer !== null && !G.wheelHeld) ? 14 : steerT === 0 ? 5 : Math.sign(steerT) !== Math.sign(G.steerIn) ? 6 : (P.spec.type === 'bus' ? 2.2 : 3.2); // 진짜 핸들은 돌린 만큼 바로 따라가요
   G.steerIn += clamp(steerT - G.steerIn, -sr * dt, sr * dt);
   if (G.wheelSteer && !G.wheelHeld) G.wheelSteer *= 1 - Math.min(1, dt * 2.5);
   $('#wheelpad svg') && ($('#wheelpad svg').style.transform = `rotate(${-G.steerIn * 540}deg)`); // 끝에서 끝까지 3바퀴
@@ -2253,7 +2312,7 @@ function updatePlay(dt) {
   let impact = 0;
   if (!P.onFoot) {
     const n = Math.ceil(dt / 0.0125);
-    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, hand: !ad && !esaNow && !G.lka, handbrake, gearMode: P.gearMode, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
+    for (let i = 0; i < n; i++) impact = Math.max(impact, sim.step(dt / n, { throttle: G.thrIn * powerMul(P.own), brake: G.brkIn, steer: G.steerIn, hand: !ad && !esaNow && !G.lka, handbrake, gearMode: P.gearMode, noRev: !!G.padDirect, engineOff: !P.engine, autoShift: autod.on, clutch: autod.on ? 0 : G.clutch || 0, nitro: key('ShiftRight', 'Nitro'), retarder: P.engine && !autod.on ? P.retarder || 0 : 0 }, { grip: env.grip, noFuel }));
     G.impS = impact; // (시험 기록용) 벽 · 연석 등 고정물과 부딪힌 세기
     // AI 차량과 충돌
     for (const a of traffic.cars) {
@@ -2477,10 +2536,14 @@ function updatePlay(dt) {
     const k = Math.abs(sim.kmh);
     if (k > 6) G.abArm = true;
     if (G.abArm && k < 0.3) { G.abArm = false; setTimeout(() => audio.airBrake(), 500); }
+    // 출발: 한동안 서 있다가 움직이기 시작하면 브레이크 공기가 풀리며 "칙"
+    if (k < 0.3) G.stillT = (G.stillT || 0) + dt; else { if ((G.stillT || 0) > 1.2 && audio.airRelease) audio.airRelease(); G.stillT = 0; }
+    // 공기 건조기: 시동이 걸려 있으면 가끔 "취익!"
+    if (P.engine && G.state === 'play') { G.purgeT = (G.purgeT ?? 18 + Math.random() * 25) - dt; if (G.purgeT < 0) { G.purgeT = 50 + Math.random() * 60; if (audio.airPurge) audio.airPurge(); } }
   }
   if (G.sndFor !== P.own) { G.sndFor = P.own; G.sndProf = GameAudio.profile(P.spec, trimKind(P.spec, P.own.trim)); }
   cfgFx(P, dt);
-  audio.engine({ boost: sim.boost, nitro: sim.nitroOn, profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
+  audio.engine({ gear: sim.gearN, ret: P.engine && !autod.on && (P.retarder || 0) > 0 && G.thrIn < 0.05 ? P.retarder / 4 : 0, boost: sim.boost, nitro: sim.nitroOn, profile: G.sndProf, brake: G.brkIn > 0.1, premium: P.spec.type !== 'bus' && hasOpt(P.own, 'sound'), on: !P.onFoot && !noFuel && P.engine, rpm: sim.rpm, throttle: G.thrIn, speed: Math.abs(sim.vl), isBus: P.spec.type === 'bus', ev: P.spec.ev, slip: sim.slip, rain: env.w.rain || 0 });
   smoke.update(dt, P); police.update(dt);
   updateHud(dt);
   if (G.frame % 600 === 0) save();

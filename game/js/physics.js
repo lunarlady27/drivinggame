@@ -138,12 +138,17 @@ export class VehicleSim {
       else if (gm === 'R') { if (thr > 0) { if (vl > 0.3) brake = thr; else drive = -thr; } if (brk > 0) brake = brk; }
       else { if (brk > 0) brake = brk; if (gm === 'P') brake = 1; }
       this.reverseHold = 0;
+    } else if (this.gear === 'R' && inp.noRev) {
+      // 진짜 페달(레이싱 휠): 브레이크는 브레이크만 — 저절로 후진하지 않아요 (후진은 기어로)
+      if (brk > 0) brake = brk;
+      if (thr > 0) { if (vl < -0.3) brake = Math.max(brake, thr); else { this.gear = 'D'; drive = thr; } }
+      this.reverseHold = 0;
     } else if (this.gear === 'R') {
       if (thr > 0) { if (vl < -0.3) brake = thr; else { this.gear = 'D'; } }
       if (brk > 0) drive = -brk;
     } else {
       if (brk > 0) {
-        if (vl > 0.4) brake = brk;
+        if (vl > 0.4 || inp.noRev) brake = brk;
         else { this.reverseHold += dt; if (this.reverseHold > 0.35) this.gear = 'R'; else brake = brk; }
       } else this.reverseHold = 0;
       if (thr > 0 && this.gear !== 'R') { this.gear = 'D'; drive = thr; }

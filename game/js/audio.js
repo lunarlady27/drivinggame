@@ -36,6 +36,13 @@ export class GameAudio {
     this.turbo = c.createOscillator(); this.turbo.type = 'sine'; this.turboG = c.createGain(); this.turboG.gain.value = 0;
     this.turbo.connect(this.turboG); this.turboG.connect(this.master); this.turbo.start();
     this.intake = this.loopNoise(900, 'bandpass', 1.6);
+    // 버스: 자동변속기 기어 "위이잉" · 뒷차축 "우웅" · 리타더(감속기) "우우웅" · 냉각팬
+    this.gw = c.createOscillator(); this.gw.type = 'triangle'; this.gwF = c.createBiquadFilter(); this.gwF.type = 'bandpass'; this.gwF.frequency.value = 800; this.gwF.Q.value = 1.1; this.gwG = c.createGain(); this.gwG.gain.value = 0;
+    this.gw.connect(this.gwF); this.gwF.connect(this.gwG); this.gwG.connect(this.master); this.gw.start();
+    this.gw2 = c.createOscillator(); this.gw2.type = 'sine'; const g2 = c.createGain(); g2.gain.value = 0.4; this.gw2.connect(g2); g2.connect(this.gwG); this.gw2.start(); // 다른 기어 쌍이 내는 높은 음 (한 음만 나면 삐 소리 같아요)
+    { const jl = c.createOscillator(), jg = c.createGain(); jl.frequency.value = 6.3; jg.gain.value = 3.5; jl.connect(jg); jg.connect(this.gw.frequency); jg.connect(this.gw2.frequency); jl.start(); } // 살짝 떨림
+    this.ax = c.createOscillator(); this.ax.type = 'sine'; this.axG = c.createGain(); this.axG.gain.value = 0; this.ax.connect(this.axG); this.axG.connect(this.master); this.ax.start();
+    this.retN = this.loopNoise(260, 'bandpass', 2.4); this.fanN = this.loopNoise(480, 'lowpass', 0.8);
     this.nosN = this.loopNoise(1800, 'bandpass', 0.7); // 니트로 분사 "쉬이익"
     // ===== 새 엔진음 (실린더 폭발 + 배기 공명): 오디오 스레드에서 =====
     this.engOut = c.createGain(); this.engOut.gain.value = 0.36; this.engOut.connect(this.master);
@@ -108,7 +115,7 @@ export class GameAudio {
     const prem = st.premium ? 1.3 : 1;
     if (!on) {
       if (this.engReady) this.engSend({ on: 0 });
-      for (const g of [this.nosN.g.gain, this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain]) this.set(g, 0);
+      for (const g of [this.nosN.g.gain, this.eGain.gain, this.evGain.gain, this.rumble.g.gain, this.squeal.g.gain, this.wind.g.gain, this.turboG.gain, this.intake.g.gain, this.evWhine.g.gain, this.pulseG.gain, this.gwG.gain, this.axG.gain, this.retN.g.gain, this.fanN.g.gain]) this.set(g, 0);
       this.hyb.on = false; return;
     }
     // 하이브리드: 천천히 갈 땐 전기 모터만, 세게 밟거나 빨라지면 엔진이 "부릉" 하고 켜져요
@@ -130,6 +137,22 @@ export class GameAudio {
       this.set(this.evWhine.f.frequency, 2800 + speed * 120);
       this.set(this.evWhine.g.gain, (0.004 + throttle * 0.02 + (st.brake ? 0.015 : 0)) * Math.min(1, speed / 6) * evMix);
     } else { this.set(this.evGain.gain, 0); this.set(this.evWhine.g.gain, 0); }
+    // ---- 버스 구동계 (엔진 말고 나는 소리) ----
+    if (st.isBus) {
+      const mv = Math.min(1, speed / 2.5), ice = eMix > 0;
+      // 자동변속기(앨리슨 6단): 낮은 단일수록 기어 우는 소리가 크고, 단이 올라갈 때마다 음이 뚝 떨어졌다 다시 올라가요
+      const gk = [1, 1, 0.8, 0.5, 0.3, 0.18, 0.12][Math.min(6, st.gear || 1)];
+      this.set(this.gw.frequency, Math.max(200, rpm * 0.62), 0.05); this.set(this.gwF.frequency, Math.max(200, rpm * 0.62), 0.05); this.set(this.gw2.frequency, Math.max(300, rpm * 0.925), 0.05);
+      this.set(this.gwG.gain, ice ? 0.015 * gk * (0.3 + throttle * 0.7) * mv : 0, 0.12);
+      // 뒷차축(차동기어): 속도에 따라 낮게 "우웅"
+      this.set(this.ax.frequency, 38 + speed * 11.5, 0.1); this.set(this.axG.gain, Math.min(0.017, speed * 0.0012), 0.2);
+      // 리타더: 발을 떼고 브레이크를 밟으면 변속기 안에서 기름이 버티며 "우우웅"
+      const ret = ice && speed > 2.5 ? Math.min(1, speed / 9) * Math.max(st.brake ? 1 : 0, st.ret || 0) : 0; // 브레이크를 밟을 때 · 리타더 레버를 넣고 발을 뗐을 때
+      this.set(this.retN.f.frequency, 160 + speed * 17, 0.1); this.set(this.retN.g.gain, ret * 0.055, 0.15);
+      // 냉각팬(전자식 팬 클러치): 가끔 붙어서 한동안 "우우웅" 돌다가 떨어져요
+      const tn = this.ctx.currentTime; if (!this.fanAt || tn > this.fanAt) { this.fanOn = !this.fanOn && ice; this.fanAt = tn + (this.fanOn ? 6 + Math.random() * 7 : 22 + Math.random() * 30); }
+      this.set(this.fanN.f.frequency, 360 + rpm * 0.2, 0.3); this.set(this.fanN.g.gain, this.fanOn ? 0.022 + (rpm / 2600) * 0.03 : 0, 0.9);
+    } else { for (const g of [this.gwG.gain, this.axG.gain, this.retN.g.gain, this.fanN.g.gain]) this.set(g, 0, 0.1); }
     // ---- 내연기관 ----
     if (eMix > 0) {
       const P = {
@@ -232,45 +255,98 @@ export class GameAudio {
     src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
   }
   valve(when = 0, g = 0.22) { this.burst(0.025, 3800, 'highpass', g, 1, when); this.tone(2100, 0.03, 'square', g * 0.12, when); }
-  doorRoll(dur, when = 0, g = 0.09) { this.burst(dur, 260, 'lowpass', g, 0.7, when); for (let i = 0; i < 4; i++) this.burst(0.03, 1200, 'bandpass', g * 0.6, 3, when + (i / 4) * dur); }
-  doorBuzzer(n, when = 0) { // 하차문 경고 부저: 2.3kHz 쪽 "삐익" (조금 떨림) · 0.22초 울리고 0.16초 쉼
+  // ── 버스 소리: 뉴 슈퍼 에어로시티 저상(CNG · 앨리슨 자동 · 풀에어 브레이크 · 공기압 스윙인 문) 구조대로 합성 ──
+  // 부딪는 소리 "쿵 · 탁": 문짝 · 차체의 울림 여러 개가 각자 빨리 사그라드는 소리 (잡음 한 덩어리보다 훨씬 진짜 같아요)
+  modal(modes, gain = 0.3, when = 0) {
+    if (!this.ctx) return;
+    const c = this.ctx, t0 = c.currentTime + when, out = c.createGain(); out.gain.value = gain; out.connect(this.master);
+    for (const [f, d, a] of modes) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(f * 1.07, t0); o.frequency.exponentialRampToValueAtTime(f, t0 + d * 0.45);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(a, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + d + 0.03);
+    }
+    this.burst(0.012, 1400, 'bandpass', gain * 0.5, 0.8, when); // 닿는 순간의 "탁"
+  }
+  // 전자 밸브가 열리는 순간의 센 "칙"
+  airShot(when = 0, gain = 0.24) { this.burst(0.05, 4200, 'highpass', gain, 0.7, when); this.burst(0.02, 1900, 'bandpass', gain * 0.5, 2, when); }
+  // 공기가 흐르는 "쉬이—": 압력이 빠지면서 소리도 낮아지고, 살짝 떨려요 (flutter)
+  airFlow(dur, f0, f1, gain, when = 0, flutter = 0.25) {
+    if (!this.ctx) return;
+    const c = this.ctx, src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; const t0 = c.currentTime + when;
+    src.playbackRate.value = 0.85 + Math.random() * 0.3;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1300;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.75; f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02); g.gain.setValueAtTime(gain, t0 + dur * 0.25); g.gain.exponentialRampToValueAtTime(gain * 0.3, t0 + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    const tr = c.createGain(); tr.gain.value = 1;
+    if (flutter > 0) { const l = c.createOscillator(), lg = c.createGain(); l.type = 'sawtooth'; l.frequency.value = 27 + Math.random() * 14; lg.gain.value = flutter; l.connect(lg); lg.connect(tr.gain); l.start(t0); l.stop(t0 + dur + 0.05); }
+    src.connect(hp); hp.connect(f); f.connect(g); g.connect(tr); tr.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.05);
+  }
+  // 문짝이 움직이는 "드르르륵": 연결대 · 롤러가 구르는 낮은 소리가 잘게 끊기며 울려요
+  doorMech(dur, when = 0, gain = 0.1) {
+    if (!this.ctx) return;
+    const c = this.ctx, t0 = c.currentTime + when, src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.7 + Math.random() * 0.2;
+    const a = c.createBiquadFilter(); a.type = 'bandpass'; a.frequency.setValueAtTime(240, t0); a.frequency.linearRampToValueAtTime(360, t0 + dur * 0.5); a.frequency.linearRampToValueAtTime(260, t0 + dur); a.Q.value = 1.4;
+    const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = 780; b.Q.value = 2.6; const bg = c.createGain(); bg.gain.value = 0.45;
+    const tr = c.createGain(); tr.gain.value = 0.55; const l = c.createOscillator(), lg = c.createGain(); l.type = 'square'; l.frequency.setValueAtTime(14, t0); l.frequency.linearRampToValueAtTime(26, t0 + dur * 0.5); l.frequency.linearRampToValueAtTime(15, t0 + dur); lg.gain.value = 0.45; l.connect(lg); lg.connect(tr.gain);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain * 3.2, t0 + 0.07); g.gain.setValueAtTime(gain * 3.2, t0 + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.04);
+    src.connect(a); src.connect(b); b.connect(bg); a.connect(tr); bg.connect(tr); tr.connect(g); g.connect(this.master); src.start(t0); src.stop(t0 + dur + 0.1); l.start(t0); l.stop(t0 + dur + 0.1);
+    for (let i = 0; i < 5; i++) this.burst(0.016, 1500 + Math.random() * 500, 'bandpass', gain * 0.55, 4, when + dur * (0.1 + 0.18 * i) + Math.random() * 0.02);
+  }
+  // 경첩 · 고무가 살짝 우는 "끼익" (가끔)
+  squeak(when = 0, dur = 0.28, gain = 0.016) {
+    if (!this.ctx) return;
+    const c = this.ctx, t0 = c.currentTime + when, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(), l = c.createOscillator(), lg = c.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(620, t0); o.frequency.linearRampToValueAtTime(930, t0 + dur * 0.55); o.frequency.linearRampToValueAtTime(760, t0 + dur);
+    l.frequency.value = 41; lg.gain.value = 16; l.connect(lg); lg.connect(o.frequency);
+    f.type = 'bandpass'; f.frequency.value = 820; f.Q.value = 3.5;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t0); o.stop(t0 + dur + 0.05); l.start(t0); l.stop(t0 + dur + 0.05);
+  }
+  doorBuzzer(n, when = 0) { // 하차문 경고 부저: 2.3kHz 쪽 "삐익" (조금 떨림) · 0.22초 울리고 0.1초 쉼
     if (!this.ctx) return;
     const c = this.ctx;
     for (let i = 0; i < n; i++) {
-      const t0 = c.currentTime + when + i * 0.38, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), bp = c.createBiquadFilter();
+      const t0 = c.currentTime + when + i * 0.32, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), bp = c.createBiquadFilter();
       o.type = 'square'; o.frequency.setValueAtTime(2320, t0); o.frequency.linearRampToValueAtTime(2260, t0 + 0.22); o2.type = 'sine'; o2.frequency.value = 1160;
       bp.type = 'bandpass'; bp.frequency.value = 2300; bp.Q.value = 2.2;
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.11, t0 + 0.012); g.gain.setValueAtTime(0.11, t0 + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.23);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.075, t0 + 0.012); g.gain.setValueAtTime(0.075, t0 + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.23);
       o.connect(bp); o2.connect(g); bp.connect(g); g.connect(this.master); o.start(t0); o2.start(t0); o.stop(t0 + 0.26); o2.stop(t0 + 0.26);
     }
   }
+  // 버스 문 (공기압 · 안으로 접혀 들어가는 두 짝 문). 그림 속 문이 움직이는 시간(0.9초)에 맞춰요:
+  //  ① 밸브 "칙" → ② 공기 "쉬이—" + 문짝 "드르르륵" → ③ 끝에서 "쿵"(열림: 멈춤쇠에 닿고 문짝이 덜덜 / 닫힘: 고무 패킹이 눌리는 묵직한 "쿵" + 걸쇠 "탁") → ④ 남은 공기 "츠—"
+  //  뒷문(하차문)은 움직이는 동안 "삐익 삐익" 경고 부저
   door(open = true, rear = false) {
     if (!this.ctx) return;
-    if (!rear) {
-      // 앞문 (접이식 · 두 짝)
-      this.valve(0);
-      if (open) {
-        this.airSweep(0.95, 4200, 1600, 0.34, 0.03); this.doorRoll(0.55, 0.12); this.thunk(0.68, 0.24); this.burst(0.06, 900, 'bandpass', 0.1, 2, 0.72); this.airSweep(0.35, 2400, 1800, 0.08, 0.85);
-      } else {
-        this.airSweep(0.8, 4600, 2000, 0.3, 0.03); this.doorRoll(0.6, 0.1); this.thunk(0.74, 0.42); this.burst(0.12, 180, 'lowpass', 0.3, 1, 0.75); this.airSweep(0.22, 3600, 2600, 0.12, 0.92);
-      }
-      return;
-    }
-    // 뒷문 (슬라이딩 플러그문 · 하차문)
-    this.doorBuzzer(open ? 5 : 6, 0);
-    this.valve(0.05);
+    const T = 0.9, d0 = rear ? 0.05 : 0, r = () => 0.92 + Math.random() * 0.16;
+    if (rear) this.doorBuzzer(open ? 3 : 4, 0);
+    this.airShot(d0, 0.22);
+    this.airFlow(T, 5400, 2400, open ? 0.11 : 0.095, d0 + 0.03, 0.3);
+    this.doorMech(T - 0.05, d0 + 0.06, open ? 0.085 : 0.095);
+    if (Math.random() < 0.55) this.squeak(d0 + T * (0.3 + Math.random() * 0.2), 0.26, 0.014);
     if (open) {
-      this.airSweep(1.1, 3800, 1400, 0.3, 0.08); this.doorRoll(0.9, 0.25, 0.07); this.thunk(1.15, 0.2); this.burst(0.05, 1500, 'bandpass', 0.08, 3, 1.2);
+      this.modal([[74 * r(), 0.17, 1], [121 * r(), 0.13, 0.7], [205 * r(), 0.09, 0.45], [330 * r(), 0.06, 0.3], [560, 0.045, 0.16], [910, 0.03, 0.09]], rear ? 0.26 : 0.3, d0 + T);
+      this.modal([[88 * r(), 0.12, 0.8], [150 * r(), 0.08, 0.5], [420, 0.04, 0.2]], 0.14, d0 + T + 0.045); // 다른 쪽 문짝이 조금 늦게 닿아요
+      for (const [dt, g] of [[0.03, 0.07], [0.075, 0.045], [0.115, 0.028], [0.15, 0.016]]) this.burst(0.022, 2300 + Math.random() * 500, 'bandpass', g, 2.5, d0 + T + dt); // 문짝 · 유리가 덜덜
+      this.airFlow(0.42, 3400, 1900, 0.045, d0 + T + 0.06, 0);
     } else {
-      this.airSweep(0.7, 4200, 2200, 0.22, 0.6); this.doorRoll(0.9, 0.7, 0.07); this.thunk(1.7, 0.4); this.burst(0.14, 170, 'lowpass', 0.28, 1, 1.72); this.airSweep(0.28, 3800, 2800, 0.1, 1.9);
+      this.modal([[57 * r(), 0.22, 1], [93 * r(), 0.16, 0.8], [148 * r(), 0.11, 0.5], [236 * r(), 0.07, 0.25], [380, 0.045, 0.1]], rear ? 0.38 : 0.42, d0 + T);
+      this.burst(0.012, 2600, 'bandpass', 0.12, 3, d0 + T + 0.035); this.modal([[1240, 0.03, 0.5], [2100, 0.02, 0.3]], 0.05, d0 + T + 0.035); // 걸쇠 "탁"
+      this.airShot(d0 + T + 0.13, 0.1); this.airFlow(0.2, 4400, 2800, 0.04, d0 + T + 0.14, 0);
     }
   }
-  airBrake() { this.hiss(0.55, 4200, 0.22); } // 정차 후 브레이크 공기 빠지는 소리
-  kneel(down) { this.hiss(down ? 1.3 : 1.0, down ? 1800 : 2400, 0.16); }
+  // 멈춘 뒤: 주차(스프링) 브레이크가 잡히며 "칙— 치이익" (처음 세고 길게 빠져요)
+  airBrake() { this.airShot(0, 0.2); this.airFlow(0.8, 6200, 2500, 0.17, 0.02, 0.18); this.modal([[62, 0.13, 0.6], [104, 0.09, 0.35]], 0.1, 0.02); }
+  // 출발할 때: 브레이크가 풀리며 짧게 "칙"
+  airRelease() { this.airShot(0, 0.15); this.airFlow(0.17, 5600, 3800, 0.085, 0.015, 0); }
+  // 공기 건조기가 물기를 뱉는 "취익!" (공기통이 다 차면 가끔 나요)
+  airPurge() { this.modal([[190, 0.035, 0.5], [420, 0.02, 0.3]], 0.07, 0); this.airShot(0.005, 0.27); this.airFlow(0.55, 7400, 3000, 0.19, 0.02, 0.12); }
+  kneel(down) { this.airFlow(down ? 1.5 : 1.1, down ? 2600 : 3400, down ? 1500 : 2200, 0.1, 0, 0.1); if (!down) this.airShot(1.1, 0.08); }
   tag(transfer) { this.tone(1950, 0.09, 'square', 0.06); if (transfer) this.tone(1950, 0.09, 'square', 0.06, 0.14); } // 교통카드 "삑" / 환승 "삑삑"
   chime() { this.tone(988, 0.5, 'sine', 0.2); this.tone(784, 0.8, 'sine', 0.2, 0.35); }
   // 하차벨 "띵동" (천장 스피커) — 높은 음 → 낮은 음
-  bell() { this.tone(1175, 0.55, 'sine', 0.16); this.tone(2350, 0.25, 'sine', 0.03); this.tone(932, 0.9, 'sine', 0.16, 0.34); this.tone(1864, 0.3, 'sine', 0.03, 0.34); }
+  bell() { const note = (f, when, g) => { for (const [m, d, a] of [[1, 1.15, 1], [2, 0.6, 0.26], [3.01, 0.34, 0.1], [4.16, 0.2, 0.05]]) this.tone(f * m, d, 'sine', g * a, when); }; note(1175, 0, 0.15); note(932, 0.36, 0.15); }
   // 배차실 문자 "띠리링"
   msg() { [1568, 1976, 2349].forEach((f, i) => this.tone(f, 0.11, 'triangle', 0.07, i * 0.09)); }
   // 교통카드 단말기: 정상 "삑" · 환승 "삑삑" · 청소년/어린이 "삑"+안내 · 잔액부족/이미처리 "삐빅"(낮게)+안내

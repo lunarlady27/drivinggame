@@ -68,7 +68,8 @@ export function metroLine(L) {
   let dev = 0; const st8 = (H) => { fix.fill(0); for (const c0 of at) { const c = clamp(c0, H, p.length - 1 - H); let mx = 0, mz = 0, n = 0; for (let k = -H; k <= H; k++) { mx += p[c + k][0]; mz += p[c + k][1]; n++; } mx /= n; mz /= n; let a = 0, b = 0, d = 0; for (let k = -H; k <= H; k++) { const x = p[c + k][0] - mx, z = p[c + k][1] - mz; a += x * x; b += x * z; d += z * z; } const th = 0.5 * Math.atan2(2 * b, a - d); let ux = Math.cos(th), uz = Math.sin(th); if (ux * (p[c + H][0] - p[c - H][0]) + uz * (p[c + H][1] - p[c - H][1]) < 0) { ux = -ux; uz = -uz; } const L0 = Math.hypot(p[c + H][0] - p[c - H][0], p[c + H][1] - p[c - H][1]) / (2 * H); for (let k = -H; k <= H; k++) { const ox = p[c + k][0] - mx, oz = p[c + k][1] - mz; dev = Math.max(dev, Math.abs(ox * uz - oz * ux)); p[c + k] = [mx + ux * L0 * k, mz + uz * L0 * k]; fix[c + k] = 1; } } }; 
   smooth(30); for (let r = 0; r < 220; r++) { dev = 0; st8(6); if (r > 40 && dev < 0.3) break; fix.fill(0); smooth(r < 40 ? 7 : 4); } st8(6);
   for (let g = 0; g < 14; g++) { let bad = 0; const hd = (i) => Math.atan2(p[i + 1][0] - p[i - 1][0], p[i + 1][1] - p[i - 1][1]); for (let i = 4; i < p.length - 4; i++) { let d = Math.abs(hd(i + 2) - hd(i - 2)); if (d > Math.PI) d = 2 * Math.PI - d; if (d / 40 > 1 / 150) bad++; } if (!bad && dev < 1.2) break; for (let r = 0; r < 6; r++) { fix.fill(0); smooth(20); dev = 0; st8(6); } }
-  fix.fill(0); smooth(2); const ce = at.map((i) => p[clamp(i, 6, p.length - 7)]); // 곧게 편 구간의 한가운데 = 역 가운데
+  fix.fill(0); smooth(2); st8(6); smooth(10); // 마지막: 역 안(앞뒤 60m)은 꼭 곧게 두고, 역 밖만 부드럽게 이어요 (승강장과 선로가 어긋나지 않게)
+  const ce = at.map((i) => p[clamp(i, 6, p.length - 7)]); // 곧게 편 구간의 한가운데 = 역 가운데
   p = resample(p, STEP);
   const n = p.length, X = new Float64Array(n), Z = new Float64Array(n), HD = new Float64Array(n), K = new Float64Array(n);
   for (let i = 0; i < n; i++) { X[i] = p[i][0]; Z[i] = p[i][1]; }
