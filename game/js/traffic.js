@@ -3,7 +3,10 @@ import { W, LANE_W, lanePos, signalState, walkPhase, groundY, linkY, roadYAt, ed
 // 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
 const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
-export const turnType = (L, o) => { if (o === L.rev) return 'U'; const cr = L.dir.x * o.dir.z - L.dir.z * o.dir.x, dt = L.dir.x * o.dir.x + L.dir.z * o.dir.z; const ang = Math.atan2(cr, dt); return Math.abs(ang) < 0.55 ? 'S' : ang < 0 ? 'L' : 'R'; };
+export const turnType = (L, o) => { if (o === L.rev) return 'U'; const cr = L.dir.x * o.dir.z - L.dir.z * o.dir.x, dt = L.dir.x * o.dir.x + L.dir.z * o.dir.z; const ang = Math.atan2(cr, dt); if (Math.abs(ang) >= 0.55) return ang < 0 ? 'L' : 'R';
+  // 큰길은 곧게 가는데 비스듬히 갈라지는 옆길: 직진이 아니라 좌 · 우회전 (안쪽 차로에서 버스 앞을 가로질러 골목으로 들어가던 문제)
+  if (Math.abs(ang) > 0.24 && L.n > 1) for (const q of L.to.out) { if (q === o || q === L.rev) continue; const b = Math.atan2(L.dir.x * q.dir.z - L.dir.z * q.dir.x, L.dir.x * q.dir.x + L.dir.z * q.dir.z); if (Math.abs(b) < Math.abs(ang) - 0.2) return ang < 0 ? 'L' : 'R'; }
+  return 'S'; };
 import { buildVehicle, buildPed, animPed, schoolLamps } from './models.js';
 import { CARS, BUSES, TRAFFIC_PAINTS, BUS_TYPES, COMPANY_INFO, BY_ID } from './data.js';
 import { clamp, lerp, pick } from './util.js';
