@@ -1620,6 +1620,7 @@ const ctx = {
   get inGwangju() { return true; },
   get road() { return G.road; },
   navInfo: () => (nav && nav.active ? G.navInfo : null),
+  navLen: (from, dest) => { try { const r = nav.plan(from, dest, nav.mode); return r ? r.total : Infinity; } catch (e) { return Infinity; } }, // 길 안내로 가면 몇 m인지 (차고지가 너무 돌아가야 하는 곳인지 볼 때)
   get traffic() { return traffic; },
   get input() { return { handbrake: key('Space') || (G.P && G.P.park) }; },
   // 자유 주행의 '새 장소 찾기' 카드는 화면을 가려서 숨김 (찾으면 알림으로만)

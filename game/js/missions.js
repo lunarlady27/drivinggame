@@ -667,7 +667,14 @@ export class BusRouteMission {
     // 종점 가까이(600m) 차고지 → 출발한 차고지가 가까우면 거기 → 종점 근처에 기점 차고지를 세움 → 4km 안 회사 차고지
     // 가는 길이 3km를 넘거나(유턴 · 머리핀 모퉁이는 더 멀게 침) 빙 돌아야만 닿는 차고지는 빼요 → 종점 길가에서 끝
     //  (지도 끝에서 끝나는 노선: 버스가 마을 골목을 돌아 나오다 멈춰 서던 문제)
-    const ok = (z) => { if (!z || !z.yard || z.term || !last) return z || null; let l = driveLen(z.yard.L, z.yard.gateS, last, false, true); if (l >= 1e8) l = driveLen(z.yard.L, z.yard.gateS, last, false, true, 60000); return l <= 3000 ? z : null; };
+    const ok = (z) => {
+      if (!z || !z.yard || z.term || !last) return z || null;
+      let l = driveLen(z.yard.L, z.yard.gateS, last, false, true); if (l >= 1e8) l = driveLen(z.yard.L, z.yard.gateS, last, false, true, 60000);
+      if (l > 3000) return null;
+      // 길 안내(큰 차는 유턴 · 좁은 골목을 피해 감)로는 한참 돌아야 하는 곳도 빼요 — 79번이 회송으로 23km를 돌던 문제
+      const sim = ctx.P.sim, Y = z.yard, n = ctx.navLen ? ctx.navLen({ x: sim.x, z: sim.z, heading: sim.heading }, { x: z.spawn.x, z: z.spawn.z, link: Y.L, ls: clamp(Y.gateS, (Y.L.s0 || 0) + 3, (Y.L.s1 ?? Y.L.len) - 3), auto: true }) : 0;
+      return n <= 4500 ? z : null;
+    };
     let dep = ok(last && pickDepot(R, last, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, false, null)) || ok(findDepot(R, at, false, 600));
     if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 1500) dep = ok(this.depot);
     if (!dep && last && mkDep(R)) dep = ok(mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color));

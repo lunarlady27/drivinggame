@@ -4624,7 +4624,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       try {
         const near = W.edges.filter((e) => edgeOk(e) && Math.abs((e.a.x + e.b.x) / 2 - p.x) < maxD + 300 && Math.abs((e.a.z + e.b.z) / 2 - p.z) < maxD + 300);
         // 작은 건물 하나라도 마당에 걸리면 안 돼요 (넓은 간격으로만 보면 창고 · 정자 같은 작은 집을 놓침)
-        const hit = (c, ang, hw, hl) => { const b = []; queryColliders(c.x, c.z, Math.hypot(hw, hl) + 8, b); const s = Math.sin(ang), co = Math.cos(ang); return b.some((k) => { if (k.low || k.tag === 'tree' || k.tag === 'pole') return false; const x = k.cx ?? k.x ?? (k.x0 + k.x1) / 2, zz = k.cz ?? k.z ?? (k.z0 + k.z1) / 2, r = k.t === 2 ? Math.min(k.hx, k.hz) : k.r || 1, dx = x - c.x, dz = zz - c.z; return Math.abs(dx * s + dz * co) < hl + r && Math.abs(dx * co - dz * s) < hw + r; }); };
+        const hit = (c, ang, hw, hl) => { const b = []; queryColliders(c.x, c.z, Math.hypot(hw, hl) + 8, b); const s = Math.sin(ang), co = Math.cos(ang); return b.some((k) => { if (k.low || k.tag === 'tree' || (k.tag === 'pole' && k.r !== undefined)) return false; /* 가로수 · 가로등(둥근 것)은 나중에 치우지만, 주유소 간판 기둥 같은 네모 기둥은 못 치워요 → 그런 자리는 피해요 */ const x = k.cx ?? k.x ?? (k.x0 + k.x1) / 2, zz = k.cz ?? k.z ?? (k.z0 + k.z1) / 2, r = k.t === 2 ? Math.min(k.hx, k.hz) : k.r || 1, dx = x - c.x, dz = zz - c.z; return Math.abs(dx * s + dz * co) < hl + r && Math.abs(dx * co - dz * s) < hw + r; }); };
         z = placeTermDepot({ hit,
           scene, near: p, name, color: color || '#2a8c82', edges: near, stops: W.stops.map((st) => st.curb), pref, maxD, score,
           free, mark,
