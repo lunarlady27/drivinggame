@@ -518,7 +518,7 @@ export class BusRouteMission {
         const spec = CARS[Math.floor(Math.random() * CARS.length)];
         if (spec && spec.type !== 'bus' && spec.len < 5.6) {
           const obj = buildVehicle(spec, { color: TRAFFIC_PAINTS[Math.floor(Math.random() * TRAFFIC_PAINTS.length)], lod: true });
-          const s = st.s + 1.5 + spec.len / 2, p = lanePos(L, L.n - 1, s), sh = 0.5;
+          const s = st.s + 3.2 + spec.len / 2, p = lanePos(L, L.n - 1, s), sh = 0.5; // 정지 표시에 딱 맞춰 서도 버스 코가 닿지 않게 (앞문 앞으로 코가 1.6m쯤 나와요)
           const x = p.x + L.right.x * sh, z = p.z + L.right.z * sh;
           obj.group.position.set(x, 0, z); obj.group.rotation.y = L.heading; ctx.scene.add(obj.group);
           const col = addOBox(x, z, spec.wid / 2, spec.len / 2, L.heading, 'car');
