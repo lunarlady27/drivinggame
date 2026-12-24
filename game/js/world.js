@@ -343,9 +343,9 @@ import { WARP, warpH, warpHq, warpHook, setWarpData, warpRegion, hillH, bakeGeo,
 import { toXZ, toLL, A as ANCH, ZONES, URBAN, LANDMARKS, RIVERS, LAKES, MOUNTAINS, SCALE } from './gwangju.js';
 import {
   W, LANE_W, SIDEWALK, HWY_Y, buildNetwork, buildNetworkOSM, appendNetworkOSM, addCorridorNetwork, joinCorridorEnd, roadInfoAt as rInfo, edgesNear, segDist, addBox, addCircle, addOBox, removeCollider, queryColliders,
-  lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox, markCovered, okLane, laneMap,
+  lanePos, laneOff, linkBetween, nodeAt, signalState, walkPhase, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesInBox, markCovered, okLane, laneMap,
 } from './roadnet.js';
-export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear, okLane, laneMap };
+export { W, LANE_W, SIDEWALK, HWY_Y, addBox, addCircle, addOBox, removeCollider, queryColliders, lanePos, laneOff, linkBetween, nodeAt, signalState, walkPhase, linkY, edgeY, railPoint, railDist, obNearest, spill, edgesNear, okLane, laneMap };
 
 // 예전 격자 지도용 상수 (사용 안 함, 다른 모듈 호환용)
 export const UP = { x: 1e9, hw: 0, z0: 0, z1: 0, zf0: 0, zf1: 0, depth: 0 };
@@ -637,7 +637,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a20';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a22';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -925,10 +925,26 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
   const pick = new Array(N).fill(null);
   for (let i = bestI, c = bestC; c; ) { pick[i] = c; if (c.bi < 0) break; const j = c.bi; c = cand[j][c.bj]; i = j; }
   if (dry) return pick.map((c, i) => c && { k: c.k, name: list[i][0] }).filter(Boolean); // 붙을 자리만 (정류장은 안 만듦)
+  // 바로 앞 정류장과 순서가 뒤바뀌어 적힌 곳(교차로 두 정류장): 실제로 지나는 순서로 바꿔 세워요
+  const ord = list.map((q, i) => i);
+  for (let i = 2; i < N - 1; i++) {
+    if ((pick[i] && (pick[i].cost < 50 || pick[i].k !== (pick[i - 1] || pick[i]).k)) || !pick[i - 1] || !pick[i - 2] || i === fwdN || i - 1 === fwdN) continue;
+    const c = cand[i].filter((q) => q.pos > pick[i - 2].pos + 20 && q.pos < pick[i - 1].pos - 20 && q.cost < 45).sort((a, b) => a.cost - b.cost)[0];
+    if (c && pick[i - 1].pos - c.pos < 600) { pick[i] = c; ord[i] = i - 1; ord[i - 1] = i; }
+  }
+  // 가는 길 · 오는 길 자리가 똑같이 찍힌 정류장: 한쪽은 길 건너편인데 넓은 길이라 못 붙은 것 → 지나가는 길에서 가장 가까운 곳(맞은편)에
+  for (let i = 1; i < N - 1; i++) {
+    if (pick[i] || !list.some((q, j) => j !== i && q[0] === list[i][0] && Math.hypot(q[1] - list[i][1], q[2] - list[i][2]) < 8 && pick[j]) || list[i - 1][0] === list[i][0] || list[i + 1][0] === list[i][0]) continue;
+    let a = i - 1, b = i + 1; while (a >= 0 && !pick[a]) a--; while (b < N && !pick[b]) b++; if (a < 0 || b >= N) continue;
+    const [, x, z] = list[i]; let bk = -1, bd = 280;
+    for (let k = pick[a].k + 1; k < pick[b].k && k < n; k++) { const L = links[k]; if (!ok[k] || (L.stop && L.stop.real && L.stop.name !== list[i][0])) continue; const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z); if (d < bd) { bd = d; bk = k; } }
+    if (bk >= 0) pick[i] = { k: bk, pos: cum[bk], cost: 0 };
+  }
   const stops = [];
   stops.nOut = 0;
-  for (let i = 0; i < N; i++) {
-    if (i === fwdN && fwdN) stops.nOut = stops.length; // 여기부터 돌아오는 방향
+  for (let u = 0; u < N; u++) {
+    const i = ord[u];
+    if (u === fwdN && fwdN) stops.nOut = stops.length; // 여기부터 돌아오는 방향
     const c = pick[i]; if (!c) continue; // 노선 길가에 없는 정류장은 건너뜀
     const [name, x, z] = list[i], best = links[c.k], st = ensureStop(best, (x - best.from.x) * best.dir.x + (z - best.from.z) * best.dir.z);
     if (!st.real) { st.name = name; st.real = true; usedStopNames.set(name, 1); }
@@ -3733,7 +3749,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     for (const e of EDGES) {
       if (e.oneway || !e.bwd || e.median >= 1 || e.elevated || e.ramp || e.tunnel || e.bridge) continue;
       if (e.kind !== 'city' || (e.n || 0) < 2) continue;
-      const s0 = e.ca + 5, s1 = e.len - e.cb - 5; if (s1 - s0 < 14) continue;
+      const s0 = e.ca + 10, s1 = e.len - e.cb - 10; if (s1 - s0 < 14) continue; // 교차로 앞 10m는 비워요: 좌회전하는 버스 옆구리가 펜스 끝에 걸리지 않게
       for (const [m0, m1] of freeRanges(e, s0, s1, 0, 0.4)) {
         if (m1 - m0 < 8) continue;
         for (let sa = m0; sa < m1 - 0.2; sa += 12) {

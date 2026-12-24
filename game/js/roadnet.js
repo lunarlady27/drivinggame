@@ -384,7 +384,7 @@ function assignHeightsOSM(NODES, E) {
     OUT.under.push(ch);
   }
   // 평면 교차로(시내 도로가 3갈래 이상 만나는 곳)는 땅 높이에 고정
-  const pinned = (n) => !inCh[n.hi] && n.edges.length >= 3 && n.edges.some((e) => e.kind === 'city' || e.kind === 'alley');
+  const free = new Uint8Array(N), pinned = (n) => !free[n.hi] && !inCh[n.hi] && n.edges.length >= 3 && n.edges.some((e) => e.kind === 'city' || e.kind === 'alley');
   const spread = (val) => {
     const hp = new MinHeap();
     for (let i = 0; i < N; i++) if (val[i] > 0) hp.push(-val[i], NODES[i]);
@@ -400,24 +400,45 @@ function assignHeightsOSM(NODES, E) {
       }
     }
   };
-  spread(up); spread(dn);
-  // 너무 가파른 진입로 펴기: 땅 높이에 고정된 교차로에서부터 8.5% 비탈로 갈 수 있는 높이까지만 (진짜로 엇갈리는 자리는 지나갈 높이를 지킴)
-  {
-    const need = new Float32Array(N), lim = new Float32Array(N).fill(1e9), hp = new MinHeap(), G = 0.085;
-    for (const e of E) if ((e.bridge || e.tunnel) && inCh[e.a.hi]) {
-      // 엇갈리는 자리(t: a에서 b까지 0~1)에서만 높이를 지키면 돼요 → 먼 쪽 끝은 그만큼 낮아도 됨
-      const tn = !!e.tunnel, F0 = tn ? 6.8 : Math.min(up[e.a.hi], up[e.b.hi]), H0 = tn ? 5.2 : F0 < 8 ? 5.8 : F0, ts = [];
-      crosses(e, (o) => { if (tn ? o.tunnel : false) return true; if (o === e || o.a === e.a || o.a === e.b || o.b === e.a || o.b === e.b) return true; const X = segInter(e.a, e.b, o.a, o.b); if (X) ts.push(clamp(((X.x - e.a.x) * e.dir.x + (X.z - e.a.z) * e.dir.z) / e.len, 0, 1)); return true; });
-      if (!ts.length) continue; const w = Math.min(0.45, 9 / e.len), lo = Math.max(0, Math.min(...ts) - w), hi = Math.min(1, Math.max(...ts) + w);
-      const far = (t) => (t > 0.95 ? 0 : Math.max(0, (H0 - F0 * t) / (1 - t))); // 가까운 쪽은 F0, 먼 쪽은 이만큼
-      const A = lo > 1 - hi ? far(lo) : F0, Bq = lo > 1 - hi ? F0 : far(1 - hi);
-      need[e.a.hi] = Math.max(need[e.a.hi], Math.min(A, F0 < 8 || tn ? 99 : F0)); need[e.b.hi] = Math.max(need[e.b.hi], Bq);
+  // 그래도 12%보다 가파른 연결로가 남으면, 땅에 고정해 둔 그 교차로도 비탈 위에 얹고(내리고) 다시 이어요 (갑자기 솟는 길 없애기)
+  const up0 = up.slice(), dn0 = dn.slice(), ban = new Uint8Array(N);
+  const hy = (n) => { const u = up[n.hi], d = dn[n.hi]; return u >= d ? (u > 0.3 ? u : 0) : d > 0.3 ? -d : 0; };
+  const lowAt = () => { // 위아래로 엇갈리는데 사이가 너무 좁은 자리
+    const out = new Map();
+    for (const e of E) { const ya = hy(e.a), yb = hy(e.b); if (!ya && !yb) continue;
+      crosses(e, (o) => { if (o.a === e.a || o.a === e.b || o.b === e.a || o.b === e.b) return true; const X = segInter(e.a, e.b, o.a, o.b); if (!X) return true; const at = (q) => { const t = clamp(((X.x - q.a.x) * q.dir.x + (X.z - q.a.z) * q.dir.z) / q.len, 0, 1); return hy(q.a) + (hy(q.b) - hy(q.a)) * t; }; const h = Math.abs(at(e) - at(o)); if (h < 4.4) out.set(Math.min(e.a.hi, o.a.hi) + ':' + Math.max(e.a.hi, o.a.hi), [X.x, X.z, h]); return true; }); }
+    return out;
+  };
+  let low0 = null, again = 0;
+  for (let round = 0; ; round++) {
+    if (round) { up.set(up0); dn.set(dn0); }
+    spread(up); spread(dn);
+    // 너무 가파른 진입로 펴기: 땅 높이에 고정된 교차로에서부터 8.5% 비탈로 갈 수 있는 높이까지만 (진짜로 엇갈리는 자리는 지나갈 높이를 지킴)
+    {
+      const need = new Float32Array(N), lim = new Float32Array(N).fill(1e9), hp = new MinHeap(), G = 0.085;
+      for (const e of E) if ((e.bridge || e.tunnel) && inCh[e.a.hi]) {
+        // 엇갈리는 자리(t: a에서 b까지 0~1)에서만 높이를 지키면 돼요 → 먼 쪽 끝은 그만큼 낮아도 됨
+        const tn = !!e.tunnel, F0 = tn ? 6.8 : Math.min(up[e.a.hi], up[e.b.hi]), H0 = tn ? 5.2 : F0 < 8 ? 5.8 : F0, ts = [];
+        crosses(e, (o) => { if (tn ? o.tunnel : false) return true; if (o === e || o.a === e.a || o.a === e.b || o.b === e.a || o.b === e.b) return true; const X = segInter(e.a, e.b, o.a, o.b); if (X) ts.push(clamp(((X.x - e.a.x) * e.dir.x + (X.z - e.a.z) * e.dir.z) / e.len, 0, 1)); return true; });
+        if (!ts.length) continue; const w = Math.min(0.45, 9 / e.len), lo = Math.max(0, Math.min(...ts) - w), hi = Math.min(1, Math.max(...ts) + w);
+        const far = (t) => (t > 0.95 ? 0 : Math.max(0, (H0 - F0 * t) / (1 - t))); // 가까운 쪽은 F0, 먼 쪽은 이만큼
+        const A = lo > 1 - hi ? far(lo) : F0, Bq = lo > 1 - hi ? F0 : far(1 - hi);
+        need[e.a.hi] = Math.max(need[e.a.hi], Math.min(A, F0 < 8 || tn ? 99 : F0)); need[e.b.hi] = Math.max(need[e.b.hi], Bq);
+      }
+      for (const n of NODES) if (pinned(n)) { lim[n.hi] = 0; hp.push(0, n); }
+      while (hp.size) { const n = hp.pop(), v = hp.topKey; if (v > lim[n.hi] + 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (!(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v + G * e.len; if (nv < lim[m.hi] - 0.01 && nv < 30) { lim[m.hi] = nv; hp.push(nv, m); } } }
+      // 높이를 지키는 자리에서 이어지는 길도 계단이 되지 않게 비탈로 이어 내려와요
+      { const h2 = new MinHeap(); for (let i = 0; i < N; i++) if (need[i] > 0 && NODES[i]) h2.push(-need[i], NODES[i]); while (h2.size) { const n = h2.pop(), v = -h2.topKey; if (v < need[n.hi] - 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (pinned(m) || !(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v - G * e.len; if (nv > need[m.hi] + 0.01) { need[m.hi] = nv; h2.push(-nv, m); } } } }
+      for (let i = 0; i < N; i++) { if (up[i] > 0) up[i] = Math.max(Math.min(up[i], lim[i]), Math.min(up[i], need[i])); if (dn[i] > 0) dn[i] = Math.max(Math.min(dn[i], lim[i]), Math.min(dn[i], need[i])); }
     }
-    for (const n of NODES) if (pinned(n)) { lim[n.hi] = 0; hp.push(0, n); }
-    while (hp.size) { const n = hp.pop(), v = hp.topKey; if (v > lim[n.hi] + 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (!(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v + G * e.len; if (nv < lim[m.hi] - 0.01 && nv < 30) { lim[m.hi] = nv; hp.push(nv, m); } } }
-    // 높이를 지키는 자리에서 이어지는 길도 계단이 되지 않게 비탈로 이어 내려와요
-    { const h2 = new MinHeap(); for (let i = 0; i < N; i++) if (need[i] > 0 && NODES[i]) h2.push(-need[i], NODES[i]); while (h2.size) { const n = h2.pop(), v = -h2.topKey; if (v < need[n.hi] - 1e-6) continue; for (const e of n.edges) { const m = e.a === n ? e.b : e.a; if (pinned(m) || !(up[m.hi] > 0 || dn[m.hi] > 0)) continue; const nv = v - G * e.len; if (nv > need[m.hi] + 0.01) { need[m.hi] = nv; h2.push(-nv, m); } } } }
-    for (let i = 0; i < N; i++) { if (up[i] > 0) up[i] = Math.max(Math.min(up[i], lim[i]), Math.min(up[i], need[i])); if (dn[i] > 0) dn[i] = Math.max(Math.min(dn[i], lim[i]), Math.min(dn[i], need[i])); }
+    if (!round) low0 = lowAt();
+    let more = false;
+    for (const e of E) { const ya = hy(e.a), yb = hy(e.b); if (Math.abs(ya - yb) < 1.2 || Math.abs(ya - yb) / e.len < 0.12) continue; const n = Math.abs(ya) < Math.abs(yb) ? e.a : e.b; if (pinned(n) && !ban[n.hi] && round < 6 + again * 6) { free[n.hi] = 1; more = true; } }
+    if (more) continue;
+    // 그렇게 했더니 새로 부딪히는 다리 · 굴다리가 생기면, 그 둘레 교차로는 원래대로 땅에
+    let bad = false;
+    for (const [k, q] of lowAt()) { const w = low0.get(k); if (w && w[2] < q[2] + 0.3) continue; for (const n of NODES) if (free[n.hi] && Math.hypot(n.x - q[0], n.z - q[1]) < 260) { free[n.hi] = 0; ban[n.hi] = 1; bad = true; } }
+    if (!bad || ++again > 3) break;
   }
   for (const n of NODES) { const u = up[n.hi], d = dn[n.hi]; n.y = u >= d ? (u > 0.3 ? u : 0) : (d > 0.3 ? -d : 0); }
   for (const e of E) {
@@ -910,6 +931,16 @@ export function signalState(n, axis, t) {
   // 좌회전 신호가 없는 교차로(0초): 직진 신호에 맞춰 비보호 좌회전
   if (!n.dur[axis === 'z' ? 2 : 6]) return { s, l: s, remain: n.dur[p] - u };
   return { s, l: q === 2 ? 'G' : q === 3 ? 'Y' : 'R', remain: n.dur[p] - u };
+}
+
+// 🚶 이 방향 차들이 빨간불인 동안(= 이 길을 건너는 보행 신호): 켜진 지 el초, 끝나기까지 left초 (빨간불이 아니면 null)
+export function walkPhase(n, axis, t) {
+  if (!n.signal) return null;
+  let u = (t + n.offset) % n.total, p = 0;
+  while (u >= n.dur[p]) { u -= n.dur[p]; p++; }
+  const a = axis === 'z' ? 4 : 0; if (p < a || p >= a + 4) return null;
+  let el = u, left = n.dur[p] - u; for (let i = a; i < p; i++) el += n.dur[i]; for (let i = p + 1; i < a + 4; i++) left += n.dur[i];
+  return { el, left };
 }
 
 // ---------- 도로 공간 격자 ----------

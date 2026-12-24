@@ -145,7 +145,7 @@ camera.position.set(0, 30, -60);
 const MRW = LITE ? 200 : Q === 'low' ? 240 : 360, MRH = LITE ? 122 : Q === 'low' ? 146 : 220;
 const mirrorRT = [new THREE.WebGLRenderTarget(MRW, MRH), new THREE.WebGLRenderTarget(MRW, MRH)];
 mirrorRT.forEach((r) => (r.texture.colorSpace = THREE.SRGBColorSpace));
-const mirrorCam = [new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400), new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400)];
+const mirCC = new THREE.Color(), mirrorCam = [new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400), new THREE.PerspectiveCamera(34, 360 / 220, 0.5, Q === 'low' ? 160 : 400)];
 const overlay = new THREE.Scene(); overlay.userData.noWarp = true; // 땅 높낮이는 운전하는 세상에만
 const overlayCam = new THREE.OrthographicCamera(0, innerWidth, innerHeight, 0, -1, 1);
 const mirrorQuads = mirrorRT.map((rt) => {
@@ -2881,16 +2881,23 @@ function render() {
     const i = (G.frame / ME) % 2 | 0;
     const o = P.obj, sim = P.sim;
     const mp = o.body.localToWorld(P.spec.type === 'bus' ? new THREE.Vector3((i === 0 ? 1 : -1) * (P.spec.wid / 2 + 0.3), P.spec.hei - 1.25, P.spec.len / 2 - 0.4) : o.mirrorPos[i].clone());
-    mirrorCam[i].fov = P.spec.type === 'bus' ? 42 : 34; mirrorCam[i].updateProjectionMatrix();
+    // 버스 바깥 거울은 세로로 길어요: 화면 위 거울을 안 켰으면 거울 모양 그대로(세로) 그려서 찌그러지지 않게
+    const tall = P.spec.type === 'bus' && !showMirrors, tw = tall ? Math.round(MRH * 1.1) : MRW, th = tall ? Math.round(MRW * 1.1) : MRH;
+    if (mirrorRT[i].width !== tw || mirrorRT[i].height !== th) mirrorRT[i].setSize(tw, th);
+    mirrorCam[i].aspect = tall ? 0.56 : 360 / 220; mirrorCam[i].fov = tall ? 52 : P.spec.type === 'bus' ? 42 : 34; mirrorCam[i].updateProjectionMatrix();
     const s = Math.sin(sim.heading), c = Math.cos(sim.heading);
     const side = i === 0 ? 1 : -1; // 0: 왼쪽(+X), 1: 오른쪽
     const lx = c * side, lz = -s * side;
     mirrorCam[i].position.copy(mp);
     mirrorCam[i].lookAt(mp.x - s * 10 + lx * 1.4, mp.y - 0.6, mp.z - c * 10 + lz * 1.4);
     if (o.mirrorFaces) o.mirrorFaces.forEach((f) => (f.visible = false));
+    // 거울은 가까운 곳까지만 그려요: 그 너머는 까만색이 아니라 하늘 · 안개 색으로 부드럽게 사라지게
+    const fg = scene.fog, fn = fg.near, ff = fg.far, mf = mirrorCam[i].far; renderer.getClearColor(mirCC); const ca = renderer.getClearAlpha();
+    fg.near = Math.min(fn, mf * 0.45); fg.far = Math.min(ff, mf * 0.97); renderer.setClearColor(fg.color, 1);
     renderer.setRenderTarget(mirrorRT[i]);
     renderer.render(scene, mirrorCam[i]);
     renderer.setRenderTarget(null);
+    fg.near = fn; fg.far = ff; renderer.setClearColor(mirCC, ca);
     if (o.mirrorFaces) o.mirrorFaces.forEach((f) => (f.visible = true));
   }
   // ---- 작은 어라운드뷰 · 문 카메라 ----

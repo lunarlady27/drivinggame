@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NEO, makeNeo, neoAcc, drawCarNeo } from './cluneo.js';
+import { NEO, makeNeo, neoAcc, drawCarNeo, drawCarSlim, drawCarNeedle } from './cluneo.js';
 import { crispTex } from './sharp.js';
 import { season } from './trees.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
@@ -38,6 +38,16 @@ export const AI_HEAD = new THREE.MeshStandardMaterial({ color: 0xeeeeee, emissiv
 // 반사(환경맵) — main에서 렌더러가 만들어지면 채워 넣음
 export const ENV = { map: null };
 const paintCache = new Map();
+let _mirG = null;
+function mirGeo() { // 버스 바깥 거울: 둥근 네모 유리(그림 좌표 0~1) · 틀(앞쪽으로 불룩)
+  if (_mirG) return _mirG;
+  const rr = (w, h, r) => { const q = new THREE.Shape(), x = w / 2, y = h / 2; q.moveTo(-x + r, -y); q.lineTo(x - r, -y); q.quadraticCurveTo(x, -y, x, -y + r); q.lineTo(x, y - r); q.quadraticCurveTo(x, y, x - r, y); q.lineTo(-x + r, y); q.quadraticCurveTo(-x, y, -x, y - r); q.lineTo(-x, -y + r); q.quadraticCurveTo(-x, -y, -x + r, -y); return q; };
+  const box = new THREE.ExtrudeGeometry(rr(0.27, 0.59, 0.06), { depth: 0.035, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.028, bevelSegments: 3, curveSegments: 4 }); box.translate(0, 0, 0.032);
+  box.setIndex([...Array(box.attributes.position.count).keys()]); box.clearGroups();
+  const face = new THREE.ShapeGeometry(rr(0.28, 0.6, 0.065), 5), p = face.attributes.position, uv = face.attributes.uv;
+  for (let i = 0; i < p.count; i++) { uv.setXY(i, p.getX(i) / 0.28 + 0.5, p.getY(i) / 0.6 + 0.5); p.setXY(i, p.getX(i) / 0.28, p.getY(i) / 0.6); }
+  return (_mirG = { box, face });
+}
 export function paintMat(hex) {
   if (!paintCache.has(hex)) {
     const m = new THREE.MeshPhysicalMaterial({ color: hex, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06, envMap: ENV.map, envMapIntensity: 1.1 });
@@ -247,22 +257,6 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
     icon(226, 36, s.lights, '#4aa3ff', '◉'); icon(286, 36, s.park, '#ff4d3d', 'P');
     if (isBus) { icon(110, 240, s.doorF, '#ff9a1a', '앞문'); icon(170, 240, s.doorR, '#ff9a1a', '뒷문'); icon(402, 240, s.bell, '#ff4d3d', '정차'); }
   }
-  // 운전대 앞 얇은 띠 화면 (플레오스형): 왼쪽 기어 · 가운데 속도 · 오른쪽 연료/배터리 · 깜빡이
-  function slimDraw(g, s) {
-    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#10161c'); bg.addColorStop(1, '#05080b');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    g.textBaseline = 'middle';
-    g.textAlign = 'left'; g.fillStyle = '#7fe3d6'; g.font = '900 40px sans-serif'; g.fillText(s.gear, 22, H / 2 + 2);
-    g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = '800 58px sans-serif'; g.fillText(String(Math.round(Math.abs(s.kmh))), W / 2, H / 2 + 2);
-    g.fillStyle = '#8fa4b4'; g.font = '700 13px sans-serif'; g.fillText('km/h', W / 2 + 70, H / 2 + 18);
-    if (s.limit) { g.strokeStyle = '#e53a2f'; g.lineWidth = 4; g.beginPath(); g.arc(W / 2 - 96, H / 2, 22, 0, Math.PI * 2); g.stroke(); g.fillStyle = '#fff'; g.font = '800 18px sans-serif'; g.fillText(String(s.limit), W / 2 - 96, H / 2 + 1); }
-    g.textAlign = 'right'; g.fillStyle = s.fuel < 15 ? '#ff4d3d' : '#d9e6ee'; g.font = '800 22px sans-serif'; g.fillText(Math.round(s.fuel) + '%', W - 22, H / 2 - 8);
-    g.fillStyle = '#26323c'; g.fillRect(W - 110, H / 2 + 12, 88, 6); g.fillStyle = s.fuel < 15 ? '#ff4d3d' : acc; g.fillRect(W - 110, H / 2 + 12, 0.88 * s.fuel, 6);
-    g.textAlign = 'center'; g.font = '800 18px sans-serif';
-    g.fillStyle = s.blinkL ? '#2ee06a' : '#1a242c'; g.fillText('◀', 110, H / 2);
-    g.fillStyle = s.blinkR ? '#2ee06a' : '#1a242c'; g.fillText('▶', W - 150, H / 2);
-    g.fillStyle = s.lights ? '#4aa3ff' : '#1a242c'; g.fillText('◉', 150, H / 2);
-  }
   // 📹 디지털 계기판: 깜빡이 쪽 절반에 후측방 카메라, 후진하면 서라운드 + 후방. (바늘식 · 얇은 띠 화면은 없음)
   const cam = analog || slim ? null : { L: [0.018, 0.045, 0.545, 0.955], R: [0.455, 0.045, 0.982, 0.955], rev: [[0.014, 0.035, 0.335, 0.83], [0.345, 0.035, 0.986, 0.83]] };
   function camDraw(g, s) { // 카메라가 떠 있을 때의 남은 자리: 속도 · 기어만 깔끔하게
@@ -280,8 +274,10 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
       const g = tex.userData.ctx;
       g.setTransform(SC, 0, 0, SC, 0, 0);
       if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
-      if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
+      if (!isBus && !s.noTex && (slim || analog)) { const q = [Math.round(s.kmh * (analog ? 2 : 1)), s.gear, slim ? 0 : Math.round((s.rpm || 0) / 25), slim ? 0 : Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; }
+      if (slim) { drawCarSlim(g, s, acc); if (!s.noTex) tex.needsUpdate = true; return; }
       if (!analog) { if (!isBus && !s.noTex) { const q = [s.cam, Math.round(s.kmh), s.gear, Math.round((s.rpm || 0) / 60), Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, Math.floor((s.hour || 0) * 60), !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; } if (s.cam) camDraw(g, s); else if (!isBus) drawCarNeo(g, s, acc, s.hour >= 7 && s.hour < 18 && !s.lights); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
+      if (!isBus) { drawCarNeedle(g, s, acc); if (!s.noTex) tex.needsUpdate = true; return; }
       { const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0c0d0f'); hb.addColorStop(1, '#17191c'); g.fillStyle = hb; g.fillRect(0, 0, W, H); }
       gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 240, String(Math.round(s.kmh)), 'km/h', acc);
       if (s.ev) gauge(g, 394, 128, 96, Math.max(0, s.power) * 100, 100, Math.round(Math.max(0, s.power) * 100) + '%', '출력', acc);
@@ -1884,7 +1880,7 @@ export function buildBus(spec, opts = {}) {
   M.add(GEO.box, MAT.trim, mx(0, skirt + 0.06, frontZ(0, 0.4) - 0.04, 0, 0, 0, W - 0.5, 0.12, 0.1));
   M.add(GEO.box, MAT.trim, mx(0, skirt + 0.06, rearZ(0, 0.4) + 0.04, 0, 0, 0, W - 0.5, 0.12, 0.1));
 
-  // ---- 토끼귀 미러 ----
+  // ---- 토끼귀 미러 ---- (모서리가 둥근 네모 거울 + 뒤로 불룩한 까만 틀)
   const mirrorFaces = [];
   if (!trailer) for (const s of [1, -1]) {
     const ax = s * (W / 2 - 0.12), ay = H - 0.3, az = frontZ(s * (W / 2 - 0.12), H - 0.3) - 0.05;
@@ -1896,11 +1892,11 @@ export function buildBus(spec, opts = {}) {
     arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
     body.add(arm);
     M.add(GEO.cyl8, MAT.black, mx(bx, by - 0.3, bz, 0, 0, 0, 0.03, 0.6, 0.03));
-    M.add(GEO.sph, MAT.black, mx(bx, by - 0.85, bz + 0.03, 0, s * 0.12, 0, 0.155, 0.31, 0.05));
+    const mg = mirGeo(); M.add(mg.box, MAT.black, mx(bx, by - 0.85, bz, 0, s * 0.12, 0, 1, 1, 1));
     M.add(GEO.cyl8, MAT.black, mx(bx, by - 0.52, bz + 0.01, 0, 0, 0, 0.02, 0.1, 0.02));
-    const face = new THREE.Mesh(GEO.plane, MAT.mirror);
-    face.scale.set(0.27, 0.58, 1);
-    face.position.set(bx, by - 0.85, bz - 0.02);
+    const face = new THREE.Mesh(mg.face, MAT.mirror);
+    face.scale.set(0.28, 0.6, 1);
+    face.position.set(bx - s * 0.0005, by - 0.85, bz - 0.006);
     face.rotation.y = Math.PI + s * 0.12;
     body.add(face);
     mirrorFaces.push(face);

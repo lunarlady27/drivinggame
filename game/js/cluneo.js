@@ -140,3 +140,39 @@ export function drawCarNeo(g, s, acc, day) {
   const lamp = (x, on, c, k) => { if (on) t(k, x, 470, 32, c, 'center', 900); }; lamp(222, s.lights, '#4b9bff', '◉ LIGHT'); lamp(802, s.park, RED, 'Ⓟ PARK');
   g.restore();
 }
+// 운전대 앞 얇은 띠 화면 (512 × 88 칸): 왼쪽 기어 · 가운데 속도 · 오른쪽 남은 연료, 아래 가는 줄은 속도만큼 차올라요
+export function drawCarSlim(g, s, acc) {
+  if (!Number.isFinite(s.fuel)) s = { ...s, fuel: 100 }; const RED = '#ff4438', DIM = '#8a9db3', TRK = 'rgba(255,255,255,.12)', v = Math.round(Math.abs(s.kmh)), over = s.limit && v > s.limit + 3;
+  g.save(); g.scale(0.5, 0.5); const W = 1024, H = 176, b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, '#131c29'); b.addColorStop(1, '#05080d'); g.fillStyle = b; g.fillRect(0, 0, W, H);
+  const q = g.createRadialGradient(W / 2, H, 10, W / 2, H, 420); q.addColorStop(0, acc + '3a'); q.addColorStop(1, acc + '00'); g.fillStyle = q; g.fillRect(0, 0, W, H);
+  const t = (x, X, Y, z, c = '#fff', al = 'center', w = 800) => { g.fillStyle = c; g.font = `${w} ${z}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(x, X, Y); return g.measureText(x).width; };
+  const gr = String(s.gear || 'N'), one = s.park ? 'P' : /^\d/.test(gr) ? 'D' : gr[0]; ['P', 'R', 'N', 'D'].forEach((k, i) => { const x = 58 + i * 56, on = k === one; if (on) { g.fillStyle = k === 'R' ? RED : acc; rr(g, x - 26, 48, 52, 62, 14); g.fill(); } t(k, x, 81, 40, on ? '#05121a' : DIM, 'center', 900); });
+  const w = t(String(v), 542, 82, 116, over ? RED : '#fff', 'center', 900); t('km/h', 542 + w / 2 + 16, 106, 26, DIM, 'left', 700);
+  if (s.limit) { const x = 372; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, 80, 40, 0, TAU); g.fill(); g.strokeStyle = '#e02f2f'; g.lineWidth = 9; g.beginPath(); g.arc(x, 80, 35.5, 0, TAU); g.stroke(); t(String(s.limit), x, 82, s.limit > 99 ? 29 : 37, '#14202c', 'center', 900); }
+  const ar = (x, d, on) => { g.fillStyle = on ? '#35d977' : TRK; g.beginPath(); g.moveTo(x + d * 22, 80); g.lineTo(x, 60); g.lineTo(x, 72); g.lineTo(x - d * 18, 72); g.lineTo(x - d * 18, 88); g.lineTo(x, 88); g.lineTo(x, 100); g.closePath(); g.fill(); }; ar(296, -1, s.blinkL); ar(748, 1, s.blinkR);
+  const fc = s.fuel < 15 ? RED : acc; t(Math.round(s.fuel) + '%', 976, 66, 42, s.fuel < 15 ? RED : '#fff', 'right', 900); t(s.ev ? '🔋' : '⛽', 836, 66, 34); g.fillStyle = TRK; rr(g, 814, 100, 162, 12, 6); g.fill(); g.fillStyle = fc; rr(g, 814, 100, Math.max(12, 162 * cl(s.fuel / 100)), 12, 6); g.fill();
+  if (s.lights) t('◉', 792, 80, 30, '#4b9bff'); g.fillStyle = TRK; g.fillRect(0, H - 9, W, 9); const lg = g.createLinearGradient(0, 0, W, 0); lg.addColorStop(0, '#3f7bff'); lg.addColorStop(1, over ? RED : acc); g.fillStyle = lg; g.fillRect(0, H - 9, W * cl(v / 200), 9);
+  g.restore();
+}
+// 바늘 계기판 (512 × 256 칸): 깊이가 느껴지는 검은 문자판 · 흰 눈금 · 빛나는 바늘, 가운데는 작은 액정
+export function drawCarNeedle(g, s, acc) {
+  if (!Number.isFinite(s.fuel)) s = { ...s, fuel: 100 }; const RED = '#ff4438', DIM = '#97a3b0', v = Math.abs(s.kmh); g.save(); g.scale(0.5, 0.5); const W = 1024, H = 512, b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, '#0a0c10'); b.addColorStop(1, '#15181d'); g.fillStyle = b; g.fillRect(0, 0, W, H);
+  const t = (x, X, Y, z, c = '#fff', al = 'center', w = 800) => { g.fillStyle = c; g.font = `${w} ${z}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(x, X, Y); };
+  const A0 = Math.PI * 0.75, SW = Math.PI * 1.5, R = 214;
+  const dial = (cx, cy, k, n, sub, fmt, red, lab) => {
+    let q = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R); q.addColorStop(0, '#f2f5f8'); q.addColorStop(0.3, '#7d858e'); q.addColorStop(0.62, '#2a2f35'); q.addColorStop(1, '#b9c0c7'); g.fillStyle = q; g.beginPath(); g.arc(cx, cy, R + 8, 0, TAU); g.fill(); g.fillStyle = '#050607'; g.beginPath(); g.arc(cx, cy, R + 2, 0, TAU); g.fill();
+    q = g.createRadialGradient(cx, cy - R * 0.35, R * 0.05, cx, cy, R); q.addColorStop(0, '#262b32'); q.addColorStop(0.7, '#101317'); q.addColorStop(1, '#050608'); g.fillStyle = q; g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.fill(); g.strokeStyle = 'rgba(255,255,255,.05)'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R * 0.56, 0, TAU); g.stroke();
+    if (red != null) { g.strokeStyle = RED; g.lineWidth = 9; g.beginPath(); g.arc(cx, cy, R * 0.94, A0 + SW * red, A0 + SW); g.stroke(); }
+    for (let i = 0; i <= n * sub; i++) { const f = i / (n * sub), a = A0 + SW * f, big = i % sub === 0, hot = red != null && f >= red; g.strokeStyle = hot ? RED : big ? '#fff' : '#aab3bd'; g.lineWidth = big ? 5.5 : 2.2; const r1 = R * 0.93, r2 = R * (big ? 0.81 : 0.87); g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke(); if (big) t(String(fmt(i / sub)), cx + Math.cos(a) * R * 0.67, cy + Math.sin(a) * R * 0.67, 27, hot ? RED : '#f3f6f9', 'center', 700); }
+    t(lab, cx, cy + R * 0.36, 21, DIM, 'center', 700);
+    k = cl(k, 0, 1.02); const a = A0 + SW * k, c = Math.cos(a), n2 = Math.sin(a), px = -n2, py = c, L1 = R * 0.86, L0 = R * 0.2; g.globalAlpha = 0.22; g.strokeStyle = acc; g.lineWidth = 16; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + c * L1, cy + n2 * L1); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = acc; g.beginPath(); g.moveTo(cx - c * L0 + px * 7, cy - n2 * L0 + py * 7); g.lineTo(cx + c * L1 + px * 1.5, cy + n2 * L1 + py * 1.5); g.lineTo(cx + c * L1 - px * 1.5, cy + n2 * L1 - py * 1.5); g.lineTo(cx - c * L0 - px * 7, cy - n2 * L0 - py * 7); g.fill(); q = g.createRadialGradient(cx - 8, cy - 10, 2, cx, cy, 30); q.addColorStop(0, '#5b636c'); q.addColorStop(1, '#0c0e11'); g.fillStyle = q; g.beginPath(); g.arc(cx, cy, 29, 0, TAU); g.fill();
+  };
+  dial(232, 262, v / 240, 12, 4, (i) => i * 20, null, 'km/h'); if (s.ev) dial(792, 262, Math.max(0, s.power || 0), 10, 4, (i) => i * 10, null, 'POWER %'); else dial(792, 262, s.rpm / 8000, 8, 5, (i) => i, 0.81, 'x1000 rpm');
+  t(String(Math.round(v)), 232, 412, 46, '#fff', 'center', 900); t(s.ev ? Math.round(Math.max(0, s.power || 0) * 100) + '%' : (s.rpm / 1000).toFixed(1), 792, 412, 40, '#fff', 'center', 900);
+  g.fillStyle = 'rgba(255,255,255,.055)'; rr(g, 456, 116, 112, 270, 18); g.fill(); const gr = String(s.gear || 'N'); t(s.park ? 'P' : gr, 512, 168, gr.length > 1 ? 56 : 68, gr[0] === 'R' ? RED : acc, 'center', 900);
+  if (s.limit) { g.fillStyle = '#fff'; g.beginPath(); g.arc(512, 254, 34, 0, TAU); g.fill(); g.strokeStyle = '#e02f2f'; g.lineWidth = 8; g.beginPath(); g.arc(512, 254, 30, 0, TAU); g.stroke(); t(String(s.limit), 512, 256, s.limit > 99 ? 25 : 31, '#14202c', 'center', 900); }
+  t(s.ev ? '🔋' : '⛽', 512, 318, 25); t(Math.round(s.fuel) + '%', 512, 354, 28, s.fuel < 15 ? RED : '#fff', 'center', 900);
+  const ar = (x, d, on) => { g.fillStyle = on ? '#35d977' : 'rgba(255,255,255,.1)'; g.beginPath(); g.moveTo(x + d * 18, 52); g.lineTo(x, 35); g.lineTo(x, 45); g.lineTo(x - d * 15, 45); g.lineTo(x - d * 15, 59); g.lineTo(x, 59); g.lineTo(x, 69); g.closePath(); g.fill(); }; ar(480, -1, s.blinkL); ar(544, 1, s.blinkR);
+  if (s.lights) t('◉', 484, 440, 30, '#4b9bff'); if (s.park) t('Ⓟ', 540, 440, 30, RED); g.restore();
+}

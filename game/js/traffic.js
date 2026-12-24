@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, LANE_W, lanePos, signalState, groundY, linkY, roadYAt, edgesNear, okLane, laneMap } from './world.js';
+import { W, LANE_W, lanePos, signalState, walkPhase, groundY, linkY, roadYAt, edgesNear, okLane, laneMap } from './world.js';
 // 서울 중앙버스전용차로: 버스는 1차로만, 승용차는 1차로(버스)·2차로(정류장 섬) 피해서 3차로부터
 const cbLane = (a, L, t) => (!L || !L.cbus ? t : a.isBus ? 0 : Math.max(Math.min(2, L.n - 1), t));
 // 회전 종류: 각도가 작으면 직진(굽은 길), 크면 좌/우회전
@@ -60,6 +60,28 @@ function bez(c, u, out) {
 }
 const _b = {};
 
+// 🚶 모퉁이에서 신호를 기다리는 사람이 우회전하는 버스가 지나는 자리에 서지 않게: 길 안쪽으로 얼마나 물러서야 하는지
+function cornerOff(n, x0, z0) {
+  if (!n._rt) {
+    n._rt = [];
+    for (const L of n.inc) for (const N of n.out) {
+      if (N === L.rev || N.edge.elevated) continue; const cr = L.dir.x * N.right.x + L.dir.z * N.right.z; // 오른쪽으로 꺾는 길만
+      if (cr > -0.4) continue;
+      // 버스는 두 차로가 만나는 점보다 14m쯤 앞에서부터 둥글게 돌아요
+      const a = lanePos(L, L.n - 1, L.s1), b = lanePos(N, N.n - 1, N.s0 + 1), den = L.dir.x * N.dir.z - L.dir.z * N.dir.x; if (Math.abs(den) < 0.3) continue;
+      const u = ((b.x - a.x) * N.dir.z - (b.z - a.z) * N.dir.x) / den, X = { x: a.x + L.dir.x * u, z: a.z + L.dir.z * u }, q = [];
+      for (const k of [10, 15]) for (let i = 0; i <= 12; i++) { const t = i / 12, w0 = (1 - t) * (1 - t), w2 = t * t; q.push({ x: X.x - L.dir.x * k * w0 + N.dir.x * k * w2, z: X.z - L.dir.z * k * w0 + N.dir.z * k * w2 }); if (i === 12) { n._rt.push(q.splice(0)); } }
+    }
+  }
+  let x = x0, z = z0;
+  for (let it = 0; it < 3; it++) for (const q of n._rt) {
+    let bi = 0, bd = 1e9; for (let i = 0; i < q.length; i++) { const d = Math.hypot(q[i].x - x, q[i].z - z); if (d < bd) { bd = d; bi = i; } }
+    if (bd > 3.1) continue;
+    const u = q[Math.max(0, bi - 1)], v = q[Math.min(q.length - 1, bi + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1, rx = -(v.z - u.z) / l, rz = (v.x - u.x) / l, s = (x - q[bi].x) * rx + (z - q[bi].z) * rz;
+    x += rx * (3.1 - s); z += rz * (3.1 - s);
+  }
+  return [x - x0, z - z0];
+}
 export class Traffic {
   constructor(scene) {
     this.scene = scene;
@@ -400,6 +422,8 @@ export class Traffic {
     gap = ld.gap; lv = ld.v;
     let meB = false, atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
     a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
+    // 내 차 옆을 비켜 지나가던 차는 다 지나갈 때까지 (빨간불이라고 내 버스와 겹친 채 멈추지 않게)
+    const P0 = this.pl; let overMe = false; if ((a.ghost > 0 || a.pass > 0) && P0) { const dx = a.x - P0.x, dz = a.z - P0.z, h = P0.heading ?? Math.atan2(P0.fx || 0, P0.fz || 1), s0 = Math.sin(h), c0 = Math.cos(h); if (Math.abs(dx * s0 + dz * c0) < (P0.len + a.len) / 2 + 0.6 && Math.abs(dx * c0 - dz * s0) < ((P0.wid || 2.4) + a.wid) / 2) { overMe = true; a.ghost = Math.max(a.ghost, 0.6); } }
 
     if (a.state === 'road') {
       const toEnd = L.s1 - a.s;
@@ -411,7 +435,7 @@ export class Traffic {
           const st = signalState(L.to, L.axis, this.t);
           const sig = a.turn === 'L' || a.turn === 'U' ? st.l : st.s;
           if (a.turn === 'R') must = false;
-          else if (sig === 'R') must = red = true;
+          else if (sig === 'R') must = red = !overMe;
           else if (sig === 'G') { if (L.stopS - a.s < 90) a.go = 7; } // 🟢 초록불: 막히는 시간이라도 교차로는 빨리빨리 빠져나가요
           else if (sig === 'Y') { // 💨 주황불: 빨간불 전에 닿을 수 있으면 밟고 쌩 지나가고, 안 되면 서요
             const dS = L.stopS - a.s - a.len / 2, vb = Math.min(a.isBus ? 17 : 22, Math.max(a.v, Math.min(vDes * 1.4, a.v + 3.2)));
@@ -628,7 +652,9 @@ export class Traffic {
         const ok = st.s === 'R' && st.l === 'R';
         if (p.mode === 'waiting') {
           moving = false; p.vx = p.vz = 0;
-          if (ok && Math.random() < dt * 2) { // 차가 횡단보도에 걸쳐 서 있으면 지나갈 때까지 기다려요
+          // 실제처럼 보행 신호가 켜지면 다 같이 건너기 시작하고, 늦게 온 사람은 다음 신호를 기다려요 (꺾어 나가는 버스가 하염없이 못 가지 않게)
+          const wp = ok ? walkPhase(L.to, L.axis, t) : null;
+          if (wp && wp.el < 6 && wp.left > (p.edge * 2) / p.spd * 0.8 && Math.random() < dt * 2) { // 차가 횡단보도에 걸쳐 서 있으면 지나갈 때까지 기다려요
             const cx = player.x - (L.to.x - L.dir.x * p.back), cz = player.z - (L.to.z - L.dir.z * p.back), al = cx * L.dir.x + cz * L.dir.z, la = cx * L.right.x + cz * L.right.z;
             if (!(Math.abs(la) < p.edge && Math.abs(al) < (player.len || 5) / 2 + 1)) p.mode = 'crossing';
           }
@@ -637,8 +663,9 @@ export class Traffic {
           const w = -p.side * p.spd * (ok ? 1 : 1.6); p.lat += w * dt; p.vx = L.right.x * w; p.vz = L.right.z * w;
           if (p.lat * p.side < -p.edge) { p.side = -p.side; p.lat = p.edge * p.side; p.mode = 'waiting'; if (Math.random() < 0.75) p.active = false; }
         }
-        p.x = L.to.x - L.dir.x * p.back + L.right.x * p.lat;
-        p.z = L.to.z - L.dir.z * p.back + L.right.z * p.lat;
+        const of = p.off && p.off[p.lat > 0 ? 1 : 0], ok2 = of ? Math.max(0, 1 - (p.edge - Math.abs(p.lat)) / 2.6) : 0; // 모퉁이에서 기다리는 자리(우회전하는 버스 길 밖)에서 횡단보도로 비스듬히
+        p.x = L.to.x - L.dir.x * p.back + L.right.x * p.lat + (of ? of[0] * ok2 : 0);
+        p.z = L.to.z - L.dir.z * p.back + L.right.z * p.lat + (of ? of[1] * ok2 : 0);
         p.v = 0;
       }
       if (p.nx || p.nz) { p.x += p.nx; p.z += p.nz; const k = Math.max(0, 1 - dt * 0.12); p.nx *= k; p.nz *= k; if (Math.abs(p.nx) + Math.abs(p.nz) < 0.05) p.nx = p.nz = 0; } // 버스에게 길을 비켜 준 만큼
@@ -661,7 +688,7 @@ export class Traffic {
     const px = L.to.x - L.dir.x * p.back, pz = L.to.z - L.dir.z * p.back; let ed = 0;
     for (let e = L.edge.hw + 1.7; e < L.edge.hw + 5 && !ed; e += 0.8) { let ok = true; for (const sg of [1, -1]) { const x = px + L.right.x * e * sg, z = pz + L.right.z * e * sg; for (const q of edgesNear(x, z)) { if (q === L.edge || q.elevated || q.ramp) continue; const dx = x - q.a.x, dz = z - q.a.z, t = Math.max(0, Math.min(q.len, dx * q.dir.x + dz * q.dir.z)); if (Math.hypot(dx - q.dir.x * t, dz - q.dir.z * t) < q.hw + 1.1) { ok = false; break; } } if (!ok) break; } if (ok) ed = e; }
     if (!ed) { p.mode = 'walk'; p.active = false; return; }
-    p.edge = ed;
+    p.edge = ed; p.off = [-1, 1].map((sg) => cornerOff(L.to, px + L.right.x * ed * sg, pz + L.right.z * ed * sg));
     p.side = Math.random() < 0.5 ? 1 : -1;
     p.lat = p.edge * p.side;
     p.spd = 1.2 + Math.random() * 0.4;
