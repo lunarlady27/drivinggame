@@ -19,7 +19,15 @@ export const isCam = (k) => k === 'rear' || k === 'top';
 const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
 const txt = (g, t, x, y, s, col, al = 'left', wt = 800) => { g.textAlign = al; g.textBaseline = 'alphabetic'; g.fillStyle = col; g.font = `${wt} ${s}px ${F}`; g.fillText(t, x, y); return g.measureText(t).width; };
 const cut = (g, t, max, s, wt = 800) => { g.font = `${wt} ${s}px ${F}`; if (g.measureText(t).width <= max) return t; while (t.length > 2 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
-const bg = (g, x, y, w, h) => { const b = g.createLinearGradient(x, y, x + w * 0.4, y + h); b.addColorStop(0, '#0e1d2d'); b.addColorStop(1, '#050b13'); g.fillStyle = b; g.fillRect(x, y, w, h); };
+// 🎨 태블릿 화면 색: [이름, 위, 가운데, 아래, 빛, 강조]
+export const SKINS = {
+  navy: ['남색', '#0d1b2a', '#081320', '#050b13', '70,150,220', '#ffdb5c'], black: ['검정', '#16181c', '#0c0d10', '#050506', '160,170,185', '#ffffff'], blue: ['파랑', '#123a86', '#0b2459', '#061433', '110,180,255', '#8fe3ff'],
+  teal: ['청록', '#0d3f42', '#072a2d', '#03171a', '80,230,210', '#7dffe0'], forest: ['초록', '#14402a', '#0b2a1b', '#05160e', '130,235,140', '#d8ff8a'], purple: ['보라', '#33215c', '#20133f', '#0f0821', '190,130,255', '#f0c2ff'],
+  wine: ['와인', '#5a1d2c', '#39111c', '#1b070d', '255,130,140', '#ffc9a8'], gold: ['골드', '#40321a', '#291f0f', '#130e06', '255,200,110', '#ffd98a'],
+};
+let SK = SKINS.navy, skId = 'navy'; export const skin = () => SK;
+export function setSkin(k) { k = SKINS[k] ? k : 'navy'; if (k === skId) return false; skId = k; SK = SKINS[k]; return true; }
+const bg = (g, x, y, w, h) => { const b = g.createLinearGradient(x, y, x + w * 0.4, y + h); b.addColorStop(0, SK[1]); b.addColorStop(1, SK[3]); g.fillStyle = b; g.fillRect(x, y, w, h); };
 const card = (g, x, y, w, h, c) => { const b = g.createLinearGradient(0, y, 0, y + h); b.addColorStop(0, 'rgba(255,255,255,.10)'); b.addColorStop(1, 'rgba(255,255,255,.04)'); g.fillStyle = b; rr(g, x, y, w, h, 22); g.fill(); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 2; rr(g, x + 1, y + 1, w - 2, h - 2, 21); g.stroke(); if (c) { g.fillStyle = c; rr(g, x + 12, y + 20, 7, h - 40, 3.5); g.fill(); } };
 const head = (g, x, y, w, ico, t, right) => { txt(g, ico, x, y + 46, 34, '#fff'); txt(g, T(t), x + 50, y + 46, 34, '#eaf3fa', 'left', 900); if (right) txt(g, right, x + w, y + 46, 32, '#9fd4ff', 'right', 900); };
 

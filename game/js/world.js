@@ -1576,7 +1576,7 @@ function chamfer(dist, nx, nz, step) {
 }
 // ===================== 실제 건물: 미리 자리만 잡고, 모양은 플레이어 근처부터 조금씩 만듦 =====================
 const BG = { cells: [], cur: null, scene: null, mats: null, done: 0 };
-W.dbgBG = () => BG;
+W.dbgBG = () => BG; W.footSrc = () => GJ.blds; // 지도에 건물 윤곽 그리기
 // 회전 상자 안쪽(가장자리 1.5m 안)에 도로 칸(점유 1)이 있는지
 // 점검용: 골목·이면도로 가운데를 따라가며 차(폭 1.9m)가 지나갈 수 있는지
 W.alleyAudit = (maxN = 4000, cx0 = 0, cz0 = 0, R = 3000) => {

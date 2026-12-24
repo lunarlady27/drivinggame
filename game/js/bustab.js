@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Merger, GEO, mx } from './util.js';
 import { crispTex } from './sharp.js';
-import { paint, keyOf, layOf, isCam } from './tabviews.js';
+import { paint, keyOf, layOf, isCam, skin } from './tabviews.js';
 
 const F = '"Noto Sans KR", sans-serif', W = 960, H = 560;
 export const NAV_W = 560; // 왼쪽 내비 칸 (네모)
@@ -25,8 +25,8 @@ export function makeBusTablet() {
   let key = '', lkey = '', NW = NAV_W, lay = layOf(null); // NW: 왼쪽 그림 너비 (전체 화면이면 태블릿 전체)
   const X0 = NAV_W + 16, CW = W - X0 - 18; // 오른쪽 칸 시작 · 너비
   const bg = () => {
-    const b = g.createLinearGradient(0, 0, W, H); b.addColorStop(0, '#0d1b2a'); b.addColorStop(0.55, '#081320'); b.addColorStop(1, '#050b13'); g.fillStyle = b; g.fillRect(0, 0, W, H);
-    const r = g.createRadialGradient(W * 0.85, -40, 20, W * 0.85, -40, 520); r.addColorStop(0, 'rgba(70,150,220,.30)'); r.addColorStop(1, 'rgba(70,150,220,0)'); g.fillStyle = r; g.fillRect(0, 0, W, H);
+    const b = g.createLinearGradient(0, 0, W, H); const Q = skin(); b.addColorStop(0, Q[1]); b.addColorStop(0.55, Q[2]); b.addColorStop(1, Q[3]); g.fillStyle = b; g.fillRect(0, 0, W, H);
+    const r = g.createRadialGradient(W * 0.85, -40, 20, W * 0.85, -40, 520); r.addColorStop(0, `rgba(${Q[4]},.30)`); r.addColorStop(1, `rgba(${Q[4]},0)`); g.fillStyle = r; g.fillRect(0, 0, W, H);
   };
   const card = (x, y, w, h, c) => { const b = g.createLinearGradient(0, y, 0, y + h); b.addColorStop(0, 'rgba(255,255,255,.1)'); b.addColorStop(1, 'rgba(255,255,255,.04)'); g.fillStyle = b; rr(g, x, y, w, h, 22); g.fill(); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 2; rr(g, x + 1, y + 1, w - 2, h - 2, 21); g.stroke(); if (c) { g.fillStyle = c; rr(g, x + 13, y + 18, 8, h - 36, 4); g.fill(); } };
   const txt = (t, x, y, size, col, al = 'left', w = 800) => { g.textAlign = al; g.fillStyle = col; g.font = `${w} ${size}px ${F}`; g.fillText(t, x, y); return g.measureText(t).width; };
@@ -50,7 +50,7 @@ export function makeBusTablet() {
   const mt = (t, x, y, size, col, al = 'left', w = 800) => { m2.textAlign = al; m2.textBaseline = 'alphabetic'; m2.fillStyle = col; m2.font = `${w} ${size}px ${F}`; m2.fillText(t, x, y); return m2.measureText(t).width; };
   const upL = () => { m2.setTransform(1, 0, 0, 1, 0, 0); mtex.needsUpdate = true; };
   return {
-    tex, mat, canvas: cv, mtex, mmat, mcv, mg: m2, get lay() { return lay; }, get navW() { return NW; },
+    redo() { key = lkey = ''; }, tex, mat, canvas: cv, mtex, mmat, mcv, mg: m2, get lay() { return lay; }, get navW() { return NW; },
     // 화면 고르기: { full } 또는 { l, r }
     setLayout(o, force) {
       this.want = o; let n = layOf(o); if (this.split && n.full) n = { full: '', l: n.full, r: 'disp' }; // 두 칸으로 나뉜 단말기는 전체 화면이 없어요
@@ -104,7 +104,7 @@ export function makeBusTablet() {
       if (!I) { // 노선 없이 달릴 때: 큰 시계 + 목적지
         txt(d.date, cx, 66, 30, '#9fd4ff', 'center'); txt(d.clock, cx, 178, 124, '#fff', 'center', 900); txt(`${d.sky || ''} ${d.temp}°C`, cx, 234, 32, '#cfdde8', 'center');
         if (D) {
-          card(X0, 268, CW, 262, '#ff9d0a'); txt(T('목적지'), X0 + 38, 318, 30, '#a9bdcd'); wrap(D.name, CW - 60, 40, 2).forEach((l, i) => txt(l, X0 + 38, 370 + i * 48, 40, '#ffdb5c', 'left', 900));
+          card(X0, 268, CW, 262, '#ff9d0a'); txt(T('목적지'), X0 + 38, 318, 30, '#a9bdcd'); wrap(D.name, CW - 60, 40, 2).forEach((l, i) => txt(l, X0 + 38, 370 + i * 48, 40, skin()[5], 'left', 900));
           txt(D.rem, X0 + 38, 504, 42, '#fff', 'left', 900); txt(`${D.eta} ${T('도착')}`, X0 + CW - 18, 503, 27, '#cfdde8', 'right');
         } else { card(X0, 300, CW, 130, null); txt(T('운행 노선 없음'), cx, 358, 34, '#cfdde8', 'center'); txt(T('회송 · 자유 운행'), cx, 402, 28, '#8fa6b8', 'center'); }
         tex.needsUpdate = true; return true;
@@ -115,8 +115,8 @@ export function makeBusTablet() {
       g.fillStyle = '#fff'; g.textAlign = 'center'; const no = fit(g, d.no, bw - 20, 50, 900); g.fillText(no, X0 + bw / 2, 71);
       txt(d.clock, X0 + CW, 80, 70, '#fff', 'right', 900);
       // 다음 정류장
-      card(X0, 104, CW, 142, '#ffdb5c'); txt(T('다음 정류장'), X0 + 36, 148, 29, '#a9bdcd'); if (d.dist) txt(d.dist, X0 + CW - 20, 150, 36, '#fff', 'right', 900);
-      g.textAlign = 'left'; g.fillStyle = '#ffdb5c'; const nm = fit(g, d.stop || '-', CW - 56, 54, 900); g.fillText(nm, X0 + 36, 218);
+      card(X0, 104, CW, 142, skin()[5]); txt(T('다음 정류장'), X0 + 36, 148, 29, '#a9bdcd'); if (d.dist) txt(d.dist, X0 + CW - 20, 150, 36, '#fff', 'right', 900);
+      g.textAlign = 'left'; g.fillStyle = skin()[5]; const nm = fit(g, d.stop || '-', CW - 56, 54, 900); g.fillText(nm, X0 + 36, 218);
       gapCard(258, '▲ 앞차', I.front);
       const m = d.msg;
       if (m) { // 배차실 문자: 뒷차 자리까지 크게
@@ -139,17 +139,25 @@ export const MOUNTS = {
   wide: { n: '큰 화면', p: [-0.55, 1.445, -0.68], r: [-0.24, 0.54], w: 0.42, fr: 'slim', stand: 'fin' },
   hang: { n: '위에서 매달기', p: [-0.4, 1.655, -0.72], r: [0.06, 0.5], w: 0.32, fr: 'black', stand: 'hang' },
   two: { n: '단말기 두 대', p: [-0.54, 1.465, -0.72], r: [-0.2, 0.58], w: 0.36, fr: 'black', stand: 'arm', split: 'side' },
-  tall: { n: '세로로 긴 화면', p: [-0.52, 1.52, -0.72], r: [-0.12, 0.6], w: 0.4, fr: 'slim', stand: 'fin', split: 'tall' },
+ultra: { n: '아주 큰 화면', p: [-0.57, 1.47, -0.66], r: [-0.22, 0.52], w: 0.47, fr: 'slim', stand: 'fin' },
+  float: { n: '떠 있는 얇은 화면', p: [-0.53, 1.41, -0.7], r: [-0.3, 0.52], w: 0.39, fr: 'thin', stand: 'neck' },
+  neon: { n: '불빛 테두리', p: [-0.52, 1.45, -0.72], r: [-0.24, 0.6], w: 0.36, fr: 'glow', stand: 'arm' },
+  white: { n: '하얀 태블릿', p: [-0.5, 1.45, -0.76], r: [-0.24, 0.62], w: 0.35, fr: 'white', stand: 'neck' },
+  retro: { n: '옛날 단말기', p: [-0.5, 1.42, -0.7], r: [-0.28, 0.56], w: 0.31, fr: 'retro', stand: 'cup' },
+  hood: { n: '햇빛 가리개', p: [-0.52, 1.44, -0.7], r: [-0.24, 0.58], w: 0.35, fr: 'hood', stand: 'fin' },
+  metal: { n: '은색 두 다리', p: [-0.54, 1.46, -0.7], r: [-0.22, 0.56], w: 0.38, fr: 'alu', stand: 'fin' },
   door: { n: '문 쪽 기둥', p: [-0.62, 1.56, -0.72], r: [-0.1, 0.72], w: 0.32, fr: 'rug', stand: 'pole' },
   mini: { n: '작은 단말기', p: [-0.42, 1.4, -0.7], r: [-0.26, 0.56], w: 0.27, fr: 'rug', stand: 'cup' },
 };
 // 버스 종류마다 다른 자리 (같은 자리라도 높이 · 크기 · 테 색이 조금씩 달라요)
 const BY_BUS = {
   hb_super_low: ['arm', {}], hb_super_high: ['dash', { col: 0x3a3630 }], hb_ecity_low: ['wide', {}], hb_ecity_high: ['two', {}], hb_country: ['mini', { col: 0xf2a21a }], hb_country_e: ['mini', { p: [-0.46, 1.5, -0.72], w: 0.29, col: 0x2fb36b }],
-  km_low: ['hang', {}], km_high: ['door', { col: 0xf2c21a }], km_ev_low: ['tall', {}], km_coach: ['two', { p: [-0.55, 1.46, -0.7], fr: 'alu' }], nd_low: ['dash', { p: [-0.545, 1.36, -0.67], w: 0.36, col: 0x24384c }], nd_high: ['arm', { p: [-0.53, 1.47, -0.74], w: 0.37, fr: 'black' }],
-  nd_ev_low: ['tall', { p: [-0.58, 1.46, -0.7], fr: 'alu' }], hb_h2_low: ['wide', { p: [-0.55, 1.5, -0.7], w: 0.4, fr: 'alu' }], hb_double: ['hang', { p: [-0.42, 1.64, -0.7], w: 0.33, fr: 'alu' }], hb_coach: ['wide', { p: [-0.57, 1.42, -0.66], w: 0.42, col: 0x6b4a2f }], hb_artic: ['door', { p: [-0.6, 1.5, -0.7], w: 0.35, col: 0x2a63d4 }],
+  km_low: ['hang', {}], km_high: ['door', { col: 0xf2c21a }], km_ev_low: ['float', {}], km_coach: ['metal', {}], nd_low: ['hood', {}], nd_mid: ['dash', { p: [-0.545, 1.36, -0.67], w: 0.36, col: 0x24384c }], nd_high: ['arm', { p: [-0.53, 1.47, -0.74], w: 0.37, fr: 'black' }],
+  nd_ev_low: ['neon', { p: [-0.54, 1.46, -0.7] }], hb_h2_low: ['wide', { p: [-0.55, 1.5, -0.7], w: 0.4, fr: 'alu' }], hb_double: ['hang', { p: [-0.42, 1.64, -0.7], w: 0.33, fr: 'alu' }], hb_coach: ['wide', { p: [-0.57, 1.42, -0.66], w: 0.42, col: 0x6b4a2f }], hb_artic: ['ultra', {}], hb_old: ['door', { p: [-0.6, 1.5, -0.7], w: 0.35, col: 0x2a63d4 }],
 };
 export const mountOf = (id, pick) => { const b = BY_BUS[id] || ['arm', {}], t = MOUNTS[pick] ? pick : b[0]; return { id: t, ...MOUNTS[t], ...(t === b[0] ? b[1] : {}) }; };
+// 🎨 테두리 색
+export const TAB_COL = [['', '원래 색', '#8b949e'], ['black', '검정', '#17181b'], ['silver', '은색', '#aeb6be'], ['white', '하양', '#eef0f2'], ['blue', '파랑', '#2a63d4'], ['red', '빨강', '#c8322b'], ['yellow', '노랑', '#f2b21a'], ['green', '초록', '#2f9a5a'], ['pink', '분홍', '#ec7fae'], ['purple', '보라', '#7a55d8'], ['gold', '금색', '#c9a14a']];
 export const mountName = (id) => MOUNTS[(BY_BUS[id] || ['arm'])[0]].n;
 
 // 태블릿을 붙여요. o: { dx, y(운전석 바닥), z(앞 유리), top(천장 높이), id(버스) }. 돌려주는 것: { mesh, group, fit, nav, set(자리, 크기) }
@@ -162,8 +170,8 @@ export function addBusTablet(body, tab, o) {
   const _e = new THREE.Vector3(), rot = new THREE.Quaternion();
   const clear = () => { for (const c of root.children.slice()) { root.remove(c); if (c !== grp) c.traverse((q) => { if (q.isMesh && q.userData.own) q.geometry.dispose(); }); } for (const c of grp.children.slice()) if (c !== scr) { grp.remove(c); if (c.geometry && c.userData.own) c.geometry.dispose(); } };
   // pick: 자리 이름('' = 버스마다 다른 기본), size: 0.85 | 1 | 1.15
-  api.set = (pick, size = 1) => {
-    const m = mountOf(o.id, pick), key = m.id + size; if (key === M0) return false; M0 = key; last = ''; clear();
+  api.set = (pick, size = 1, colr = '') => {
+    const m = mountOf(o.id, pick), key = m.id + size + colr, tc = TAB_COL.find((q) => q[0] && q[0] === colr); if (tc) m.col = parseInt(tc[2].slice(1), 16); if (key === M0) return false; M0 = key; last = ''; clear();
     const w = m.w * size, h = w * H / W, x = o.dx + m.p[0], y = o.y + m.p[1], z = o.z + m.p[2], tall = m.split === 'tall', side = m.split === 'side';
     grp.position.set(x, y, z); grp.rotation.set(m.r[0], Math.PI - m.r[1], 0, 'YXZ'); root.add(grp); scr.scale.set(w, h, 1); rot.copy(grp.quaternion);
     // 화면 칸 자리 (scr 안 좌표: 너비 · 높이 1)
@@ -176,14 +184,18 @@ export function addBusTablet(body, tab, o) {
       const s = new THREE.Shape(), a = ww / 2, b = hh / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b);
       const q = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 6 }), mat); q.position.set(cx, cy, dz); q.userData.own = true; grp.add(q); return q;
     };
-    const fr = m.fr, body2 = fr === 'alu' ? std(m.col ?? 0x8d969e, 0.85, 0.32) : fr === 'slim' ? std(m.col ?? 0x23262a, 0.7, 0.3) : fr === 'rug' ? std(m.col ?? 0xf2a21a, 0.05, 0.75) : std(m.col ?? 0x17181b, 0.25, 0.6), glass = std(0x050608, 0.2, 0.16), dark = std(0x1b1d20, 0.5, 0.5);
+    const fr = m.fr, body2 = fr === 'alu' ? std(m.col ?? 0x8d969e, 0.85, 0.32) : fr === 'slim' ? std(m.col ?? 0x23262a, 0.7, 0.3) : fr === 'rug' ? std(m.col ?? 0xf2a21a, 0.05, 0.75) : fr === 'thin' ? std(m.col ?? 0xb9c0c7, 0.9, 0.22) : fr === 'white' ? std(m.col ?? 0xf1f3f5, 0.05, 0.35) : fr === 'retro' ? std(m.col ?? 0xb9b4a2, 0.05, 0.8) : fr === 'glow' ? std(0x0d0f13, 0.4, 0.4) : std(m.col ?? 0x17181b, 0.25, 0.6), glass = std(0x050608, 0.2, 0.16), dark = std(0x1b1d20, 0.5, 0.5);
     const box = [], sc = (lx, ly, lw, lh) => [scr.position.x + lx * w, scr.position.y + ly * h, lw * w, lh * h];
     if (!m.split) box.push([0, 0, w, h]); else if (side) box.push(sc(nx, ny, sx, sy), sc(0.5 - pw / 2, 0, pw, 1)); else box.push(sc(nx, (ny + sy / 2 - 0.5) / 2, pw, sy + 1.02));
-    const ed = fr === 'built' ? 0.05 : fr === 'rug' ? 0.044 : fr === 'slim' ? 0.016 : 0.03, dp = fr === 'built' ? 0.06 : fr === 'rug' ? 0.026 : 0.012;
+    const ed = fr === 'built' ? 0.05 : fr === 'rug' ? 0.044 : fr === 'slim' ? 0.016 : fr === 'thin' ? 0.01 : fr === 'glow' ? 0.024 : fr === 'white' ? 0.036 : fr === 'retro' ? 0.075 : 0.03, dp = fr === 'built' ? 0.06 : fr === 'rug' ? 0.026 : fr === 'retro' ? 0.07 : fr === 'thin' ? 0.007 : 0.012;
     for (const [cx, cy, bw, bh] of box) {
       slab(cx, cy, bw + ed, bh + ed, dp, fr === 'rug' ? 0.022 : fr === 'built' ? 0.02 : 0.014, body2, -dp - 0.004); slab(cx, cy, bw + Math.min(ed, 0.025), bh + Math.min(ed, 0.025), 0.003, 0.01, glass, -0.0042);
       const cam = new THREE.Mesh(GEO.cyl8, new THREE.MeshBasicMaterial({ color: 0x1d2a38 })); cam.scale.set(0.0026, 0.001, 0.0026); cam.rotation.x = Math.PI / 2; cam.position.set(cx, cy + bh / 2 + 0.0062, 0); grp.add(cam);
       if (fr === 'rug') for (const a of [-1, 1]) for (const b of [-1, 1]) slab(cx + a * (bw / 2 + 0.008), cy + b * (bh / 2 + 0.008), 0.034, 0.034, 0.034, 0.012, dark, -0.032); // 튼튼한 고무 귀퉁이
+      if (fr === 'glow') { const lm = new THREE.MeshBasicMaterial({ color: m.col ?? 0x2fd8ff }), e = 0.0045, W1 = bw + ed, H1 = bh + ed; for (const q of [-1, 1]) { slab(cx, cy + q * (H1 / 2 + e / 2), W1 + e * 2, e, 0.006, 0.002, lm, -0.009); slab(cx + q * (W1 / 2 + e / 2), cy, e, H1, 0.006, 0.002, lm, -0.009); } } // 네 둘레 불빛
+      if (fr === 'hood') { const hd = (px, py, pw2, ph) => slab(px, py, pw2, ph, 0.085, Math.min(pw2, ph) * 0.4, body2, -0.012); hd(cx, cy + bh / 2 + 0.02, bw + 0.052, 0.01); hd(cx - bw / 2 - 0.02, cy + bh * 0.08, 0.01, bh * 0.84); hd(cx + bw / 2 + 0.02, cy + bh * 0.08, 0.01, bh * 0.84); } // 위 · 양옆 가리개
+      if (fr === 'retro') { for (let q = 0; q < 5; q++) slab(cx - bw * 0.36 + q * bw * 0.18, cy - bh / 2 - 0.021, bw * 0.11, 0.015, 0.008, 0.003, q === 4 ? std(0xc8322b, 0, 0.6) : dark, -0.003); slab(cx + bw / 2 - 0.02, cy + bh / 2 + 0.037 + 0.05, 0.009, 0.1, 0.009, 0.003, dark, -0.04); slab(cx - bw * 0.36, cy + bh / 2 + 0.019, 0.05, 0.007, 0.004, 0.002, dark, -0.001); } // 단추 다섯 · 안테나
+      if (fr === 'white') slab(cx + bw / 2 + 0.009, cy, 0.011, 0.011, 0.003, 0.0054, std(0xd3d8de, 0.3, 0.3), 0.0002); // 동그란 단추
       if (fr === 'built') { const lip = slab(cx, cy + bh / 2 + ed / 2 + 0.004, bw + ed + 0.02, 0.012, 0.05, 0.005, body2, -0.02); lip.rotation.x = 0.12; } // 햇빛 가리개
       if (fr === 'slim') slab(cx, cy - bh / 2 - ed / 2 - 0.0035, bw * 0.96, 0.0026, 0.004, 0.0012, new THREE.MeshBasicMaterial({ color: 0x39c6ff }), -0.006); // 아래 불빛 줄
     }
@@ -192,6 +204,7 @@ export function addBusTablet(body, tab, o) {
     const bx = x + Math.sin(m.r[1]) * -0.03, bz = z + Math.cos(m.r[1]) * 0.035, dY = o.y + 1.03, dZ = o.z - 0.5; // 태블릿 등 쪽
     if (m.stand === 'arm') { rod(x, dY, dZ, bx, y, bz, 0.011); S.add(GEO.cyl, dark, mx(x, dY + 0.006, dZ, 0, 0, 0, 0.04, 0.012, 0.04)); S.add(GEO.sph || GEO.cyl8, dark, mx(bx, y, bz, 0, 0, 0, 0.02, 0.02, 0.02)); }
     else if (m.stand === 'cup') { rod(x, dY, dZ + 0.04, bx, y, bz, 0.016); S.add(GEO.cyl, dark, mx(x, dY + 0.012, dZ + 0.04, 0, 0, 0, 0.055, 0.026, 0.055)); }
+    else if (m.stand === 'neck') { S.add(GEO.cyl, dark, mx(x, dY + 0.004, dZ + 0.02, 0, 0, 0, 0.07, 0.01, 0.07)); rod(x, dY, dZ + 0.02, x * 0.35 + bx * 0.65, y - h * 0.12, bz * 0.7 + dZ * 0.3, 0.017); rod(x * 0.35 + bx * 0.65, y - h * 0.12, bz * 0.7 + dZ * 0.3, bx, y, bz, 0.017); }
     else if (m.stand === 'fin') { const c = Math.cos(m.r[1]) * 0.05, q = Math.sin(m.r[1]) * 0.05; for (const g of [-1, 1]) rod(bx + g * c, dY - 0.04, dZ - 0.02, bx + g * c, y - 0.02, bz + g * q + 0.012, 0.012); }
     else if (m.stand === 'box') S.add(GEO.box, body2, mx(bx + Math.sin(m.r[1]) * -0.05, (dY + y) / 2 - 0.09, bz + Math.cos(m.r[1]) * 0.09, 0, -m.r[1], 0, w * 0.7, Math.max(0.12, y - dY + 0.02), 0.08));
     else if (m.stand === 'hang') { const ty = Math.min(o.top - 0.02, y + 0.75); rod(x - 0.06, ty, z + 0.1, bx - 0.05, y + h * 0.3, bz, 0.012); rod(x + 0.06, ty, z + 0.1, bx + 0.05, y + h * 0.3, bz, 0.012); S.add(GEO.box, dark, mx(x, ty, z + 0.1, 0, 0, 0, 0.2, 0.03, 0.09)); }

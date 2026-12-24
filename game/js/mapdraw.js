@@ -3,6 +3,7 @@ import { W, terrainH, REGION_DEFS } from './world.js';
 import { REGS } from './region.js';
 import { drawSubway } from './subway.js';
 import { DONGS, toXZ } from './gwangju.js';
+import { MAP_TH, mapTh, rCol, rCase, drawBlds } from './maplook.js';
 
 export const GU_COLORS = { 동구: 'rgba(255,140,90,.10)', 서구: 'rgba(90,170,255,.10)', 남구: 'rgba(120,220,140,.10)', 북구: 'rgba(200,140,255,.10)', 광산구: 'rgba(255,210,90,.10)' };
 let GU_LABEL = null;
@@ -16,10 +17,12 @@ function guLabels() {
 const BIG_PLACE = { es: 1, ms: 1, hs: 1, univ: 1, mall: 1, bakery: 1, hospital: 1, museum: 1, attraction: 1, stadium: 1 };
 const PLACE_DOT = { es: '#ffd400', ms: '#ffd400', hs: '#ffd400', school: '#ffd400', univ: '#ffb000', mall: '#ff7ab6', mart: '#ff7ab6', bakery: '#ffa86b', cafe: '#c89a6b', food: '#ff9a5a', hospital: '#ff5a5a' };
 // 🗺️ 지도 색 (밝은 요즘 지도): 연한 땅 · 흰 길 · 큰길은 연노랑 · 고속도로는 주황 · 물은 하늘색 · 공원은 연두
-export const MAPC = { land: '#e9edf1', rural: '#dfead6', park: '#c9e6c1', ind: '#e6e2da', apt: '#eeebe4', cbd: '#e4e7ee', water: '#a8d4f5', rail: '#9aa3ae', text: '#27323f', halo: 'rgba(255,255,255,.92)', me: '#1f7ae0' };
+export const MAPC = { ...MAP_TH.day };
+// 큰 지도 색 바꾸기 (바탕 그림은 다음에 열 때 새로 그려요)
+export function setMapTheme(pick) { const T = mapTh(pick, 0, true); if (MAPC.id === T.id) return; Object.assign(MAPC, T); W.basemap = null; for (const R of REGS) R.basemap = null; }
 const isMajor = (e) => e.kind !== 'alley' && e.kind !== 'highway' && (e.hw >= 6.4 || e.kind === 'rural' || e.kind === 'coast');
-export const roadColor = (kind, up, e) => (kind === 'highway' ? '#ffb95e' : up ? '#ffd88a' : kind === 'alley' ? '#ffffff' : e && isMajor(e) ? '#ffeaa3' : '#ffffff');
-export const roadCase = (kind, up, e) => (kind === 'highway' ? '#e08a2a' : up ? '#e0a84a' : e && isMajor(e) ? '#dcb85a' : '#b3bcc8');
+export const roadColor = (kind, up, e) => rCol(MAPC, e || { kind, hw: 0 }, up);
+export const roadCase = (kind, up, e) => rCase(MAPC, e || { kind, hw: 0 }, up);
 // 글자: 흰 테두리 + 진한 글씨 (밝은 지도에서 잘 보이게)
 const label = (g, t, x, y, col) => { g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = MAPC.halo; g.strokeText(t, x, y); g.fillStyle = col || MAPC.text; g.fillText(t, x, y); };
 
@@ -69,7 +72,7 @@ export function basemap() {
     const k = W.zoneOf ? W.zoneOf(x, z) : 'mixed';
     const hh = terrainH(x, z);
     let c = k === 'rural' ? MAPC.rural : k === 'park' || k === 'campus' ? MAPC.park : k === 'ind' ? MAPC.ind : k === 'apt' ? MAPC.apt : k === 'cbd' ? MAPC.cbd : MAPC.land;
-    if (hh > 2) { const t = Math.min(1, hh / 260); c = `rgb(${Math.round(212 - t * 46)},${Math.round(232 - t * 30)},${Math.round(200 - t * 50)})`; } // 산: 높을수록 짙은 연두
+    if (hh > 2) { const t = Math.min(1, hh / 260), q = MAPC.hill; c = `rgb(${Math.round(q[0] - t * q[3])},${Math.round(q[1] - t * q[4])},${Math.round(q[2] - t * q[5])})`; } // 산: 높을수록 짙은 연두
     sg.fillStyle = c; sg.fillRect(i, j, 1, 1);
   }
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
@@ -127,7 +130,7 @@ export function drawCityMap(cv, view, layers = {}) {
   const { w, h, sc, X, Y } = view;
   const B = W.bounds;
   g.save();
-  g.fillStyle = '#dfe7ee'; g.fillRect(0, 0, w, h); // 지도 밖 (연한 회청색)
+  g.fillStyle = MAPC.out; g.fillRect(0, 0, w, h); // 지도 밖 (연한 회청색)
   if (B) {
     const bm = basemap();
     g.save();
@@ -146,16 +149,17 @@ export function drawCityMap(cv, view, layers = {}) {
       if (!W._artEdges || W._artEdges.n !== W.edges.length) { W._artEdges = W.edges.filter((e) => isMajor(e) && !e.corr); W._minEdges = W.edges.filter((e) => e.kind === 'city' && !isMajor(e) && !e.corr); W._artEdges.n = W.edges.length; }
       const inV = (e) => !(Math.max(e.a.x, e.b.x) < vx0 || Math.min(e.a.x, e.b.x) > vx1 || Math.max(e.a.z, e.b.z) < vz0 || Math.min(e.a.z, e.b.z) > vz1);
       if (sc > 0.02) {
-        g.strokeStyle = '#b4bdc9'; g.lineWidth = 1 / sc; g.beginPath(); for (const e of W._minEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke();
-        for (const pass of [0, 1]) { g.strokeStyle = pass ? '#ffd766' : '#b98f25'; g.lineWidth = (pass ? 1.6 : 3) / sc; g.beginPath(); for (const e of W._artEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke(); }
+        g.strokeStyle = MAPC.id === 'night' || MAPC.id === 'neon' ? MAPC.road : MAPC.roadC; g.lineWidth = 1 / sc; g.beginPath(); for (const e of W._minEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke();
+        for (const pass of [0, 1]) { g.strokeStyle = pass ? MAPC.maj : MAPC.majC; g.lineWidth = (pass ? 1.6 : 3) / sc; g.beginPath(); for (const e of W._artEdges) { if (!inV(e)) continue; g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke(); }
       }
-      for (const e of W._hwyEdges) { g.strokeStyle = '#f09a3a'; g.lineWidth = Math.max(2.2 / sc, e.hw * 2); g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke(); }
+      for (const e of W._hwyEdges) { g.strokeStyle = MAPC.hwy; g.lineWidth = Math.max(2.2 / sc, e.hw * 2); g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); g.stroke(); }
     }
     if (sc > 0.35) {
       g.lineCap = 'round';
       const wx0 = view.toWorld(w, 0).x, wx1 = view.toWorld(0, 0).x, wz1 = view.toWorld(0, 0).z, wz0 = view.toWorld(0, h).z;
+      if (sc > 0.55) drawBlds(g, MAPC, view.cx, view.cz, Math.max(w, h) / sc / 2, 0.8 / sc);
       for (const pass of [0, 1]) for (const e of W.edges) {
-        const up = e.elevated || e.ramp; if ((pass === 1) !== up) continue;
+        const up = !!(e.elevated || e.ramp); if ((pass === 1) !== up) continue;
         if (Math.max(e.a.x, e.b.x) < wx0 - 50 || Math.min(e.a.x, e.b.x) > wx1 + 50 || Math.max(e.a.z, e.b.z) < wz0 - 50 || Math.min(e.a.z, e.b.z) > wz1 + 50) continue;
         g.beginPath(); g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z);
         g.strokeStyle = roadCase(e.kind, up, e); g.lineWidth = Math.max(2 / sc, e.hw * 2) + 2.2 / sc; g.stroke();
@@ -194,7 +198,7 @@ export function drawCityMap(cv, view, layers = {}) {
       let ang = Math.atan2(Y(e.b.z) - Y(e.a.z), X(e.b.x) - X(e.a.x));
       if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
       g.save(); g.translate(px, py); g.rotate(ang);
-      label(g, e.name, 0, 0, e.kind === 'highway' ? '#a85a08' : '#5b6675');
+      label(g, e.name, 0, 0, e.kind === 'highway' && MAPC.id === 'day' ? '#a85a08' : MAPC.text);
       g.restore();
     }
   }

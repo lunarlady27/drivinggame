@@ -1,0 +1,115 @@
+// 📟 요즘 버스 계기판 (통 액정): neo 두 고리 · wing 날개 · mini 간단히 · lane 앞길 그림
+// 그림 칸은 1024 × 400. 안 바뀌는 바탕은 한 번만 그려 두고(base), 값만 매번 그려요(draw)
+const F = '"Noto Sans KR", sans-serif', TAU = Math.PI * 2;
+export const NEO = ['neo', 'wing', 'lane', 'mini'];
+// 색 테마 → [빛나는 색, 짝꿍 색, 바탕 위, 바탕 아래, 글씨, 흐린 글씨, 판, 빈 막대]
+const PAL = {
+  neo: ['#35d6ff', '#3f7bff', '#111a29', '#05080e', '#ffffff', '#8ea3ba', 'rgba(255,255,255,.055)', 'rgba(255,255,255,.10)'],
+  analog: ['#ffffff', '#ff7a2a', '#17191d', '#07080a', '#ffffff', '#9aa1a9', 'rgba(255,255,255,.05)', 'rgba(255,255,255,.11)'],
+  classic: ['#3fbf6a', '#1f8f4a', '#f7f5ee', '#e2ddcd', '#1c1f1a', '#6f6d62', 'rgba(0,0,0,.05)', 'rgba(0,0,0,.11)'],
+  night: ['#7fdcff', '#5a8cff', '#0f2038', '#050c18', '#eef8ff', '#86a9c9', 'rgba(140,200,255,.07)', 'rgba(140,200,255,.13)'],
+  digital: ['#36d1ff', '#7a5cff', '#0c1118', '#030508', '#ffffff', '#8b9bab', 'rgba(255,255,255,.05)', 'rgba(255,255,255,.10)'],
+  evlcd: ['#2ee0b8', '#24a0ff', '#0a1f1d', '#030a0a', '#eafffa', '#7db5aa', 'rgba(120,255,225,.06)', 'rgba(120,255,225,.12)'],
+  amber: ['#ffb84a', '#ff7a1a', '#1c1409', '#080502', '#fff1da', '#b9935c', 'rgba(255,190,90,.07)', 'rgba(255,190,90,.13)'],
+  sport: ['#ff4a3a', '#ff9a2a', '#1a0f10', '#070405', '#ffffff', '#b09a9a', 'rgba(255,120,110,.07)', 'rgba(255,255,255,.10)'],
+  pearl: ['#2f7bff', '#19b8c9', '#ffffff', '#e6ebf1', '#182437', '#6d7c91', 'rgba(20,50,90,.055)', 'rgba(20,50,90,.11)'],
+  neon: ['#ff5ad0', '#8a5cff', '#190a30', '#07020f', '#fff0fb', '#b58ad8', 'rgba(255,120,220,.07)', 'rgba(190,130,255,.15)'],
+  forest: ['#8fe07a', '#e2c46a', '#10261a', '#040c08', '#f2ffe9', '#93b394', 'rgba(170,255,170,.06)', 'rgba(170,255,170,.12)'],
+  carbon: ['#ffd23a', '#ff8a2a', '#1d1f23', '#090a0c', '#ffffff', '#a0a7af', 'rgba(255,255,255,.06)', 'rgba(255,255,255,.12)'],
+};
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); else g.rect(x, y, w, h); };
+const mix = (h, k) => { const c = parseInt(h.slice(1, 7), 16), f = (v) => cl(Math.round(v * k), 0, 255); return `rgb(${f(c >> 16)},${f((c >> 8) & 255)},${f(c & 255)})`; };
+
+export function makeNeo(kind, ev, cfg, face, SC, max, T) {
+  const p = (PAL[cfg.style] || PAL.neo).slice(); if (cfg.accent) { p[0] = cfg.accent; p[1] = cfg.accent; }
+  if (/^#/.test(cfg.face || '')) { p[2] = cfg.face; p[3] = mix(cfg.face, 0.4); } if (/^#/.test(cfg.tick || '')) p[4] = cfg.tick;
+  const [A, B, BG0, BG1, FG, DIM, CARD, TRK] = p, W = 1024, H = 400, light = cfg.style === 'pearl' || cfg.style === 'classic', RED = '#ff4438', AMB = '#ffae2b', GRN = '#35d977';
+  const t = (g, s, x, y, z, c = FG, al = 'center', w = 800) => { g.fillStyle = c; g.font = `${w} ${z}px ${cfg.font === 'mono' ? '"Courier New", monospace' : F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); return g.measureText(s).width; };
+  const fit = (g, s, m, z, w = 800) => { let q = z; for (;;) { g.font = `${w} ${q}px ${F}`; if (g.measureText(s).width <= m || q <= z * 0.68) break; q -= 1; } while (s.length > 2 && g.measureText(s).width > m) s = s.slice(0, -2) + '…'; return [s, q]; };
+  const A0 = Math.PI * 0.78, SW = Math.PI * 1.44;
+  // 빛나는 고리: 바탕 고리는 base 에, 값은 매번
+  const ringBase = (g, cx, cy, r, mx, step, lab) => {
+    const gl = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.12); gl.addColorStop(0, light ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.05)'); gl.addColorStop(0.8, light ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.015)'); gl.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gl; g.beginPath(); g.arc(cx, cy, r * 1.12, 0, TAU); g.fill();
+    g.lineCap = 'round'; g.strokeStyle = TRK; g.lineWidth = 15; g.beginPath(); g.arc(cx, cy, r, A0, A0 + SW); g.stroke();
+    for (let v = 0; v <= mx + 1e-6; v += step / 4) { const a = A0 + SW * v / mx, big = Math.abs(v / step - Math.round(v / step)) < 1e-6, r1 = r - 14, r2 = r1 - (big ? 11 : 5); g.lineCap = 'butt'; g.strokeStyle = big ? FG : DIM; g.globalAlpha = big ? 0.85 : 0.45; g.lineWidth = big ? 2.6 : 1.4; g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke(); g.globalAlpha = 1; if (big) t(g, String(Math.round(v)), cx + Math.cos(a) * (r - 42), cy + Math.sin(a) * (r - 44), 21, DIM, 'center', 700); }
+    if (lab) t(g, lab, cx, cy + r * 0.44, 17, DIM, 'center', 700);
+  };
+  const ring = (g, cx, cy, r, k, c1 = A, c2 = B) => {
+    k = cl(k, 0, 1.01); if (k < 0.004) return; const a = A0 + SW * k, q = g.createLinearGradient(cx - r, cy + r * 0.5, cx + r, cy - r * 0.6); q.addColorStop(0, c2); q.addColorStop(1, c1); g.lineCap = 'round';
+    g.globalAlpha = 0.2; g.strokeStyle = c1; g.lineWidth = 30; g.beginPath(); g.arc(cx, cy, r, A0, a); g.stroke(); g.globalAlpha = 1; // 번지는 빛 (그림자 효과보다 훨씬 가벼움)
+    g.strokeStyle = q; g.lineWidth = 15; g.beginPath(); g.arc(cx, cy, r, A0, a); g.stroke();
+    const hx = cx + Math.cos(a) * r, hy = cy + Math.sin(a) * r; g.fillStyle = '#fff'; g.beginPath(); g.arc(hx, hy, 6.5, 0, TAU); g.fill();
+  };
+  const bar = (g, x, y, w, h, k, c) => { g.fillStyle = TRK; rr(g, x, y, w, h, h / 2); g.fill(); k = cl(k); if (k > 0.004) { g.fillStyle = c; rr(g, x, y, Math.max(h, w * k), h, h / 2); g.fill(); } };
+  // 작은 그림들 (24 칸): 연료 · 배터리 · 수온 · 공기 · 전조등 · 주차 · 문 · 정차벨 · 벨트 · 정속 · 리타더 · 닐링
+  const P2 = (s) => new Path2D(s), IC = {
+    fuel: P2('M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h14M7 7h6v4H7zM15 12h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3'), bat: P2('M3 8h16v9H3zM19 11h2v3h-2M12 9l-3 4h4l-2 3'), temp: P2('M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0M12 9v8M17 6h3M17 10h3'), air: P2('M4 8h10a3 3 0 1 0-3-3M4 12h14a3 3 0 1 1-3 3M4 16h7'),
+    lamp: P2('M10 5c5 0 8 3 8 7s-3 7-8 7c-2 0-3-3-3-7s1-7 3-7M2 7h3M2 12h3M2 17h3'), park: P2('M12 3a9 9 0 1 0 .01 0M9.5 17V7h3.2a3 3 0 0 1 0 6H9.5'), door: P2('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M12 3v18M10 12v2M14 12v2'), bell: P2('M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4'), belt: P2('M12 3a3 3 0 1 0 .01 0M7 21c0-7 1-11 5-11s5 4 5 11M8 12l9 8'), cruise: P2('M4 17a9 9 0 1 1 16 0M12 14l4-6M19 20h-4M17 18v4'), ret: P2('M12 4a8 8 0 1 0 .01 0M8 12h8M12 8l-4 4 4 4'), kneel: P2('M3 6h18v9H3zM3 20h18M8 15v2M16 15v2M12 10v7M9.5 15l2.5 3 2.5-3'),
+  };
+  const ic = (g, k, x, y, z, c) => { g.save(); g.translate(x - z / 2, y - z / 2); g.scale(z / 24, z / 24); g.strokeStyle = c; g.lineWidth = 2; g.lineCap = g.lineJoin = 'round'; g.stroke(IC[k]); g.restore(); };
+  const arrow = (g, x, y, d, on) => { g.fillStyle = on ? GRN : TRK; g.beginPath(); g.moveTo(x + d * 17, y); g.lineTo(x, y - 14); g.lineTo(x, y - 6); g.lineTo(x - d * 15, y - 6); g.lineTo(x - d * 15, y + 6); g.lineTo(x, y + 6); g.lineTo(x, y + 14); g.closePath(); g.fill(); if (on) { g.globalAlpha = 0.25; g.beginPath(); g.arc(x, y, 27, 0, TAU); g.fill(); g.globalAlpha = 1; } };
+  const card = (g, x, y, w, h) => { g.fillStyle = CARD; rr(g, x, y, w, h, 16); g.fill(); };
+  const limitSign = (g, x, y, r, n, over) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = '#e02f2f'; g.lineWidth = r * 0.24; g.beginPath(); g.arc(x, y, r * 0.88, 0, TAU); g.stroke(); t(g, String(n), x, y + 1, r * (n > 99 ? 0.7 : 0.9), over ? '#e02f2f' : '#14202c', 'center', 900); };
+  const G4 = (y) => [['fuel', 362, y], ['temp', 516, y], ['air', 362, y + 50], ['air', 516, y + 50]]; // 작은 막대 네 개 자리
+  const base = (g) => {
+    const b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, BG0); b.addColorStop(1, BG1); g.fillStyle = b; g.fillRect(0, 0, W, H);
+    if (!light) { const q = g.createRadialGradient(W / 2, H * 1.15, 30, W / 2, H * 1.15, 620); q.addColorStop(0, A + '2e'); q.addColorStop(1, A + '00'); g.fillStyle = q; g.fillRect(0, 0, W, H); }
+    if (kind === 'neo') { ringBase(g, 192, 196, 156, max, max > 150 ? 40 : 20, 'km/h'); if (ev) ringBase(g, 832, 196, 156, 100, 20, 'POWER %'); else ringBase(g, 832, 196, 156, 30, 5, 'x100 rpm'); card(g, 364, 62, 296, 148); }
+    if (kind === 'wing') { for (const d of [-1, 1]) for (let i = 0; i < 26; i++) { g.fillStyle = TRK; wingSeg(g, d, i); } card(g, 352, 262, 320, 78); }
+    if (kind === 'lane') { card(g, 22, 58, 286, 284); card(g, 716, 58, 286, 284); }
+    if (kind === 'mini') { g.fillStyle = TRK; g.fillRect(512, 66, 2, 270); }
+    if (cfg.label) t(g, String(cfg.label).slice(0, 14), W / 2, kind === 'lane' ? 326 : 350, 15, DIM);
+  };
+  // 날개 막대 한 칸 (d: -1 왼쪽 회전/출력 · 1 오른쪽 연료): 아래에서 위로 휘어 올라가요
+  const wingSeg = (g, d, i) => { const k = i / 25, y = 336 - k * 262, x = 512 + d * (300 + Math.sin(k * Math.PI) * 120), w = 74 - k * 16; g.beginPath(); g.moveTo(x, y); g.lineTo(x + d * w, y - 5); g.lineTo(x + d * w, y + 1.6); g.lineTo(x, y + 6.6); g.closePath(); g.fill(); };
+  { const g = face.getContext('2d'); g.setTransform(SC, 0, 0, SC, 0, 0); g.clearRect(0, 0, W, H); base(g); }
+
+  // 다음 정류장 칸
+  const stopCard = (g, s, x, y, w, big = 30) => { t(g, T(s.stop ? '다음 정류장' : '자유 운행'), x, y, 15, DIM, 'left', 700); if (s.bell) { g.fillStyle = RED; rr(g, x + w - 62, y - 14, 62, 28, 14); g.fill(); t(g, T('정차'), x + w - 31, y + 1, 16, '#fff', 'center', 900); } const [q, z] = fit(g, s.stop || T('노선 없음'), w, big, 900); t(g, q, x, y + 22 + big * 0.55, z, FG, 'left', 900); };
+  // 다음 정류장 (두 줄까지 아주 크게)
+  const stop2 = (g, s, x, y, w) => { t(g, T(s.stop ? '다음 정류장' : '자유 운행'), x, y, 20, DIM, 'left', 700); if (s.bell) { g.fillStyle = RED; rr(g, x + w - 74, y - 17, 74, 34, 17); g.fill(); t(g, T('정차'), x + w - 37, y + 1, 21, '#fff', 'center', 900); }
+    const n = s.stop || T('노선 없음'); g.font = `900 40px ${F}`; if (g.measureText(n).width <= w * 1.12) { const [q, z] = fit(g, n, w, 44, 900); t(g, q, x, y + 66, z, FG, 'left', 900); return; }
+    let k = n.length; g.font = `900 36px ${F}`; while (k > 1 && g.measureText(n.slice(0, k)).width > w) k--; const br = n.slice(0, k).search(/[.(/][^.(/]*$/); if (br > 2) k = br; t(g, n.slice(0, k), x, y + 48, 36, FG, 'left', 900); const [q, z] = fit(g, n.slice(k).replace(/^[./]/, ''), w, 36, 900); t(g, q, x, y + 91, z, FG, 'left', 900); };
+  const small = (g, st, s, y) => { // 연료 · 수온 · 공기 1 · 2
+    const V = [[ev ? 'bat' : 'fuel', st.fN / 100, st.fN < 15 ? AMB : A, Math.round(st.fN) + '%'], ['temp', (st.tN - 40) / 80, st.tN > 108 ? RED : B, Math.round(st.tN) + '°'], ['air', st.a1N / 10, st.a1N < 6.5 ? RED : GRN, st.a1N.toFixed(1)], ['air', st.a2N / 10, st.a2N < 6.5 ? RED : GRN, st.a2N.toFixed(1)]];
+    G4(y).forEach(([, x, yy], i) => { ic(g, V[i][0], x + 14, yy, 27, DIM); t(g, V[i][3], x + 36, yy - 4, 24, FG, 'left', 900); bar(g, x + 36, yy + 14, 104, 8, V[i][1], V[i][2]); });
+  };
+  const lamps = (g, st, s) => { // 아래 경고등 줄: 켜진 것은 또렷하게, 꺼진 것은 흐리게
+    const L = [['belt', s.kmh > 2 && !s.belt, RED], ['park', s.park, RED], ['air', st.air1 < 6.5 || st.air2 < 6.5, RED], ['door', s.doorF || s.doorR, AMB], ['bell', s.bell, RED], ['lamp', s.lights, '#4b9bff'], [ev ? 'bat' : 'fuel', s.fuel < 15, AMB], ['kneel', !!s.kneel, AMB], ['ret', !!s.ret || ((s.brake || 0) > 0.15 && Math.abs(s.kmh) > 8), GRN], ['cruise', !!s.cruise, GRN]];
+    L.forEach(([k, on, c], i) => { const x = W / 2 + (i - (L.length - 1) / 2) * 52; if (on) { g.globalAlpha = 0.17; g.fillStyle = c; g.beginPath(); g.arc(x, 374, 22, 0, TAU); g.fill(); g.globalAlpha = 1; } ic(g, k, x, 374, 29, on ? c : TRK); });
+  };
+  const clockOf = (s) => { const h = s.hour ?? new Date().getHours() + new Date().getMinutes() / 60; return `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`; };
+  const top = (g, s) => { arrow(g, 404, 32, -1, s.blinkL); arrow(g, 620, 32, 1, s.blinkR); t(g, clockOf(s), 490, 33, 30, FG, 'center', 800); t(g, `${Math.round(s.outTemp ?? 18)}°`, 562, 34, 23, DIM, 'center', 700); };
+  const prnd = (g, s, x, y, gap = 30, z = 22) => { const G0 = String(s.gear || 'N'), one = s.park ? 'P' : /^\d/.test(G0) ? 'D' : G0[0]; ['P', 'R', 'N', 'D'].forEach((k, i) => { const on = k === one; if (on) { g.fillStyle = k === 'R' ? RED : A; rr(g, x + i * gap - gap * 0.46, y - z * 0.72, gap * 0.92, z * 1.44, 7); g.fill(); } t(g, k, x + i * gap, y + 1, z, on ? (light || k === 'R' ? '#fff' : '#06101a') : DIM, 'center', 900); }); };
+  return (g, st, s, clean) => {
+    const v = Math.round(st.spdN), over = s.limit && Math.abs(s.kmh) > s.limit + 3, vc = over ? RED : FG, gear = String(s.gear || 'N'), rk = ev ? Math.abs(st.rpmN) / 100 : st.rpmN / 30, regen = ev && st.rpmN < -1, rc = regen ? [GRN, GRN] : !ev && st.rpmN > 24 ? [RED, B] : [A, B];
+    if (kind === 'neo') {
+      top(g, s); ring(g, 192, 196, 156, st.spdN / max, over ? RED : A, over ? AMB : B); t(g, String(v), 192, 190, v > 99 ? 92 : 104, vc, 'center', 900);
+      ring(g, 832, 196, 156, rk, ...rc); t(g, gear, 832, 186, gear.length > 1 ? 88 : 104, gear[0] === 'R' ? RED : FG, 'center', 900); t(g, ev ? (regen ? T('충전 중') : Math.round(st.rpmN) + '%') : Math.round(st.rpmN * 100) + ' rpm', 832, 296, 22, regen ? GRN : FG, 'center', 800);
+      if (s.limit) limitSign(g, 192, 302, 25, s.limit, over);
+      stop2(g, s, 382, 90, 260);
+      small(g, st, s, 246); lamps(g, st, s);
+    } else if (kind === 'wing') {
+      const n1 = Math.round(cl(rk) * 26), n2 = Math.round(cl(st.fN / 100) * 26);
+      for (let i = 0; i < n1; i++) { g.fillStyle = !ev && i > 20 ? RED : regen ? GRN : A; g.globalAlpha = 0.55 + 0.45 * i / 26; wingSeg(g, -1, i); } for (let i = 0; i < n2; i++) { g.fillStyle = st.fN < 15 ? AMB : B; g.globalAlpha = 0.55 + 0.45 * i / 26; wingSeg(g, 1, i); } g.globalAlpha = 1;
+      top(g, s); t(g, String(v), 512, 142, 168, vc, 'center', 900); t(g, 'km/h', 512, 226, 20, DIM, 'center', 700);
+      if (s.limit) limitSign(g, 698, 100, 27, s.limit, over); t(g, gear, 326, 100, 54, gear[0] === 'R' ? RED : A, 'center', 900);
+      t(g, ev ? 'POWER' : 'RPM', 92, 50, 17, DIM, 'center', 700); t(g, ev ? Math.round(st.rpmN) + '%' : String(Math.round(st.rpmN * 100)), 92, 80, 28, FG, 'center', 900); ic(g, ev ? 'bat' : 'fuel', 932, 48, 24, DIM); t(g, Math.round(st.fN) + '%', 932, 80, 28, st.fN < 15 ? AMB : FG, 'center', 900);
+      stopCard(g, s, 370, 286, 284, 27); t(g, `AIR ${st.a1N.toFixed(1)}`, 244, 200, 18, st.a1N < 6.5 ? RED : DIM, 'center', 700); t(g, `AIR ${st.a2N.toFixed(1)}`, 244, 226, 18, st.a2N < 6.5 ? RED : DIM, 'center', 700); t(g, `${Math.round(st.tN)}°C`, 780, 200, 18, DIM, 'center', 700); t(g, `${st.trip.toFixed(1)} km`, 780, 226, 18, DIM, 'center', 700); lamps(g, st, s);
+    } else if (kind === 'lane') { // 가운데 앞길: 달리는 만큼 차선이 흘러와요
+      const vx = 512, vy = 86, by = 344; g.fillStyle = light ? '#cdd6e0' : TRK; g.beginPath(); g.moveTo(vx - 26, vy); g.lineTo(vx + 26, vy); g.lineTo(vx + 176, by); g.lineTo(vx - 176, by); g.closePath(); g.fill();
+      const q = g.createLinearGradient(0, vy, 0, by); q.addColorStop(0, A + '00'); q.addColorStop(1, A + (s.cruise ? '9c' : '3c')); g.fillStyle = q; g.beginPath(); g.moveTo(vx - 9, vy); g.lineTo(vx + 9, vy); g.lineTo(vx + 62, by); g.lineTo(vx - 62, by); g.closePath(); g.fill();
+      g.strokeStyle = light ? '#ffffff' : '#dfeaf6'; const ph = (st.odo * 1000 / 12) % 1; for (const d of [-1, 1]) for (let i = 0; i < 6; i++) { const f = (z) => (1 / (1 + z * 1.05)), z0 = i + 1 - ph, z1 = z0 - 0.45; if (z1 < 0) continue; const k0 = f(z0), k1 = f(z1), Y = (k) => vy + (by - vy) * (k * 1.12 - 0.12), X = (k) => vx + d * (9 + 53 * cl(k * 1.12 - 0.12)); if (Y(k0) < vy) continue; g.lineWidth = 1 + 5 * k1; g.beginPath(); g.moveTo(X(k0), Y(k0)); g.lineTo(X(k1), Math.min(by, Y(k1))); g.stroke(); }
+      g.fillStyle = light ? '#35506e' : '#e9f1f8'; rr(g, vx - 36, by - 60, 72, 56, 11); g.fill(); g.fillStyle = light ? '#a9c0d8' : '#26384e'; rr(g, vx - 28, by - 53, 56, 19, 5); g.fill(); g.fillStyle = (s.brake || 0) > 0.05 ? RED : '#8a3a34'; g.fillRect(vx - 32, by - 22, 12, 8); g.fillRect(vx + 20, by - 22, 12, 8);
+      if (s.blinkL) { g.fillStyle = AMB; g.fillRect(vx - 34, by - 32, 10, 7); } if (s.blinkR) { g.fillStyle = AMB; g.fillRect(vx + 24, by - 32, 10, 7); }
+      top(g, s); t(g, String(v), 150, 138, v > 99 ? 104 : 122, vc, 'center', 900); t(g, 'km/h', 150, 208, 19, DIM, 'center', 700); if (s.limit) limitSign(g, 268, 98, 25, s.limit, over); prnd(g, s, 104, 250, 34, 24); bar(g, 44, 300, 242, 11, rk, rc[0]); t(g, ev ? 'POWER' : 'RPM', 44, 324, 14, DIM, 'left', 700); t(g, ev ? Math.round(st.rpmN) + '%' : String(Math.round(st.rpmN * 100)), 286, 324, 15, FG, 'right', 800);
+      stopCard(g, s, 736, 86, 246, 28); [[ev ? 'bat' : 'fuel', st.fN / 100, st.fN < 15 ? AMB : A, Math.round(st.fN) + '%'], ['temp', (st.tN - 40) / 80, st.tN > 108 ? RED : B, Math.round(st.tN) + '°'], ['air', st.a1N / 10, st.a1N < 6.5 ? RED : GRN, st.a1N.toFixed(1)], ['air', st.a2N / 10, st.a2N < 6.5 ? RED : GRN, st.a2N.toFixed(1)]].forEach((V, i) => { const y = 178 + i * 40; ic(g, V[0], 746, y, 21, DIM); bar(g, 768, y - 5, 150, 10, V[1], V[2]); t(g, V[3], 982, y, 18, FG, 'right', 800); }); lamps(g, st, s);
+    } else { // mini
+      top(g, s); t(g, String(v), 214, 176, v > 99 ? 170 : 196, vc, 'center', 900); t(g, 'km/h', 420, 226, 22, DIM, 'center', 700); if (s.limit) limitSign(g, 420, 136, 32, s.limit, over); bar(g, 52, 292, 420, 14, st.spdN / max, over ? RED : A); prnd(g, s, 70, 332, 36, 24); t(g, ev ? Math.round(st.rpmN) + '%' : Math.round(st.rpmN * 100) + ' rpm', 472, 334, 19, DIM, 'right', 700);
+      stopCard(g, s, 552, 100, 420, 44); [['연료', Math.round(st.fN) + '%', st.fN / 100, st.fN < 15 ? AMB : A], ['수온', Math.round(st.tN) + '°C', (st.tN - 40) / 80, B], ['공기압', st.a1N.toFixed(1), st.a1N / 10, st.a1N < 6.5 ? RED : GRN]].forEach((V, i) => { const x = 552 + i * 146; t(g, T(i || !ev ? V[0] : '배터리'), x, 206, 16, DIM, 'left', 700); t(g, V[1], x, 240, 32, FG, 'left', 900); bar(g, x, 266, 122, 9, V[2], V[3]); });
+      t(g, T(s.doorF || s.doorR ? '문 열림' : '문 닫힘'), 552, 316, 19, s.doorF || s.doorR ? AMB : DIM, 'left', 800); t(g, `TRIP ${st.trip.toFixed(1)} km`, 972, 316, 19, DIM, 'right', 700); lamps(g, st, s);
+    }
+  };
+}
+export const neoAcc = (cfg) => cfg.accent || (PAL[cfg.style] || PAL.neo)[0];

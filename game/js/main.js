@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
+import { terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
-import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY } from './models.js';
+import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY, cluLay } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Showroom } from './showroom.js';
@@ -35,12 +35,13 @@ import { DuoMission } from './duo.js';
 import { stampTick, renderStampBook, stampCount, STAMPS } from './stamps.js';
 import { openDepot } from './depot.js';
 import { initAdmin, ensureAdmin, syncAdminWithWorld, adminTick, customRoutesForWorld, customRoutesForRegion, routeWeightOf, companyNameOf, routeModelOf, routeLiveryOf } from './admin.js';
-import { drawCityMap, mapView, basemap, cityAt, cityBox, MAPC, roadColor, roadCase } from './mapdraw.js';
+import { MAP_TH, mapTh, rCol, rCase, drawBlds, landOf, drawWater, drawRoute, drawNames } from './maplook.js';
+import { setMapTheme, drawCityMap, mapView, cityAt, cityBox } from './mapdraw.js';
 import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Hazards } from './hazards.js';
 import { AutoDrive, manualPath, planPath } from './autodrive.js';
-import { layOf, isCam } from './tabviews.js';
+import { layOf, isCam, setSkin } from './tabviews.js';
 import { openPick, closePick, pickOpen, styleName } from './picker.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
@@ -831,7 +832,7 @@ const CLU_ACC = [['기본', ''], ['주황', '#ff5a1a'], ['빨강', '#ff3a2a'], [
 function curClu() { const P = G.P, o = P && P.own; return (o && o.uid > 0 && o.busCfg && o.busCfg.cluster) || S.settings.busCluster || {}; }
 function setClu(patch) {
   const P = G.P; if (!P || !P.obj || !P.obj.dashMesh) { toast('🚌 버스를 운전할 때 바꿀 수 있어요 (승용차는 차고 → 옵션)', 'info', 2200); return; }
-  const cfg = { ...curClu(), ...patch }; for (const k of Object.keys(cfg)) if (cfg[k] === '') delete cfg[k];
+  const cfg = { layout: cluLay(curClu()), ...curClu(), ...patch }; for (const k of Object.keys(cfg)) if (cfg[k] === '') delete cfg[k];
   const o = P.own;
   if (o && o.uid > 0 && ownedBy(o.uid)) { const real = ownedBy(o.uid); real.busCfg = { ...(real.busCfg || {}), cluster: cfg }; o.busCfg = real.busCfg; }
   else S.settings.busCluster = cfg;
@@ -839,6 +840,10 @@ function setClu(patch) {
 }
 // 🧩 계기판 만들기: ① 배치 ② 눈금 모양 ③ 바늘 ④ 눈금 표시 ⑤ 색 테마 ⑥ 바늘 색 — 고를 때마다 위 미리보기 · 실제 계기판이 바로 바뀜
 const CLU_ICON = {
+  neo: '<path d="M7 19a8 8 0 1 1 13 0M40 19a8 8 0 1 1 13 0"/><rect x="24" y="7" width="12" height="12" rx="2"/>',
+  wing: '<path d="M12 22Q2 13 12 4M48 22Q58 13 48 4"/><path d="M24 8h5v10M35 8h-5M36 8v10"/>',
+  lane: '<path d="M26 4L16 23M34 4l10 19M30 6v3M30 12v4M30 19v4"/><rect x="3" y="7" width="9" height="12" rx="1.5"/><rect x="48" y="7" width="9" height="12" rx="1.5"/>',
+  mini: '<path d="M8 6h7v14M19 6h7v7h-7v7h7M33 4v18M39 8h16M39 13h11M39 18h13"/>',
   twin: '<circle cx="14" cy="13" r="9"/><circle cx="46" cy="13" r="9"/><rect x="25" y="9" width="10" height="9" rx="1.5"/>',
   center: '<circle cx="9" cy="14" r="6.5"/><circle cx="51" cy="14" r="6.5"/><rect x="19" y="4" width="22" height="18" rx="2"/>',
   big: '<circle cx="28" cy="13" r="11"/><circle cx="8" cy="15" r="6"/><rect x="45" y="8" width="12" height="11" rx="1.5"/>',
@@ -860,12 +865,12 @@ function renderClu() {
   const seg = (key, list, def, title) => `<div class="clu-step"><b>${title}</b><div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div></div>`;
   const row = (key, list, def) => `<div class="clu-row">${list.map(([v, n]) => `<button class="${String(c[key] ?? def) === String(v) ? 'sel' : ''}" data-co="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const open = el.querySelector('.clu-det') && el.querySelector('.clu-det').open, top = el.scrollTop;
-  el.innerHTML = `<div class="sw-head">📟 계기판 만들기 <small>하나씩 골라 조립해요</small><button class="clu-rand" title="아무렇게나 섞기">🎲 섞기</button><button class="clu-x">✕</button></div>
+  el.innerHTML = `<div class="sw-head">📟 계기판 만들기 <small>하나씩 골라 조립해요</small><button class="clu-rand" title="아무렇게나 섞기">🎲 섞기</button>${S.settings.cluOld ? '<button class="clu-old" title="전에 만들어 쓰던 계기판으로">↩ 전 계기판</button>' : ''}<button class="clu-x">✕</button></div>
     <canvas class="clu-prev${c.layout === 'free' ? ' free' : ''}" width="512" height="200"></canvas>
     ${c.layout === 'free' ? `<div class="clu-free"><small>👆 위 그림에서 계기를 손가락으로 끌어 옮겨요</small><div class="clu-row">${CLU_ITEMS.map(([k, n]) => `<button class="${cluSel === k ? 'sel' : ''}" data-fi="${k}">${n}${cluPos(c)[k][2] > (k === 'lcd' ? 0.05 : 8) ? '' : ' ✕'}</button>`).join('')}</div><div class="clu-row"><button data-fz="-1">－ 작게</button><button data-fz="1">＋ 크게</button><button data-fh>${cluPos(c)[cluSel][2] > (cluSel === 'lcd' ? 0.05 : 8) ? '🙈 숨기기' : '👀 보이기'}</button><button data-fr>↺ 처음 자리</button></div></div>` : ''}
-    <div class="clu-step"><b>① 배치</b><div class="clu-lay">${CL_OPTS.layout.map(([v, n, d]) => `<button class="${(c.layout || 'twin') === v ? 'sel' : ''}" data-co="layout" data-v="${v}"><svg viewBox="0 0 60 26" fill="none" stroke="currentColor" stroke-width="1.6">${CLU_ICON[v]}</svg><b>${n}</b><small>${d}</small></button>`).join('')}</div></div>
+    <div class="clu-step"><b>① 배치</b><div class="clu-lay">${CL_OPTS.layout.map(([v, n, d]) => `<button class="${cluLay(c) === v ? 'sel' : ''}" data-co="layout" data-v="${v}"><svg viewBox="0 0 60 26" fill="none" stroke="currentColor" stroke-width="1.6">${CLU_ICON[v]}</svg><b>${n}</b><small>${d}</small></button>`).join('')}</div></div>
     ${seg('sweep', CL_OPTS.sweep, 'round', '② 눈금 모양')}${seg('needle', CL_OPTS.needle, 'point', '③ 바늘')}${seg('ticks', CL_OPTS.ticks, 'line', '④ 눈금 표시')}
-    <div class="clu-step"><b>⑤ 색 테마</b><div class="clu-row">${BUS_CLUSTERS.map((k) => `<button class="${(c.style || 'analog') === k.id ? 'sel' : ''}" data-cs="${k.id}" title="${k.d}">${k.name.replace(/ \(.*\)/, '')}</button>`).join('')}</div></div>
+    <div class="clu-step"><b>⑤ 색 테마</b><div class="clu-row">${BUS_CLUSTERS.map((k) => `<button class="${(c.style || (/^(neo|wing|lane|mini)$/.test(cluLay(c)) ? 'neo' : 'analog')) === k.id ? 'sel' : ''}" data-cs="${k.id}" title="${k.d}">${k.name.replace(/ \(.*\)/, '')}</button>`).join('')}</div></div>
     <div class="clu-step"><b>⑥ 바늘 · 막대 색</b><div class="clu-acc">${CLU_ACC.map(([n, h]) => `<button class="${(c.accent || '') === h ? 'sel' : ''}" data-ca="${h}" title="${n}"><i style="background:${h || 'conic-gradient(#ff5a1a, #36d1ff, #9cff4a, #ff5a1a)'}"></i></button>`).join('')}<label class="clu-pick" title="아무 색이나 직접 고르기">🎨<input type="color" data-cc="accent" value="${c.accent || '#ff5a1a'}"></label></div></div>
     <details class="clu-det"${open ? ' open' : ''}><summary>⑦ 더 자세히 (막대 · 큰 숫자 · 글씨 · 화면 색)</summary><div class="clu-more">${row('mode', CL_OPTS.mode, '') + row('big', CL_OPTS.big, '') + row('max', CL_OPTS.max, 120) + row('font', CL_OPTS.font, 'norm') + row('lcd', CL_OPTS.lcd, '') + row('air', CL_OPTS.air, 1) + row('glow', CL_OPTS.glow, '')}
       <div class="clu-row">${[['face', '판', '#101113'], ['rim', '테두리', '#8d959c'], ['tick', '눈금', '#f2f2ee'], ['house', '바탕', '#1d1f22'], ['lcdbg', '화면', '#050607'], ['lcdfg', '화면 글씨', '#ffffff']].map(([k, n, d]) => `<label>${n}<input type="color" data-cc="${k}" value="${c[k] || d}"></label>`).join('')}<button data-ccr>색 처음대로</button></div>
@@ -903,6 +908,7 @@ function renderClu() {
   }
   $$('#clupanel [data-cs]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ style: b.dataset.cs }); });
   $$('#clupanel [data-ca]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setClu({ accent: b.dataset.ca }); });
+  { const ob = $('#clupanel .clu-old'); if (ob) ob.onclick = (e) => { e.stopPropagation(); const o = S.settings.cluOld, cur = curClu(); S.settings.cluOld = { layout: cluLay(cur), ...cur }; const P = G.P; if (P && P.own) { for (const k of Object.keys(cur)) delete cur[k]; setClu({ layout: cluLay(o), ...o }); } }; }
   $('#clupanel .clu-x').onclick = (e) => { e.stopPropagation(); toggleClu(false); };
   $('#clupanel .clu-rand').onclick = (e) => { // 🎲 아무렇게나 섞어서 새 계기판
     e.stopPropagation(); const rnd = (a) => a[Math.floor(Math.random() * a.length)];
@@ -1048,6 +1054,8 @@ $('#t3-free').onclick = () => startModeUI('free', {});
 $('#t3-map').onclick = () => { audio.init(); show('mapedit'); };
 $('#btn-god').onclick = () => openGod();
 // 🚀 최고속도 판: 모든 차(내 차 · 버스)에 같은 최고속도 · 바로 적용
+setMapTheme(S.settings && S.settings.mapTh);
+if (S.settings && S.settings.busCluster && !S.settings.cluNew) { S.settings.cluOld = S.settings.busCluster; S.settings.busCluster = null; } if (S.settings) S.settings.cluNew = 1; // 새 액정 계기판이 기본 (전에 만든 건 '전에 쓰던 계기판'으로 되돌릴 수 있어요)
 globalThis.__brakeMul = +(S.settings && S.settings.brakeMul) || 1; // 🛑 저장된 브레이크 세기
 const VM_CH = [[0, '차마다 기본'], [40, '40'], [60, '60'], [80, '80'], [100, '100'], [120, '120'], [150, '150'], [200, '200'], [250, '250'], [300, '300']];
 function vmaxPanelHtml(cls = '') {
@@ -1956,7 +1964,7 @@ const app = {
 };
 
 // 디버그용 (콘솔에서 window.__bitgoeul 로 상태 확인)
-window.__bitgoeul = { app, G, THREE, stepSim, obNearest, signalState, act: (k) => action(k), startBus2: (id, dir) => startMode('bus', { route: id, dir, cutOk: true }), queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
+window.__bitgoeul = { drawBusNav, drawMinimap, choose, toggleClu, setClu, toggleBigMap, app, G, THREE, stepSim, obNearest, signalState, act: (k) => action(k), startBus2: (id, dir) => startMode('bus', { route: id, dir, cutOk: true }), queryColliders, pushTurnPts: planPath, view, get PERF() { return PERF; }, get sidec() { return sidec; }, camv, drawMinimap: () => drawMinimap(), setClu: (c) => setClu(c), carcoTick, WARP, roadInfoAt, lanePos, groundY, buildVehicle, BY_ID, linksFromPts, show, hideAll, get showroom() { return showroom; }, get nav() { return nav; }, get traffic() { return traffic; }, interact: () => interact(), enterFoot: () => enterFoot(), action: (c) => action(c), autod, placePlayer: (x, z, h, lv) => placePlayer(x, z, h, lv), swapCar: (own) => { const s0 = G.P.sim; const x = s0.x, z = s0.z, h = s0.heading; setPlayer(own); placePlayer(x, z, h); }, get S() { return S; }, get police() { return police; }, get W() { return W; }, get env() { return env; }, get renderer() { return renderer; }, get camera() { return camera; }, get scene() { return scene; } };
 
 // ===================== 메인 루프 =====================
 let last = performance.now();
@@ -2079,7 +2087,7 @@ function updatePlay(dt) {
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
       dest: !I && G.navInfo ? { name: G.navInfo.dest.name, rem: fmtDist(G.navInfo.remain), eta: (() => { const t = (h + G.navInfo.tRemain / 3600) % 24; return `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`; })() } : null,
-    }, tb = P.obj.tablet; if (tb.setMount) tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1); tb.setLayout(S.settings.tab); { const bt = busTab(), cl = document.body.classList; cl.toggle('btab', bt); cl.toggle('mt-hang', bt && tb.mount === 'hang'); cl.toggle('mt-tall', bt && tb.mount === 'tall'); } tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
+    }, tb = P.obj.tablet; if (tb.setMount) tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1, S.settings.tabCol || ''); setSkin(S.settings.tabSkin); tb.setLayout(S.settings.tab); { const bt = busTab(), cl = document.body.classList; cl.toggle('btab', bt); cl.toggle('mt-hang', bt && tb.mount === 'hang'); cl.toggle('mt-tall', bt && tb.mount === 'tall'); } tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
   }
   if (P.obj.tablet && !P.onFoot && P.obj.tablet.lay.l === 'around' && G.frame % (Q === 'low' ? 5 : 3) === 2 && G.td) { G.td.around = aroundData(P); P.obj.tablet.left(G.td); }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
@@ -3367,7 +3375,7 @@ function aroundData(P) {
 // 🎛 태블릿 화면 · 자율주행 방식 고르기
 function choose(which) {
   if (G.state !== 'play' || !G.P || G.P.onFoot) return; toggleBigMap(false);
-  openPick({ S, save, autod, toast, bus: busTab(), engage: () => action('KeyU'), busId: G.P.spec.id, apply: () => { const tb = G.P.obj.tablet; if (tb && tb.setLayout) { if (tb.setMount && tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1)) G.snap = true; tb.setLayout(S.settings.tab); if (G.td) { tabExtra(G.td, tb.lay, G.P); if (tb.lay.l === 'around') G.td.around = aroundData(G.P); tb.draw(G.td); tb.left(G.td); } } } }, which);
+  openPick({ S, save, autod, toast, bus: busTab(), engage: () => action('KeyU'), busId: G.P.spec.id, apply: () => { const tb = G.P.obj.tablet; if (tb && tb.setLayout) { if (tb.setMount && tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1, S.settings.tabCol || '')) G.snap = true; if (setSkin(S.settings.tabSkin)) tb.fresh = true, tb.redo && tb.redo(); setMapTheme(S.settings.mapTh); tb.setLayout(S.settings.tab); if (G.td) { tabExtra(G.td, tb.lay, G.P); if (tb.lay.l === 'around') G.td.around = aroundData(G.P); tb.draw(G.td); tb.left(G.td); } } } }, which);
 }
 function busTab() { const P = G.P; return !!(P && P.obj && P.obj.tablet && P.spec.type === 'bus' && !P.onFoot && CAMS[G.camMode][0] === 'driver'); }
 // 🧭 버스 운전석: 내비 · 지도를 화면 위 카드 대신 늘 오른쪽 태블릿에
@@ -3398,26 +3406,28 @@ function paintMap(mg, w, h, K = 1, Z = 1) {
   const a = -s * c, b = -s * sn, cc = s * sn, d = -s * c;
   mg.setTransform(K, 0, 0, K, 0, 0);
   mg.clearRect(0, 0, w, h);
-  mg.fillStyle = MAPC.land; mg.fillRect(0, 0, w, h);
+  const TM = mapTh(S.settings.mapTh, env.nightF);
+  mg.fillStyle = TM.land; mg.fillRect(0, 0, w, h);
   mg.save();
   mg.setTransform(a * K, b * K, cc * K, d * K, (cx - (a * px + cc * pz)) * K, (cy - (b * px + d * pz)) * K);
   mg.lineCap = 'round'; mg.lineJoin = 'round';
+  const near = drawMinimap.near || (drawMinimap.near = []), R0 = 380 / s * (w / 520);
   {
-    const bm = basemap(), B = W.bounds;
-    mg.drawImage(bm.canvas, B.x0, B.z0, bm.canvas.width * bm.res, bm.canvas.height * bm.res);
-    // 가까운 길은 또렷하게 다시 (테두리 → 속)
-    const R0 = 380 / s * (w / 520), near = drawMinimap.near || (drawMinimap.near = []); near.length = 0;
+    const lc = landOf(TM, W.zoneOf, terrainH); if (lc) { mg.imageSmoothingEnabled = true; mg.drawImage(lc.cv, lc.x, lc.z, lc.w, lc.h); }
+    drawWater(mg, TM, px, pz, R0); drawBlds(mg, TM, px, pz, R0 * 0.86, 0.7 / s);
+    // 가까운 길 (테두리 → 속)
+    near.length = 0;
     for (const e of W.edges) {
       if (Math.min(e.a.x, e.b.x) > px + R0 || Math.max(e.a.x, e.b.x) < px - R0 || Math.min(e.a.z, e.b.z) > pz + R0 || Math.max(e.a.z, e.b.z) < pz - R0) continue;
       near.push(e);
     }
     // 같은 색 · 같은 굵기끼리 한 번에 그려요 (길 조각마다 따로 그리면 느린 기기에서 버벅임)
-    const grp = drawMinimap.grp || (drawMinimap.grp = new Map());
+    const grp = drawMinimap.grp || (drawMinimap.grp = new Map()); if (drawMinimap.th !== TM.id) { drawMinimap.th = TM.id; grp.clear(); }
     for (const pass of [0, 1, 2, 3]) {
       for (const a2 of grp.values()) a2.length = 0;
       for (const e of near) {
-        const up = e.elevated || e.ramp; if ((pass >= 2) !== !!up) continue;
-        const key = pass % 2 === 0 ? (e._mk0 || (e._mk0 = roadCase(e.kind, up, e) + '|' + (e.hw * 2 + 3).toFixed(1))) : (e._mk1 || (e._mk1 = roadColor(e.kind, up, e) + '|' + (e.hw * 2).toFixed(1)));
+        const up = !!(e.elevated || e.ramp); if ((pass >= 2) !== up) continue;
+        const q = e._mk && e._mk.t === TM.id ? e._mk : (e._mk = { t: TM.id, a: rCase(TM, e, up) + '|' + (Math.max(5, e.hw * 2) + 2.6).toFixed(1), b: rCol(TM, e, up) + '|' + Math.max(5, e.hw * 2).toFixed(1) }), key = pass % 2 ? q.b : q.a;
         let a2 = grp.get(key); if (!a2) grp.set(key, (a2 = [])); a2.push(e);
       }
       for (const [key, a2] of grp) {
@@ -3426,22 +3436,25 @@ function paintMap(mg, w, h, K = 1, Z = 1) {
         mg.beginPath(); for (const e of a2) { mg.moveTo(e.a.x, e.a.z); mg.lineTo(e.b.x, e.b.z); } mg.stroke();
       }
     }
+    if (W.rail) { mg.strokeStyle = TM.rail; mg.lineWidth = 5; mg.beginPath(); W.rail.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); mg.strokeStyle = TM.land; mg.lineWidth = 2.4; mg.setLineDash([9, 9]); mg.stroke(); mg.setLineDash([]); }
   }
   const mm = G.mission?.minimap?.() || {};
   if (mm.path) {
-    mg.beginPath();
-    mm.path.forEach((l, i) => { const o = l.median / 2 + (l.n - 0.5) * 3.3; const ax = l.from.x + l.right.x * o, az = l.from.z + l.right.z * o, bx = l.to.x + l.right.x * o, bz = l.to.z + l.right.z * o; if (!i) mg.moveTo(ax, az); else mg.lineTo(ax, az); mg.lineTo(bx, bz); });
-    mg.closePath();
-    mg.strokeStyle = '#fff'; mg.lineWidth = 13 / s * 0.5; mg.stroke(); // 흰 테두리
-    mg.strokeStyle = mm.color; mg.lineWidth = 8 / s * 0.5; mg.stroke();
+    let MP = drawMinimap.mp; // 노선 줄: 길 조각이 만나는 곳은 가운데로 이어서 매끈하게 (한 번만 계산)
+    if (!MP || MP.of !== mm.path) {
+      const v = []; let pe = null; for (const l of mm.path) { const o = l.median / 2 + (l.n - 0.5) * 3.3, A = { x: l.from.x + l.right.x * o, z: l.from.z + l.right.z * o }, E = { x: l.to.x + l.right.x * o, z: l.to.z + l.right.z * o }; if (pe && Math.hypot(pe.x - A.x, pe.z - A.z) < 40) { const q = v[v.length - 1]; q.x = (q.x + A.x) / 2; q.z = (q.z + A.z) / 2; } else v.push(A); v.push(E); pe = E; }
+      const o = []; for (let i = 0; i < v.length; i++) { const p = v[i - 1], q = v[i], n = v[i + 1]; if (!p || !n) { o.push(q); continue; } const a1 = Math.hypot(p.x - q.x, p.z - q.z), a2 = Math.hypot(n.x - q.x, n.z - q.z), t1 = Math.min(0.45, 9 / Math.max(1, a1)), t2 = Math.min(0.45, 9 / Math.max(1, a2)), A = { x: q.x + (p.x - q.x) * t1, z: q.z + (p.z - q.z) * t1 }, C = { x: q.x + (n.x - q.x) * t2, z: q.z + (n.z - q.z) * t2 }; o.push(A, { x: (A.x + 2 * q.x + C.x) / 4, z: (A.z + 2 * q.z + C.z) / 4 }, C); }
+      MP = drawMinimap.mp = { of: mm.path, pts: o };
+    }
+    drawRoute(mg, { route: mm.color, routeC: TM.id === 'night' || TM.id === 'neon' ? '#0c1220' : '#ffffff', chev: 'rgba(255,255,255,.9)' }, MP.pts, 10 / s * (w / 520), px, pz, R0);
     for (const st of mm.stops) { const cur = st === mm.current; mg.fillStyle = cur ? '#ff9d0a' : '#fff'; mg.strokeStyle = cur ? '#fff' : mm.color; mg.lineWidth = (cur ? 3 : 2.4) / s * 0.5; mg.beginPath(); mg.arc(st.door.x, st.door.z, (cur ? 12 : 7) / s * 0.5, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
   }
-  if (nav && nav.active) nav.drawWorld(mg, 9 / s * 0.5);
+  if (nav && nav.active && nav.pts) drawRoute(mg, TM, nav.pts, 11 / s * (w / 520), px, pz, R0);
   for (const c of W.cams || []) if (Math.abs(c.x - px) < 400 && Math.abs(c.z - pz) < 400) { mg.fillStyle = '#e5483b'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc(c.x, c.z, 5, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
   if (train.obj.group.visible) { mg.strokeStyle = '#1f6fc2'; mg.lineWidth = 6; mg.beginPath(); const tp = train.points(); tp.forEach((q, i) => (i ? mg.lineTo(q.x, q.z) : mg.moveTo(q.x, q.z))); mg.stroke(); }
   for (const c of W.crossings) { mg.fillStyle = W.crossDown[c.id] ? '#e5483b' : '#f2b21a'; mg.fillRect(c.x - 5, c.z - 5, 10, 10); }
   if (mp.active) for (const a3 of mp.agents()) { mg.fillStyle = '#ff5fc8'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc(a3.x, a3.z, 7, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
-  for (const a2 of traffic.cars) if (a2.active) { mg.fillStyle = a2.isBus ? '#2f9a4a' : '#8a95a5'; mg.beginPath(); mg.arc(a2.x, a2.z, a2.isBus ? 3.6 : 2.8, 0, Math.PI * 2); mg.fill(); }
+  for (const a2 of traffic.cars) if (a2.active) { mg.fillStyle = a2.isBus ? TM.bus : TM.car; mg.beginPath(); mg.arc(a2.x, a2.z, a2.isBus ? 3.6 : 2.8, 0, Math.PI * 2); mg.fill(); }
   // 같은 노선 버스 위치 (앞차 주황 · 뒷차 보라 · 나머지 노선 색)
   if (G.mission && G.mission.gap && G.mission.gap.info) {
     const gp = G.mission.gap;
@@ -3474,10 +3487,13 @@ function paintMap(mg, w, h, K = 1, Z = 1) {
     const q = edge(f.x, f.z, 14); if (!q.out) continue;
     mg.fillStyle = '#ff5fc8'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); tri(q, 9); mg.closePath(); mg.fill(); mg.stroke();
   }
-  // 내 차 (파란 화살표 + 옅은 동그라미)
-  mg.fillStyle = 'rgba(31,122,224,.16)'; mg.beginPath(); mg.arc(cx, cy, 24, 0, Math.PI * 2); mg.fill();
-  mg.fillStyle = MAPC.me; mg.strokeStyle = '#fff'; mg.lineWidth = 3; mg.lineJoin = 'round';
-  mg.beginPath(); mg.moveTo(cx, cy - 15); mg.lineTo(cx + 10, cy + 11); mg.lineTo(cx, cy + 5); mg.lineTo(cx - 10, cy + 11); mg.closePath(); mg.fill(); mg.stroke();
+  // 길 이름 · 가게 이름
+  const U = w / 270, nk = K > 1 ? 1 : 0.62; // 태블릿 지도는 크게, 화면 위 작은 지도는 조금만
+  drawNames(mg, TM, near, (wx, wz) => [cx + a * (wx - px) + cc * (wz - pz), cy + b * (wx - px) + d * (wz - pz)], w, h, px, pz, R0, 11.5 * (K > 1 ? Math.min(1.25, U) : U * nk + 0.001), [[cx - 20 * U, cy - 20 * U, cx + 20 * U, cy + 20 * U], K > 1 ? [0, 0, Math.min(w, 270), 84] : [0, 0, 0, 0], K > 1 ? [0, h - 46, w, h] : [0, 0, 0, 0]]);
+  // 내 차: 앞을 비추는 부채꼴 + 하얀 테두리 화살표
+  { const r = 13 * (K > 1 ? 1.05 : U * 0.8), q = mg.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 4.2); q.addColorStop(0, TM.me + '66'); q.addColorStop(1, TM.me + '00'); mg.fillStyle = q; mg.beginPath(); mg.moveTo(cx, cy); mg.arc(cx, cy, r * 4.2, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); mg.closePath(); mg.fill();
+    mg.fillStyle = 'rgba(0,0,0,.18)'; mg.beginPath(); mg.arc(cx, cy + r * 0.16, r * 1.12, 0, Math.PI * 2); mg.fill(); mg.fillStyle = '#fff'; mg.beginPath(); mg.arc(cx, cy, r * 1.06, 0, Math.PI * 2); mg.fill(); mg.fillStyle = TM.me; mg.beginPath(); mg.arc(cx, cy, r * 0.88, 0, Math.PI * 2); mg.fill();
+    mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(cx, cy - r * 0.6); mg.lineTo(cx + r * 0.46, cy + r * 0.46); mg.lineTo(cx, cy + r * 0.2); mg.lineTo(cx - r * 0.46, cy + r * 0.46); mg.closePath(); mg.fill(); }
   // 북쪽 표시 (지도가 돌아가므로): 테두리 근처의 작은 N
   {
     const q = edge(px, pz + 1e5, 17);

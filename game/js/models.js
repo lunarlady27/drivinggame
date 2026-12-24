@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NEO, makeNeo, neoAcc } from './cluneo.js';
 import { crispTex } from './sharp.js';
 import { season } from './trees.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
@@ -333,6 +334,7 @@ function centerScreenMat() {
 
 // 계기판 모양: analog(검은 판 · 크롬 테) · classic(흰 판 · 예전 버스) · night(남색 판 · 하늘색 눈금) · digital(바늘 없는 화면 · 색 막대) · evlcd(전기버스 화면)
 export const BUS_CLUSTERS = [
+  { id: 'neo', name: '오션 블루', d: '요즘 버스 액정 · 하늘색 빛' },
   { id: 'analog', name: '아날로그 (검은 판)', d: '요즘 저상버스 기본' },
   { id: 'classic', name: '클래식 (흰 판)', d: '예전 시내버스 느낌 · 초록 액정' },
   { id: 'night', name: '나이트 블루', d: '남색 판 · 하늘색 눈금' },
@@ -348,7 +350,7 @@ export const BUS_CLUSTERS = [
 // 계기판 세부 설정 (버스 만들기 · 운전 중 📟): 색은 직접 고를 수 있어요
 export const CL_OPTS = {
   // 🧩 계기판 만들기: 배치 · 눈금 모양 · 바늘 · 눈금 표시를 따로따로 골라 조립해요 (색만 다른 게 아니라 생김새가 달라짐)
-  layout: [['twin', '둥근 두 개', '속도계 · 회전계'], ['center', '가운데 큰 화면', '양옆 작은 계기'], ['big', '큰 속도계 하나', '가운데 크게'], ['screen', '통 화면', '큰 숫자 · 막대'], ['free', '내 마음대로', '끌어서 놓기'], ['strip', '옛날 띠 속도계', '가로로 긴 눈금']],
+  layout: [['neo', '새 액정 · 두 고리', '속도 · 기어 크게'], ['wing', '새 액정 · 날개', '양옆이 차올라요'], ['lane', '새 액정 · 앞길', '차선이 흘러와요'], ['mini', '새 액정 · 간단히', '속도만 아주 크게'], ['twin', '둥근 두 개', '속도계 · 회전계'], ['center', '가운데 큰 화면', '양옆 작은 계기'], ['big', '큰 속도계 하나', '가운데 크게'], ['screen', '통 화면', '큰 숫자 · 막대'], ['free', '내 마음대로', '끌어서 놓기'], ['strip', '옛날 띠 속도계', '가로로 긴 눈금']],
   sweep: [['round', '둥근 눈금'], ['half', '반달 눈금'], ['fan', '부채꼴 눈금']],
   needle: [['point', '뾰족 바늘'], ['thin', '가는 바늘'], ['wide', '굵은 바늘'], ['tri', '세모 표시']],
   ticks: [['line', '선 눈금'], ['dot', '점 눈금'], ['block', '굵은 눈금'], ['fine', '촘촘한 눈금']],
@@ -389,7 +391,10 @@ export const CLU_LAY = {
   screen: { sp: [0, 0, 0], rp: [0, 0, 0], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [414, 112, 1], lt: [[40, 18], [984, 18], [512, 18]] },
   strip: { sp: [0, 0, 0], rp: [170, 256, 84], a1: [0, 0, 0], a2: [0, 0, 0], lcd: [404, 164, 0.9], lt: [[40, 18], [984, 18], [512, 18]] },
 };
+// 아무것도 안 골랐으면 새 액정(neo), 예전에 색 · 바늘만 골라 둔 계기판은 예전 모양 그대로
+export const cluLay = (c) => (c && c.layout) || (c && ['style', 'sweep', 'needle', 'ticks', 'mode', 'pos'].some((k) => c[k]) ? 'twin' : 'neo');
 export function makeBusCluster(ev, cfg = {}) {
+  const NK = NEO.includes(cluLay(cfg)) ? cluLay(cfg) : null;
   const TH = { ...(CL_THEME[cfg.style] || CL_THEME.analog) }; if (cfg.accent) TH.needle = cfg.accent;
   { // 세부 설정 덮어쓰기
     const sh = (h, k) => { const c = parseInt(h.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return '#' + [f(c >> 16), f((c >> 8) & 255), f(c & 255)].map((v) => v.toString(16).padStart(2, '0')).join(''); };
@@ -560,7 +565,7 @@ export function makeBusCluster(ev, cfg = {}) {
     bar(g, 762, by - 9, 208, 18, st.fN / 100, st.fN < 15 ? '#ffb000' : col); bar(g, 762, by + 43, 208, 18, (st.tN - 40) / 80, st.tN > 108 ? '#ff3b30' : '#5aa9e6');
     if (TH.air) { txt(g, st.a1N.toFixed(1) + ' bar', 866, by + 104, 20, st.a1N < 6.5 ? '#ff3b30' : TH.num, 800); txt(g, st.a2N.toFixed(1) + ' bar', 866, by + 138, 20, st.a2N < 6.5 ? '#ff3b30' : TH.num, 800); }
   }
-  drawFace();
+  const neo = NK ? makeNeo(NK, ev, cfg, face, SC, +cfg.max || 120, T) : null; if (!neo) drawFace();
   function needle(g, cx, cy, r, a, len = 0.86, wid = 0.045, col = TH.needle, a0) {
     if (TH.digital) { // 디지털: 바늘 대신 빛나는 막대 (시작 각 → 지금 각)
       const D0 = a0 == null ? a0Of(r) : a0; g.save(); g.lineCap = 'round'; g.strokeStyle = col; g.lineWidth = r * (r > 100 ? 0.09 : 0.14); g.shadowColor = col; g.shadowBlur = 4 + TH.glow * 8; g.beginPath(); g.arc(cx, cy, r * 0.82, D0, Math.max(D0 + 0.001, a)); g.stroke(); g.restore(); return;
@@ -593,9 +598,9 @@ export function makeBusCluster(ev, cfg = {}) {
     g.fillStyle = on ? col : '#24272b'; g.font = `800 ${sym.length > 2 ? 12 : 17}px "Noto Sans KR", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(T(sym), x, y + 1); g.restore();
   }
   // 📹 카메라 자리 (디지털 계기판만): 왼쪽 큰 계기 자리 · 오른쪽 큰 계기 자리. 바늘식은 없음
-  const cam = TH.digital || FLAT ? { L: [0.014, 0.085, LAYN === 'big' ? 0.335 : 0.372, 0.905], R: [LAYN === 'big' ? 0.7 : 0.628, 0.085, 0.986, 0.905], rev: [[0.014, 0.085, 0.262, 0.905], [0.272, 0.085, 0.986, 0.905]] } : null;
+  const cam = NK ? { L: [0.014, 0.05, 0.352, 0.9], R: [0.648, 0.05, 0.986, 0.9], rev: [[0.014, 0.05, 0.262, 0.9], [0.272, 0.05, 0.986, 0.9]] } : TH.digital || FLAT ? { L: [0.014, 0.085, LAYN === 'big' ? 0.335 : 0.372, 0.905], R: [LAYN === 'big' ? 0.7 : 0.628, 0.085, 0.986, 0.905], rev: [[0.014, 0.085, 0.262, 0.905], [0.272, 0.085, 0.986, 0.905]] } : null;
   return {
-    mat, tex, cam, camCol: cam ? TH.needle : null,
+    mat, tex, cam, camCol: NK ? neoAcc(cfg) : cam ? TH.needle : null,
     draw(s) {
       const now = performance.now(), dt = Math.min(0.5, (now - st.last) / 1000); st.last = now;
       if (s.airReset) { st.air1 = 4.6; st.air2 = 4.4; }
@@ -619,6 +624,7 @@ export function makeBusCluster(ev, cfg = {}) {
       const g = tex.userData.ctx;
       g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(face, 0, 0);
       g.setTransform(SC, 0, 0, SC, 0, 0);
+      if (neo) { if (s.off) { g.fillStyle = '#030406'; g.fillRect(0, 0, W, H); } else neo(g, st, s); if (!s.noTex) tex.needsUpdate = true; return; }
       // ── 바늘
       if (FLAT) drawFlat(g); else {
       let [cx, cy, r] = L.sp;
