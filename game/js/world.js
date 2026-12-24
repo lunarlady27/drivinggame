@@ -683,7 +683,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a40';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a43';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -880,9 +880,16 @@ function stopLinksAt(x, z, R = 70, all = false, svcOk = true) {
       if (!L) continue;
       const d0 = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z); if (d0 > R) continue;
       // 다리 · 고가 · 나들목 길: 정류장 자리가 땅 높이인 곳(다리 들머리)만 — 예전엔 길 전체를 빼서 '○○교' 정류장을 그냥 지나쳤어요
-      let low = true; if (e.ramp || e.elevated) { const t = clamp((x - L.from.x) * L.dir.x + (z - L.from.z) * L.dir.z, 0, L.len); low = Math.abs(edgeY(e, L === e.fwd ? t : e.len - t)) <= 0.5; }
-      if (e.ramp && !low) continue;
-      const d = d0 + (e.elevated && !low ? 15 : 0);
+      let low = true, mv = 0;
+      if (e.ramp || e.elevated) {
+        const t = clamp((x - L.from.x) * L.dir.x + (z - L.from.z) * L.dir.z, 0, L.len), yAt = (u) => Math.abs(edgeY(e, L === e.fwd ? u : e.len - u)); low = yAt(t) <= 0.5;
+        // 다리로 오르내리는 비탈길 위 정류장: 같은 길에 땅 높이인 곳(비탈 끝)이 200m 안에 있으면 그 길을 후보로 둬요 (정류장은 그 자리로 옮겨 세움).
+        //  (예전엔 비탈길을 통째로 빼서, 광신대교 끝 '산동교' 정류장이 맞은편 차로에 붙고 버스 5개 노선이 다리를 세 번 건너 1.9km를 돌았어요)
+        //  (정류장이 그 길의 오른쪽 길가일 때만: 맞은편 방향 길까지 후보로 두면 그 정류장 하나 때문에 다리를 건너갔다 돌아오는 2km 고리가 생겨요 — 53 · 60번 운암우성아파트)
+        //  (땅 밑으로 내려가는 지하차도 비탈은 빼요: 그 옆 정류장은 지하차도가 아니라 옆길(땅 위)에 있어요 — 93번 선운리버프라임아파트)
+        if (e.ramp && !low) { if ((x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z < -1 || Math.min(e.ya || 0, e.yb || 0) < -0.3) continue; mv = -1; for (let d2 = 10; d2 <= 200 && mv < 0; d2 += 10) for (const sg of [-1, 1]) { const u = t + sg * d2; if (u > L.s0 + 6 && u < L.s1 - 8 && yAt(u) <= 0.5) { mv = d2; break; } } if (mv < 0) continue; }
+      }
+      const d = d0 + (e.elevated && !low ? 15 : 0) + mv * 0.1;
       if (d > R) continue;
       const side = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z;
       (svc ? sv : c).push({ L, d, sc: d + (side < -1 ? 60 : 0) + (e.kind === 'alley' && !e.busRd ? 25 : 0) + (svc ? 30 : 0), wrong: side < -1, svc });
@@ -1519,15 +1526,18 @@ export function clearAlong(lines, rT, rP, all = false, mvR = 2.7) {
 export function trimBld(lines, need = 1.55, cap = 1.4) {
   const buf = [], o0 = new Map(); let n = 0;
   for (const p of lines) for (let i = 0; i < p.length; i++) {
-    const a = p[i], b = p[Math.min(i + 1, p.length - 1)], l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(1, Math.ceil(l / 1.2));
+    const a = p[i], b = p[Math.min(i + 1, p.length - 1)], l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(1, Math.ceil(l / 1.2)), py = a.y !== undefined ? a.y : 0;
     for (let j = 0; j < m; j++) {
       const x = a.x + (b.x - a.x) * j / m, z = a.z + (b.z - a.z) * j / m; buf.length = 0; queryColliders(x, z, 3, buf);
       for (const k of buf) {
-        if ((k.tag !== 'bld' && k.tag !== 'barrier' && k.tag !== 'median') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier' && !((k.y || 0) > 0.5)) continue; // 지하차도 옹벽은 그대로 (조각끼리 어긋나면 더 걸려요)
+        // 높이가 다른 고가의 난간 · 분리대는 건드리지 않아요: 고가 밑 땅 위 길을 도는 버스 길 때문에 위층 난간이 차로 안으로 1.1m 밀려 들어가,
+        //  그 고가를 달리던 버스가 시속 49km로 난간 머리를 받았어요 (60번 죽봉대로 고가)
+        if (k.y !== undefined && Math.abs(k.y - py) > 3) continue;
+        if ((k.tag !== 'bld' && k.tag !== 'barrier' && k.tag !== 'median' && !(k.tag === 'rail' && k.hx <= 0.3)) || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier' && !((k.y || 0) > 0.5)) continue; // 지하차도 옹벽은 그대로 (조각끼리 어긋나면 더 걸려요)
         if (k.tag === 'median') { // 꺾어 들어온 버스가 차로를 바로잡는 자리에 걸리는 중앙분리대 끝: 끝만 조금(9m까지) 물려요 (36 · 81번이 밤실로에서 분리대 머리를 스치던 것)
           if (k.low || d >= 3 || ev > 2 || eu < -4 || k.hz < 4) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.6 - eu), 9 - us, k.hz * 2 - 6); if (c <= 0.05) continue; o0.set(k, us + c); n++; const sg = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * sg; k.cz -= k.cs * sg; continue;
         }
-        if (k.tag === 'barrier') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요
+        if (k.tag === 'barrier' || k.tag === 'rail') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요 (개울 위 좁은 길의 난간 끝도: 주남 차고지에서 나오던 58 · 1003번이 꺾자마자 난간 머리를 받았어요)
           if (ev > eu && eu < 0.5) { const us = o0.get(k) || 0, c = Math.min(2.5 - ev, 1.1 - us); if (c > 0.03 && ev > 0) { o0.set(k, us + c); n++; const s = Math.sign(v) * c; k.cx -= k.cs * s; k.cz += k.sn * s; } continue; } // 옆으로 바짝 붙은 난간은 조금 바깥으로
           if (d >= 2.5 || ev > 1.25 || k.hz < 2) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.2 - eu), 7 - us); if (c <= 0.05) continue; o0.set(k, us + c); n++; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; continue;
         }

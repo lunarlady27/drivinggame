@@ -1,6 +1,6 @@
 // 스마트 크루즈 컨트롤(SCC) · 고속도로 주행 보조(HDA) · 자율주행
 // mode 0: 꺼짐 · 1: SCC(설정 속도 + 앞차 거리 유지) · 2: 자율주행(차선 유지 + 길 따라가기 + 신호 정지 + 내비 경로)
-import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap, clearAlong, trimBld } from './world.js';
+import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap, clearAlong, trimBld, queryColliders } from './world.js';
 import { clamp, angDiff } from './util.js';
 import { scanPath, arcPath, needDecel, staticHit } from './guard.js';
 
@@ -117,7 +117,23 @@ export class AutoDrive {
     return b;
   }
   // 🅿️ 차고지 마당에서 나가기 / 들어가기 (y: 차고지의 마당 길)
-  startYard(y, out, sim) { const Rm = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.08; this.yard = y ? { ...y.path(out, Rm), i: 0, wait: 0 } : null; return !!this.yard; }
+  startYard(y, out, sim) {
+    const Rm = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.08; this.yard = y ? { ...y.path(out, Rm), i: 0, wait: 0 } : null;
+    // 마당 길에 살짝 걸친 건물 모서리 · 기둥은 충돌 상자만 깎아요 (차고지 통로가 옆 건물과 2~3m 겹쳐 버스가 마당에서 못 나오던 곳 — 마을720번 광천동 차고지)
+    if (this.yard) try {
+      const pts = this.yard.pts, hw = (sim.wid || 2.5) / 2, M = hw + 0.8;
+      if (pts.some((q) => staticHit(sim, q.x, q.z, M))) {
+        clearAlong([pts], 2.6, 2.3, true); trimBld([pts], hw + 1.0, 5);
+        // 바로 놓인 네모 건물 상자: 마당 길을 다 비켜 주는 데 가장 조금만 깎아도 되는 면 하나를 (6m까지) 물려요
+        const need = new Map(), buf = [];
+        for (const q of pts) { buf.length = 0; queryColliders(q.x, q.z, M + 1, buf);
+          for (const k of buf) { if (k.tag !== 'bld' || k.t !== 0 || k.low || q.x < k.x0 - M || q.x > k.x1 + M || q.z < k.z0 - M || q.z > k.z1 + M) continue;
+            let n = need.get(k); if (!n) need.set(k, n = [0, 0, 0, 0]); n[0] = Math.max(n[0], q.x + M - k.x0); n[1] = Math.max(n[1], k.x1 - (q.x - M)); n[2] = Math.max(n[2], q.z + M - k.z0); n[3] = Math.max(n[3], k.z1 - (q.z - M)); } }
+        for (const [k, n] of need) { let b = 0; for (let i = 1; i < 4; i++) if (n[i] < n[b]) b = i; const d = Math.min(n[b], 6); if (d <= 0.02) continue; if (b === 0) k.x0 += d; else if (b === 1) k.x1 -= d; else if (b === 2) k.z0 += d; else k.z1 -= d; }
+      }
+    } catch (e) { /* 무시 */ }
+    return !!this.yard;
+  }
   yardStep(sim, P, c, v, halt) {
     const Y = this.yard; if (!Y.clean) { const q = [], g = Y.pts[Y.gate]; for (const p of Y.pts) if (!q.length || Math.hypot(p.x - q[q.length - 1].x, p.z - q[q.length - 1].z) > 0.05) q.push(p); Y.pts = q; if (Y.gate) Y.gate = Math.max(1, q.indexOf(g)); Y.i = Math.min(Y.i, q.length - 2); Y.clean = true; }
     const pts = Y.pts; let bd = 1e9, bi = Y.i, bt = 0; // 가장 가까운 선분과 그 안의 위치 (점 사이가 먼 곧은 마당에서도 앞을 제대로 보게)
@@ -168,9 +184,9 @@ export class AutoDrive {
     }
     if (!best || best.c > 190) return false;
     const nose = best.pts.map((q, i) => { const a = best.pts[Math.max(0, i - 1)], b = best.pts[Math.min(best.pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, f = P.len / 2 - 0.6; return { x: q.x + ((b.x - a.x) / l) * f, z: q.z + ((b.z - a.z) / l) * f }; }); // 앞머리가 쓸고 지나가는 자리
-    if (best.pts.concat(nose).some((q) => staticHit(sim, q.x, q.z, P.wid / 2 + 0.45))) {
+    if (best.pts.concat(nose).some((q) => staticHit(sim, q.x, q.z, P.wid / 2 + 1.0))) { // (그린 선에서 1m 안: 버스가 선을 조금 벗어나 돌아도 안 긁히게 — 93번 무등도요 종점)
       clearAlong([best.pts, nose], 2.6, 2.3, true); // 돌아 나갈 자리에 선 가는 기둥 · 가로수는 치워요
-      try { trimBld([best.pts, nose], 1.7, 2.4); } catch (e) { /* 무시 */ } // 막다른 길 끝에서 돌 때 살짝 걸리는 건물 모서리는 충돌 상자만 조금 깎아요 (06번 칠석동 종점에서 건물을 긁던 것)
+      try { trimBld([best.pts, nose], 2.1, 3.0); } catch (e) { /* 무시 */ } // 막다른 길 끝에서 돌 때 살짝 걸리는 건물 모서리는 충돌 상자만 조금 깎아요 (06번 칠석동 종점에서 건물을 긁던 것)
     }
     for (let d = 1; d <= 14; d++) { const p = lanePos(N, N.n - 1, N.s0 + best.e + d, {}); best.pts.push({ x: p.x, z: p.z }); }
     this.yard = { pts: best.pts, gate: 0, L: N, i: 0, wait: 0, loop: Math.sign(sum) }; return true;
@@ -579,11 +595,27 @@ export class AutoDrive {
     if (this.rk >= 0) for (let j = 1; j <= 8; j++) if (ls[(this.rk + j) % n] === L) return (this.rk = (this.rk + j) % n);
     return (this.rk = ls.indexOf(L));
   }
+  // 노선 순서대로 갔을 때 다음 정류장 길까지가 안내 길보다 턱없이 먼지 (한 번 셈한 건 기억)
+  routeFar(k, nr, j) {
+    if (this._rfR === nr && this._rfK === k) return this._rfV;
+    const ls = this.busRoute.links, n = ls.length, G = nr.dest.link, open = Math.hypot(ls[n - 1].to.x - ls[0].from.x, ls[n - 1].to.z - ls[0].from.z) > 125; // 끝과 처음이 멀리 떨어진 노선은 끝에서 처음으로 못 넘어가요
+    let a = 0, q = k, c = 0, far = false;
+    for (;;) { if (q === n - 1 && open) { far = true; break; } q = (q + 1) % n; if (ls[q] === G || ++c >= n) break; a += ls[q].len; }
+    let b = 0; for (let i = j + 1; i < nr.links.length - 1; i++) b += nr.links[i].len;
+    this._rfR = nr; this._rfK = k; return (this._rfV = far || c >= n || a > b * 2 + 500);
+  }
   nextLink(L, nav) {
     // 버스 노선 운행 중이면 노선 길을 그대로 따라가요 (내비 지름길로 빠지지 않게)
     if (this.busRoute) {
       const ls = this.busRoute.links, k = this.routeIdx(L);
-      if (k >= 0) return ls[(k + 1) % ls.length];
+      if (k >= 0) {
+        let nx = ls[(k + 1) % ls.length];
+        if (nx.from !== L.to && Math.hypot(nx.from.x - L.to.x, nx.from.z - L.to.z) > 125) nx = null; // 끝과 처음이 멀리 떨어진 노선: 끝에서 처음으로 건너뛰지 않아요 (없는 길로 가려다 서 버려요). 가까우면 종점에서 크게 돌아 나와요
+        // 안내 길이 노선 순서와 갈라지는 곳: 노선 순서대로 가면 정류장까지 턱없이 멀 때(차고지에서 첫 정류장으로 가다 노선 뒤쪽 길을 밟았을 때)는 안내를 따라가요
+        const nr = nav && nav.active && nav.route && nav.route.mode !== 'route' && nav.route.dest && nav.route.dest.link ? nav.route : null;
+        if (nr) { const j = nr.links.indexOf(L); if (j >= 0 && j < nr.links.length - 1 && nr.links[j + 1] !== nx && (!nx || this.routeFar(k, nr, j))) return nr.links[j + 1]; }
+        if (nx) return nx;
+      }
     }
     if (nav && nav.active && nav.route) {
       const ls = nav.route.links, k = ls.indexOf(L);

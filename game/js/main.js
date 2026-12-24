@@ -298,7 +298,9 @@ function busAutoStop(ad, P, sim) {
     // 정류장 바로 앞(같은 길 · 15m 안)은 정확한 직선 거리, 그 전엔 노선 따라 남은 거리
     const near = -A.along < 15 && Math.abs(A.lat) < 6;
     // 노선을 벗어나 다른 길로 가는 중이면: 정류장과 같은 길(옆 거리 8m 안)로 다가갈 때만
-    const dist = near ? -A.along : A.routeDist !== null && A.routeDist !== undefined ? A.routeDist : Math.abs(A.lat) < 8 ? -A.along : 999;
+    //  (노선 따라 남은 거리는 '지금 노선 길 위에 있을 때'만 믿어요: 차고지에서 나와 정류장 길과 나란한 옆 골목(60m 안)을 달릴 때
+    //   노선 위 자리가 정류장 바로 옆으로 잡혀, 50m 떨어진 골목에서 '정류장에 다 왔다'며 서 버렸어요 — 93번 무등도요)
+    const dist = near ? -A.along : k >= 0 && A.routeDist !== null && A.routeDist !== undefined ? A.routeDist : Math.abs(A.lat) < 8 ? -A.along : 999;
     if (dist < -2) return;
     if (dist < 220) autod.keepRight = true;
     if (dist > 160) return;
@@ -1660,7 +1662,8 @@ const ctx = {
 };
 function endMission() { try { police.remove(); } catch (e) { /* 아직 준비 전 */ }
   { const b = settleFines(); if (b && !b.free) toast(`🧾 과태료 정산 <b>-${won(b.sum)}</b> · ${b.rows.map((r) => r.k + (r.c > 1 ? ` ×${r.c}` : '')).join(' · ')}`, 'info', 4200); } // 중간에 그만둬도 여기서 정산
-  if (G.mission) G.mission.dispose(scene); G.mission = null; G.missionHTML = ''; $('#mission').innerHTML = ''; if (nav && nav.auto) nav.stop(true); G.navKey = null; }
+  if (G.mission) G.mission.dispose(scene); G.mission = null; G.missionHTML = ''; $('#mission').innerHTML = ''; if (nav && nav.auto) nav.stop(true); G.navKey = null;
+  try { if (autod && autod.mode) autod.off(); } catch (e) { /* 아직 준비 전 */ } } // 앞 운행의 자율주행 상태(가던 길 · 정한 속도 · 그려 둔 길)가 다음 운행에 남지 않게: 새 운행은 꺼진 채로 시작
 
 // 다른 도시에 가까워지면 (8km) 그 도시 지도를 미리 받아 붙임
 function autoRegions(px, pz) {
@@ -3337,6 +3340,10 @@ function updateHud(dt) {
 // ---- 미션 자동 내비 (버스: 다음 정류장까지 노선 그대로 · 체크포인트 · 주차칸) ----
 function busRoutePlan(m, from) {
   const R = m.route, st = m.stop;
+  // 🅿️ 차고지 마당 안에서는 버스가 서 있는 방향이 아니라 '문에서 이어지는 찻길'부터 길을 찾아요 (서 있는 방향의 맞은편 길로 잡으면 노선을 한 바퀴 도는 길이 나와요 — 71번은 132m 앞 첫 정류장을 25km로 안내했어요)
+  { const y = m.idx === 0 && m.depot && m.depot.yard, L = y && y.L;
+    if (L) { const lat = (from.x - L.from.x) * L.right.x + (from.z - L.from.z) * L.right.z, s = (from.x - L.from.x) * L.dir.x + (from.z - L.from.z) * L.dir.z;
+      if (lat > L.edge.hw + 1.5 && lat < 90 && Math.abs(s - y.gateS) < 120) { const p = lanePos(L, L.n - 1, clamp(y.gateS + 10, (L.s0 || 0) + 1, (L.s1 ?? L.len) - 1)); from = { x: p.x, z: p.z, heading: L.heading }; } } }
   const sl = nav.startLinkAt(from.x, from.z, from.heading);
   const gi = R.links.indexOf(st.link);
   const dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, link: st.link, ls: st.s };
@@ -3344,10 +3351,14 @@ function busRoutePlan(m, from) {
     const n = R.links.length;
     let bestK = -1, bestD = 1e9;
     R.links.forEach((L, k) => { if (L === sl.L) { let d = (gi - k + n) % n; if (d === 0 && sl.s > st.s - 2) d = n; if (d < bestD) { bestD = d; bestK = k; } } });
-    if (bestK >= 0 && bestD < n) {
+    // (끝과 처음이 멀리(125m 넘게) 떨어진 노선에서 '끝 → 처음'으로 건너뛰는 길은 없어요: 그럴 땐 진짜 길을 찾아요. 가까우면 종점에서 크게 돌아 나와요)
+    if (bestK >= 0 && bestD < n && !(bestK + bestD >= n && Math.hypot(R.links[n - 1].to.x - R.links[0].from.x, R.links[n - 1].to.z - R.links[0].from.z) > 125)) {
       const links = [];
       for (let k = 0; k <= bestD; k++) links.push(R.links[(bestK + k) % n]);
-      return nav.planAlong(links, sl.s, st.s, dest);
+      const r = nav.planAlong(links, sl.s, st.s, dest);
+      // 노선 순서대로 가면 턱없이 먼데(노선을 거의 한 바퀴) 바로 가는 길이 있으면 그 길로: 차고지에서 첫 정류장으로 가다 노선 뒤쪽 길을 밟았을 때 (46번은 첫 정류장을 두고 54km를 돌았어요)
+      if (r && r.total > 3000 && bestD > 8) { const f = nav.plan(from, dest, 'fast'); if (f && f.total * 3 + 1000 < r.total) return f; }
+      return r;
     }
   }
   return nav.plan(from, dest, 'fast');
@@ -3358,7 +3369,7 @@ function missionNav() {
   if (nav.active && !nav.auto) return;
   let key = null, dest = null, routeFn = null;
   if (m instanceof BusRouteMission && !m.done && m.home) {
-    key = 'bus:home' + (m.home.term ? ':' + Math.round(m.home.spawn.x) + ',' + Math.round(m.home.spawn.z) : ''); dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : m.home.term && m.home.L ? { link: m.home.L, ls: m.home.s } : {}) };
+    key = 'bus:home' + (m.home.term ? ':' + Math.round(m.home.spawn.x) + ',' + Math.round(m.home.spawn.z) : ''); dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, precise: !!m.home.term, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : m.home.term && m.home.L ? { link: m.home.L, ls: m.home.s } : {}) };
   } else if (m instanceof BusRouteMission && !m.done) {
     const st = m.stop; key = 'bus:' + m.idx;
     dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true, link: st.link, ls: st.s };
@@ -3373,7 +3384,10 @@ function missionNav() {
   if (!key) { if (nav.auto) nav.stop(true); G.navKey = null; return; }
   // 차고지 근처에서 안내가 일찍 끝났는데 아직 못 들어갔으면 다시 안내 (자율주행이 길을 잃고 동네를 빙빙 돌지 않게)
   if (key === G.navKey && key.startsWith('bus:home') && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
-  if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { clearParked(nav.route.links); const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
+  if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { clearParked(nav.route.links); const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5);
+      // 차 한 대 폭의 좁은 일방 샛길(폭 6m 안)은 길가에 바짝 선 가로등 · 가로수도 치워요 (버스 옆구리가 스쳐요: 60번이 터미널 차고지로 가는 내방로에서 기둥을 받았어요)
+      const NL = []; for (const L of nav.route.links) if (L.edge.hw < 3.2 && L.len > 8 && !(L.edge.elevated || L.edge.ramp)) { const ln = []; for (let q = L.s0; q < L.s1; q += 6) ln.push(lanePos(L, 0, q)); ln.push(lanePos(L, 0, L.s1)); NL.push(ln); }
+      if (NL.length) clearAlong(NL, 2.6, 3.3, false, 3.9); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
   if (key === G.navKey) return;
   G.navKey = key;
   dest.routeFn = routeFn;

@@ -574,7 +574,13 @@ export class Nav {
     const p = r.cum[this.ci] + this.s;
     const remain = Math.max(0, r.total - p);
     // 도착
-    if ((this.ci === r.links.length - 1 && Math.abs(this.s - r.goalS) < 16) || Math.hypot(x - r.goalPt.x, z - r.goalPt.z) < 18) {
+    // (정류장 · 차고지처럼 '길 이쪽 편'이 정해진 곳은, 맞은편 길로 스쳐 지나갈 때 도착으로 치지 않아요: 남은 길이 80m 안일 때만.
+    //  안 그러면 종점에서 돌아 나와야 하는 첫 정류장 앞을 지나는 순간 안내가 끝나 버려요 — 71번 매월동)
+    const sideOk = !this.dest || !this.dest.link || this.dest.noLink || remain < 80;
+    //  길가 종점(precise)은 그 자리에 딱 설 때까지 안내를 이어 가요: 16m 앞에서 안내가 끝나면 자율주행이 설 자리를 잃고 지나쳐 버려요
+    const pr = !!(this.dest && this.dest.precise);
+    //  (그 자리에 와서 거의 섰을 때 끝 · 40m 넘게 지나쳤으면 그만두고 다시 찾게)
+    if ((this.ci === r.links.length - 1 && (pr ? (this.s > r.goalS - 2.5 && Math.abs(kmh) < 2) || this.s > r.goalS + 40 : Math.abs(this.s - r.goalS) < 16)) || (!pr && sideOk && Math.hypot(x - r.goalPt.x, z - r.goalPt.z) < 18)) {
       const d = this.dest;
       if (!this.auto) this.say('목적지 부근에 도착했습니다. 안내를 종료합니다.');
       this.stop(true);
