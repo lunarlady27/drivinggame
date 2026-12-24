@@ -439,6 +439,17 @@ export function blocked(x, z) {
   return false;
 }
 // 층(지상/지하주차장/고가도로)을 고려한 바닥 높이
+// 연결로 들머리에 땅 위 옆길이 바짝 붙어 겹치는 곳: 그 자리에서 옆길 가운데가 연결로 가운데보다 가까우면 '옆길 위'로 봐요
+//  (무진대로 고가 옆길을 가던 버스가 고가 층으로 잘못 올라가, 고가 난간 끝에 정면으로 부딪히던 문제)
+function groundCloser(x, z, latRamp) {
+  for (const f of edgesNear(x, z)) {
+    if (f.elevated || f.ramp || f.sunken || (f.kind !== 'city' && f.kind !== 'alley')) continue;
+    const s = (x - f.a.x) * f.dir.x + (z - f.a.z) * f.dir.z; if (s < 0 || s > f.len) continue;
+    const lat = Math.abs((x - f.a.x) * -f.dir.z + (z - f.a.z) * f.dir.x);
+    if (lat < f.hw && lat < latRamp) return true;
+  }
+  return false;
+}
 export function levelAt(x, z, level) {
   if (UG) {
     const r = UG.ramp;
@@ -450,7 +461,11 @@ export function levelAt(x, z, level) {
   }
   if (level === 'hwy') {
     const r = rInfo(x, z, 'hwy');
-    if (r) { if (r.edge.ramp && Math.abs(r.y) < 0.35) return { y: r.y, level: 'surface' }; return { y: r.y, level: 'hwy' }; }
+    if (r) {
+      if (r.edge.ramp && Math.abs(r.y) < 0.35) return { y: r.y, level: 'surface' };
+      if (r.edge.ramp && Math.abs(r.y) < 1.3) { const e = r.edge; if (groundCloser(x, z, Math.abs((x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x))) return { y: groundY(x, z), level: 'surface' }; }
+      return { y: r.y, level: 'hwy' };
+    }
     // 좁은 연결로에서 큰 차가 가장자리를 조금(2.2m까지) 벗어나도 다리 아래로 떨어지지 않게 — 난간이 받쳐 주는 자리예요
     //  (버스가 빙 도는 좁은 연결로에서 층을 놓쳐, 다리 밑 교각에 걸려 서 버리던 문제)
     for (const e of edgesNear(x, z)) {
@@ -470,7 +485,7 @@ export function levelAt(x, z, level) {
     const lat = (x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x;
     if (Math.abs(lat) > e.hw) continue;
     const y = edgeY(e, s);
-    if (Math.abs(y) > 0.15 && Math.abs(y) < 1.3) return { y, level: 'hwy' };
+    if (Math.abs(y) > 0.15 && Math.abs(y) < 1.3) { if (groundCloser(x, z, Math.abs(lat))) continue; return { y, level: 'hwy' }; }
   }
   return { y: groundY(x, z), level: 'surface' };
 }
