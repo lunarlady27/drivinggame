@@ -309,7 +309,29 @@ export class Traffic {
       if (!o.active || o === a || o.state !== 'road' || o.link !== a.link) continue;
       if (Math.abs(o.laneF - lane) < 0.7 && Math.abs(o.s - a.s) < 9 + a.v * 0.9) return false;
     }
-    return true;
+    return !this.meIn(a, lane);
+  }
+  // 🚌 내 차(버스)가 그 차로 옆 · 바로 앞뒤에 있는가: 있으면 그 차로로 들어오지 않아요 (갑자기 끼어들지 않게)
+  meIn(a, lane) {
+    const M = this.pl; if (!M || M.x === undefined) return false; if (Math.abs((M.y || 0) - (a.y || 0)) > 2.6) return false;
+    const L = a.link, D = L.dir, dx = M.x - a.x, dz = M.z - a.z, al = dx * D.x + dz * D.z; if (Math.abs(al) > 60) return false;
+    const want = (lane - a.laneF) * LANE_W, sg = Math.sign(want), q = (dx * L.right.x + dz * L.right.z) * sg, hw = ((M.wid || 1.9) + a.wid) / 2 + 0.25;
+    if (!sg || q < hw * 0.5 || q > Math.abs(want) + hw) return false; // 옮겨 갈 쪽에 없음 · 같은 차로 앞뒤
+    const half = ((M.len || 4.5) + a.len) / 2, mv = (M.v || 0) * ((M.fx || 0) * D.x + (M.fz || 0) * D.z);
+    return al > -(half + 6 + Math.max(0, mv - a.v) * 3 + mv * 0.6) && al < half + 4 + Math.max(0, a.v - mv) * 2.5;
+  }
+  // 갈 자리에 내 차가 있는가 (꺾거나 차로를 옮기는 동안): 닿기 전까지 남은 거리. 없으면 null
+  meAhead(a) {
+    const M = this.pl; if (!M || M.fx === undefined || Math.abs((M.y || 0) - (a.y || 0)) > 2.6) return null;
+    const dx = M.x - a.x, dz = M.z - a.z, ml = M.len || 4.5, mw = M.wid || 1.9; if (dx * dx + dz * dz > 1600) return null;
+    if (dx * a.fx + dz * a.fz < -(a.len + ml) * 0.35) return null; // 뒤에 있는 건 내 차가 알아서
+    const v = Math.max(a.v, 3), o = this._pq || (this._pq = {}), c = Math.max(2, Math.round(ml / mw)), mv = M.v || 0;
+    for (const t of [0.35, 0.8, 1.4, 2]) {
+      const v0 = a.v; a.v = v; const ac = a.acc; a.acc = 0; this.predict(a, t, o); a.v = v0; a.acc = ac;
+      const mx = M.x + M.fx * mv * t, mz = M.z + M.fz * mv * t;
+      for (const e of [a.len * 0.32, 0, -a.len * 0.32]) for (let i = 0; i < c; i++) { const f = -ml / 2 + mw / 2 + ((ml - mw) * i) / (c - 1); if (Math.hypot(o.x + o.fx * e - mx - M.fx * f, o.z + o.fz * e - mz - M.fz * f) < (a.wid + mw) / 2 + 0.25) return Math.max(0.05, v * t - 1.2); }
+    }
+    return null;
   }
 
   // ---------- 매 프레임 ----------
@@ -376,7 +398,7 @@ export class Traffic {
     let gap = 1e9, lv = 0;
     const ld = a.ghost > 0 ? { gap: 1e9, v: 0 } : this.leader(a);
     gap = ld.gap; lv = ld.v;
-    let atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
+    let meB = false, atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
     a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
 
     if (a.state === 'road') {
@@ -430,8 +452,9 @@ export class Traffic {
         const dir = Math.sign(a.laneTarget - a.laneF);
         const onLane = Math.abs(a.laneF - Math.round(a.laneF)) < 1e-6;
         if (onLane && !this.laneFree(a, Math.round(a.laneF) + dir)) { /* 옆 차선이 비길 기다림 */ }
+        else if (!onLane && this.meIn(a, dir > 0 ? Math.ceil(a.laneF) : Math.floor(a.laneF))) a.laneTarget = dir > 0 ? Math.floor(a.laneF) : Math.ceil(a.laneF); // 옮기다가 버스가 옆에 오면 원래 차로로
         else {
-          a.laneF += dir * dt * 0.5;
+          a.laneF += dir * dt * (a.v > 3 ? 0.42 : 0.42 * a.v / 3); // 서 있는 채로 옆으로 미끄러지지 않게
           if ((dir > 0 && a.laneF >= a.laneTarget) || (dir < 0 && a.laneF <= a.laneTarget)) a.laneF = a.laneTarget;
         }
         a.blinkDir = a.laneTarget > a.laneF ? 1 : -1;
@@ -439,7 +462,8 @@ export class Traffic {
         a.blinkDir = a.turn === 'L' || a.turn === 'U' ? -1 : a.turn === 'R' ? 1 : 0;
         if (a.blinkDir && L.s1 - a.s > 60) a.blinkDir = 0;
         // 추월 차선 변경
-        if (!a.isBus && a.turn === 'S' && L.n > 1 && gap < 30 && lv < vDes * 0.6 && L.stopS - a.s > 60 && Math.random() < dt * 0.5) {
+        if (!a.isBus && a.turn === 'S' && L.n > 1 && gap < 30 && lv < vDes * 0.6 && L.stopS - a.s > 70 && (a.lcT || 0) < this.t && Math.random() < dt * 0.25) {
+          a.lcT = this.t + 14; // 이리저리 자꾸 옮기지 않게
           const opts = [a.lane - 1, a.lane + 1].filter((x) => x >= 0 && x < L.n && !(L.bus && x === L.n - 1) && cbLane(a, L, x) === x);
           const t = pick(opts);
           if (t !== undefined && this.laneFree(a, t)) { a.laneTarget = t; }
@@ -450,6 +474,8 @@ export class Traffic {
       vDes = Math.min(vDes, a.turn === 'S' ? vDes : a.isBus ? 7.5 : 8.5);
     }
 
+    // 🚌 꺾는 중 · 차로 옮기는 중에 내 차와 닿을 것 같으면 먼저 서요 (버스를 밀지 않게)
+    if (!(a.ghost > 0) && !(a.pass > 0) && (a.state === 'cross' || a.laneF !== a.laneTarget || a.turn !== 'S') && (a.state === 'cross' || L.s1 - a.s < 30 || a.laneF !== a.laneTarget)) { const g5 = this.meAhead(a); if (g5 !== null && g5 < gap) { gap = g5; lv = 0; meB = g5 < 9; } }
     // 🚑 긴급차(사이렌)가 뒤에서 오면: 속도를 줄이고 오른쪽 차로로 비켜요
     const SR = globalThis.__RK_SIREN;
     if (SR) {
@@ -471,7 +497,7 @@ export class Traffic {
     if (a.dwell > 0) a.v = 0;
     a.braking = acc < -0.6 || (a.v < 0.2 && gap < 6);
     // 신호 대기 줄 · 정류장에 선 버스 · 건너는 사람 뒤에 선 차는 '막힌 게' 아니에요 (앞차를 뚫고 지나가지 않게, 앞에서부터 차례로 알려 줌)
-    { const w = ld.who; a.wait = red || a.dwell > 0 || !!(w && gap < 9 && (w === this.pl ? this.meT < 45 : w.wait === true || w.mode === 'crossing')); }
+    { const w = ld.who; a.wait = red || a.dwell > 0 || (meB && this.meT < 45) || !!(w && gap < 9 && (w === this.pl ? this.meT < 45 : w.wait === true || w.mode === 'crossing')); }
     a.still = a.v < 0.15 ? (a.still || 0) + dt : 0; if (a.still > 95 && !red && a.dwell === 0) { a.ghost = a.pass = 6; a.still = 60; } // 서로 기다리며 꼬리를 물고 멈춘 줄: 풀어 줘요
     if (a.v < 0.15 && !a.wait && a.dwell === 0) { a.stuck += dt; if (a.stuck > (a.link && a.link.edge.kind === 'highway' ? 4 : 9)) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
 

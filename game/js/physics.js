@@ -367,6 +367,16 @@ export class VehicleSim {
     for (let i = 0; i < n; i++) { const off = -this.len / 2 + r + ((this.len - 2 * r) * i) / (n - 1); if (Math.hypot(this.x + s * off - px, this.z + c * off - pz) < r + pr) return true; }
     return false;
   }
+  // 원과 닿은 곳 하나 (가장 깊은 곳). n: 상대 → 나, 내 쪽 그 자리의 속도 vn: 상대에게 다가가는 빠르기
+  contact(px, pz, pr) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), r = this.wid / 2, n = Math.max(2, Math.round(this.len / this.wid)); let b = null;
+    for (let i = 0; i < n; i++) {
+      const off = -this.len / 2 + r + ((this.len - 2 * r) * i) / (n - 1), nx = this.x + s * off - px, nz = this.z + c * off - pz, d = Math.hypot(nx, nz), pen = r + pr - d;
+      if (pen > 0 && d > 1e-4 && (!b || pen > b.pen)) b = { pen, nx: nx / d, nz: nz / d, off };
+    }
+    if (b) { const w = this.yawRate || 0; b.vn = -((this.vx + c * w * b.off) * b.nx + (this.vz - s * w * b.off) * b.nz); }
+    return b;
+  }
   pushFrom(px, pz, pr) {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     const r = this.wid / 2;

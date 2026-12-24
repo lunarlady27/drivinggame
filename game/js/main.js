@@ -2236,7 +2236,10 @@ function updatePlay(dt) {
       for (let i = 0; i < k; i++) {
         const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1);
         if (still) { if (sim.touches(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)) a.v = 0; continue; }
-        const imp = sim.pushFrom(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2);
+        const qx = a.x + a.fx * off, qz = a.z + a.fz * off, ct = sim.contact(qx, qz, a.wid / 2); if (!ct) continue;
+        const va = a.v * (a.fx * ct.nx + a.fz * ct.nz); // 그 차가 나에게 다가오는 빠르기
+        if (va > ct.vn + 0.1 || ct.vn < 0.25) { a.v = 0; a.hitT = (a.hitT || 0) + dt; if (a.hitT > 1.2) { a.ghost = a.pass = 3; a.hitT = 0; } break; } // 그 차가 와서 닿은 것: 내 차는 안 밀리고, 그 차가 서요
+        const imp = sim.pushFrom(qx, qz, a.wid / 2); // 내가 가서 부딪힌 것
         if (imp > 0) { impact = Math.max(impact, imp); a.v = 0; }
       }
     }
