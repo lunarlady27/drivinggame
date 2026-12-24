@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
+import { instLodTick, detailTick, terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
 import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY, cluLay } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
@@ -688,6 +688,10 @@ function unstick(dt, P, sim) {
   const ux = G.unstickX, again = ux && Math.hypot(sim.x - ux.x, sim.z - ux.z) < 70, wall = ld && ld.kind === 'wall';
   if (k.t < (again ? 22 : wall ? 55 : 100)) return;
   k.t = again ? 5 : 40;
+  if (autod.yard) { // 차고지 안에서 끼었으면: 나가는 길은 찻길 끝차로로, 들어오는 길은 세우는 칸으로
+    const Y = autod.yard, e = Y.pts[Y.pts.length - 1], b = Y.pts[Math.max(0, Y.pts.length - 3)], h = Math.atan2(e.x - b.x, e.z - b.z); placePlayer(e.x, e.z, h, sim.level); sim.vl = 0; k.x = e.x; k.z = e.z; k.t = 0; for (const a of traffic.cars) if (a.active && Math.hypot(a.x - e.x, a.z - e.z) < P.len) a.ghost = a.pass = 9;
+    toast('🛟 꼼짝 못 하게 끼어서 차로 가운데로 옮겨 드렸어요', 'info', 2600); G.unstickN = (G.unstickN || 0) + 1; return;
+  }
   const rl = nav && nav.active && nav.route ? nav.route.links : m && m.route ? m.route.links : null; let L = autod.link; if (!L) return;
   let i = rl ? rl.indexOf(L) : -1, s0 = clamp((sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z, 0, L.len), gone = 0;
   const free = (x, z, h) => {
@@ -2855,6 +2859,7 @@ function perfTick(rawDt) {
 function lodTick() {
   const cx = camera.position.x, cz = camera.position.z, k = (PERF.slow >= 2 ? 0.7 : 1) * (0.4 + QF * 0.6);
   for (const l of W.lod) { const d = Math.hypot(l.x - cx, l.z - cz) - 430; l.m.visible = d < l.far * k; }
+  instLodTick(cx, cz); if (LITE) detailTick(cx, cz, PERF.slow >= 2 ? 380 : 520);
   const fogFar = scene.fog ? scene.fog.far : 3000;
   const far = clamp(fogFar + 150, 500, 3600);
   if (Math.abs(camera.far - far) > 20) { camera.far = far; camera.updateProjectionMatrix(); }

@@ -37,6 +37,17 @@ const GEOS = {
     for (let k = 0; k < 7; k++) { const a = k * 0.9 + rnd() * 0.4, up = 0.75 + rnd() * 0.7, y = -1.05 + (k % 4) * 0.2, l = 1 + rnd() * 0.45, dx = Math.cos(a), dz = Math.sin(a), n = Math.hypot(1, up); limb(0, y, 0, dx, up, dz, l, 0.055); for (let j = 0; j < 3; j++) { const t = 0.42 + j * 0.22, b = a + (j % 2 ? 0.75 : -0.75) + (rnd() - 0.5) * 0.4; limb((dx / n) * l * t, y + (up / n) * l * t, (dz / n) * l * t, Math.cos(b), 0.9 + rnd() * 0.6, Math.sin(b), 0.5 + rnd() * 0.3, 0.026); } }
     limb(0, -1.1, 0, 0.06, 1, 0.04, 1.9, 0.07); return pack(L); },
 };
+// 멀리 있는 나무: 같은 생김새를 아주 적은 면으로 (멀어서 차이가 안 보여요)
+const LOWS = {
+  lump: () => pack([[ico(1, 0), (v) => v.multiplyScalar(1.02)]]),
+  ginkgo: () => pack([[ico(1, 0), (v) => { const t = (v.y + 1) / 2, k = 0.92 - 0.5 * t * t; v.x *= k; v.z *= k; v.y *= 1.5; }]]),
+  meta: () => pack([[new THREE.ConeGeometry(0.68, 2.2, 6, 1, true), at(0, -0.5, 0)], [new THREE.ConeGeometry(0.42, 1.5, 5, 1, true), at(0, 0.75, 0)]]),
+  cherry: () => pack([[ico(1, 0), at(0, 0.02, 0, 1.28, 0.62, 1.28)]]),
+  plane: () => pack([[ico(0.9, 0), at(0, -0.3, 0, 1.1, 0.82, 1.1)], [ico(0.74, 0), at(0.1, 0.6, -0.06, 1, 0.86, 1)]]),
+  holly: () => pack([[ico(1, 0), (v) => v]]),
+  bare: () => pack([0, 1, 2, 3, 4, 5, 6].map((k) => { const a = k * 0.9, dx = Math.cos(a), dz = Math.sin(a), up = 1.05, y = -1.05 + (k % 4) * 0.2, l = 1.35, n = Math.hypot(1, up), Q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / n, up / n, dz / n)); return [new THREE.CylinderGeometry(0.03, 0.09, l, 3, 1, true), (v) => { v.y += l / 2; v.applyQuaternion(Q); v.y += y; }, 0.9]; })),
+};
+const lowC = {}; const lowOf = (k) => lowC[k] || (lowC[k] = LOWS[k] && LOWS[k]());
 const cache = {}; const geoOf = (k) => cache[k] || (cache[k] = GEOS[k]());
 // 나무 종류: [모양, 몸통 굵기, 몸통 높이, 몸통 색, 크기(옆 · 위), 잎 높이, 계절 색 { spring, summer, autumn, winter } — null 이면 가지만]
 const KINDS = {
@@ -65,5 +76,5 @@ export class TreeSet {
     const col = new THREE.Color(cols ? cols[Math.floor(r2 * cols.length)] : K.bark); if (!cols) col.lerp(new THREE.Color(0xb7a592), 0.3); // 겨울 가지는 햇빛에 바랜 색 col.offsetHSL(0, 0, (r3 - 0.5) * 0.05);
     const tall = 0.9 + r3 * 0.22; set.add(x, y + (cols ? K.y : K.y - 0.35) * s, z, r * 6.28, K.sx * s, K.sy * s * tall, K.sx * s, col);
   }
-  build(scene, o = {}) { let first = null; this.tr.build(scene, { ...o, far: o.far ? 1300 : undefined }); for (const k in this.sets) { const m = this.sets[k].build(scene, o); if (!first) first = m; } return first; }
+  build(scene, o = {}) { let first = null; this.tr.build(scene, { ...o, far: o.far ? 1300 : undefined, cut: o.cut ? o.cut * 0.62 : undefined, near: 0 }); for (const k in this.sets) { const m = this.sets[k].build(scene, o.near ? { ...o, low: lowOf(k) } : o); if (!first) first = m; } return first; }
 }

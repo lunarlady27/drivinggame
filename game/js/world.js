@@ -513,11 +513,17 @@ function stopNameFor(L) {
   return name;
 }
 // 정류장 지붕 · 손님 자리가 옆에서 들어오는 길 어귀에 걸리면 앞뒤로 조금 옮겨요 (지붕이 길을 막아 차가 못 지나가던 곳)
+// 차고지로 드나드는 길에 이 자리가 얼마나 가까운지 (버스 가운데 선까지)
+function gateDist(x, z) {
+  let m = 99; for (const q of W.zones || []) { if (!q.yard || x < q.x0 - 45 || x > q.x1 + 45 || z < q.z0 - 45 || z > q.z1 + 45) continue; for (const out of [true, false]) for (const R of [8.6, 11.5]) { const p = q.yard.path(out, R).pts; for (let i = 0; i < p.length - 1; i++) m = Math.min(m, segDist(x, z, p[i].x, p[i].z, p[i + 1].x, p[i + 1].z)); } }
+  return m;
+}
 function clearStop(L, s0) {
   if (L.cbus) return s0; const lat = L.median / 2 + L.n * LANE_W + L.edge.shoulder + 1.55; let best = s0, bv = -1e9;
   for (const d of [0, 6, -6, 12, -12, 18, -18, 26, -26, 36, -36]) {
     const s = s0 + d; if (s < L.s0 + 7 || s > L.s1 - 9) { if (d) continue; } const x = L.from.x + L.dir.x * (s - 2) + L.right.x * lat, z = L.from.z + L.dir.z * (s - 2) + L.right.z * lat;
     let m = 99; for (const e of edgesNear(x, z)) { if (e === L.edge || e.elevated || e.ramp || e.sunken) continue; m = Math.min(m, segDist(x, z, e.a.x, e.a.z, e.b.x, e.b.z) - e.hw); }
+    m = Math.min(m, gateDist(x, z) - 1.5);
     const v = Math.min(m, 6) - Math.abs(d) * 0.02; if (v > bv) { bv = v; best = s; } if (m >= 6) break;
   }
   return best;
@@ -1244,12 +1250,42 @@ class Inst {
       m.matrixAutoUpdate = false; m.updateMatrix(); // 안 움직이는 것: 매 프레임 행렬 계산 생략
       scene.add(m);
       if (opts.far && !opts.single) W.lod.push({ m, x: cx / list.length, z: cz / list.length, far: opts.far });
+      if (opts.far && !opts.single && opts.cut && list.length > 24) instLod(scene, m, opts, list);
       if (!first) first = m;
     }
     this.list = []; // 다 만든 뒤 목록은 버려서 메모리 아끼기
     return first;
   }
 }
+// 🍃 가볍게: 칸이 커서(1.2km) 안 보이는 먼 나무 · 노면 표시까지 다 그리던 것을, 하나하나 거리로 나눠요 — 가까우면 자세한 모양, 멀면 간단한 모양(low), 아주 멀면 안 그림
+const ILOD = []; let ilAt = null, ilK = 0;
+function instLod(scene, m, o, list) {
+  const n = list.length, e = { m, n, cut: o.cut, near: o.near || 0, M: m.instanceMatrix.array.slice(), C: m.instanceColor ? m.instanceColor.array.slice() : null, xs: new Float32Array(n), zs: new Float32Array(n), lo: null, x: 0, z: 0, r: 0, at: null };
+  for (let i = 0; i < n; i++) { e.xs[i] = list[i][0]; e.zs[i] = list[i][2]; e.x += e.xs[i] / n; e.z += e.zs[i] / n; } for (let i = 0; i < n; i++) e.r = Math.max(e.r, Math.hypot(e.xs[i] - e.x, e.zs[i] - e.z));
+  if (o.low) { const q = e.lo = new THREE.InstancedMesh(m.geometry.attributes.aBake ? (o.low.bk || (o.low.bk = markBaked(o.low.clone()))) : o.low, m.material, n); q.position.copy(m.position); q.matrixAutoUpdate = false; q.updateMatrix(); if (e.C) q.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); q.boundingSphere = m.boundingSphere && m.boundingSphere.clone(); q.count = 0; q.receiveShadow = m.receiveShadow; scene.add(q); }
+  ILOD.push(e);
+}
+function instSplitNow(e, x, z) {
+  const A = e.m.instanceMatrix.array, CA = e.C && e.m.instanceColor.array, B = e.lo && e.lo.instanceMatrix.array, CB = e.lo && e.C && e.lo.instanceColor.array, c2 = e.cut * e.cut, n2 = e.lo ? e.near * e.near : c2; let a = 0, b = 0;
+  for (let i = 0; i < e.n; i++) {
+    const dx = e.xs[i] - x, dz = e.zs[i] - z, d = dx * dx + dz * dz; if (d > c2) continue;
+    const near = d < n2, T = near ? A : B, k = near ? a++ : b++, TC = near ? CA : CB; for (let q = 0; q < 16; q++) T[k * 16 + q] = e.M[i * 16 + q]; if (TC) { TC[k * 3] = e.C[i * 3]; TC[k * 3 + 1] = e.C[i * 3 + 1]; TC[k * 3 + 2] = e.C[i * 3 + 2]; }
+  }
+  const up = (m, c, on) => { m.count = c; if (!on) return; for (const [t, w] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (t && c) { if (t.clearUpdateRanges) { t.clearUpdateRanges(); t.addUpdateRange(0, c * w); } t.needsUpdate = true; } };
+  up(e.m, a, a); if (e.lo) up(e.lo, b, b); e.at = [x, z];
+}
+export function instLodTick(x, z) { // 25m 넘게 움직인 칸만, 한 번에 몇 칸씩
+  if (!ILOD.length) return; const jump = !ilAt || Math.hypot(ilAt[0] - x, ilAt[1] - z) > 120; ilAt = [x, z]; let done = 0;
+  for (let t = 0; t < ILOD.length; t++) {
+    const e = ILOD[(ilK + t) % ILOD.length], d = Math.hypot(e.x - x, e.z - z) - e.r;
+    if (d > e.cut) { if (e.m.count) { e.m.count = 0; if (e.lo) e.lo.count = 0; e.at = null; } continue; }
+    if (e.at && Math.hypot(e.at[0] - x, e.at[1] - z) < 25) continue;
+    instSplitNow(e, x, z); if (++done >= 4 && !jump) { ilK = (ilK + t + 1) % ILOD.length; return; }
+  }
+}
+// 나무 · 기둥을 치우거나 옮기기 전후: 원래 차례로 되돌렸다가, 바뀐 것을 원본으로
+function instFull(xs) { for (const e of ILOD) if (xs.some((k) => Math.hypot(e.x - k.x, e.z - k.z) < e.r + 30)) { e.m.instanceMatrix.array.set(e.M); e.m.count = e.n; e.full = 1; } }
+function instBack() { for (const e of ILOD) if (e.full) { e.full = 0; e.M.set(e.m.instanceMatrix.array); if (e.m.instanceMatrix.clearUpdateRanges) e.m.instanceMatrix.clearUpdateRanges(); if (ilAt) instSplitNow(e, ilAt[0], ilAt[1]); else { if (e.C) e.m.instanceColor.array.set(e.C); e.m.instanceMatrix.needsUpdate = true; if (e.m.instanceColor) e.m.instanceColor.needsUpdate = true; } } }
 // 🅿️ 차고지 출입구 앞 가로수 · 가로등 치우기: 버스가 돌아 나가고 들어오는 길에 서 있는 것만 (나무 · 등을 그린 것과 부딪히는 것 둘 다)
 function clearGate(z) {
   if (!z || !z.yard) return; const lines = [];
@@ -1271,15 +1307,15 @@ export function clearAlong(lines, rT, rP, all = false) {
       }
     }
   }
-  if (mv.length) movePoles(mv);
-  if (!cut.length) return 0; const M = new THREE.Matrix4(), O = new THREE.Matrix4().makeScale(0, 0, 0), G = new Map(), key = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
+  if (mv.length) { instFull(mv); movePoles(mv); instBack(); }
+  if (!cut.length) return 0; instFull(cut); const M = new THREE.Matrix4(), O = new THREE.Matrix4().makeScale(0, 0, 0), G = new Map(), key = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
   for (const k of cut) { k.low = true; k.r = 0.001; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const g = key(k.x + a * 8, k.z + b * 8); if (!G.has(g)) G.set(g, []); G.get(g).push(k); } }
   for (const { m, x, z } of W.lod) {
     if (!m.isInstancedMesh || !cut.some((k) => Math.abs(x - k.x) < INST_CELL * 1.1 && Math.abs(z - k.z) < INST_CELL * 1.1)) continue; let ch = false;
     for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, M); const ix = M.elements[12] + m.position.x, iz = M.elements[14] + m.position.z, g = G.get(key(ix, iz)); if (g && g.some((k) => Math.hypot(k.x - ix, k.z - iz) < (k.tag === 'tree' || all ? 0.7 : 2.5))) { m.setMatrixAt(i, O); ch = true; } }
     if (ch) m.instanceMatrix.needsUpdate = true;
   }
-  return cut.length;
+  instBack(); return cut.length;
 }
 // 신호 기둥(과 가로로 뻗은 팔)을 조금 옮기기
 function movePoles(mv) {
@@ -2603,14 +2639,28 @@ function cellPoles(c) {
 }
 let WIRE_MAT = null;
 W.dbgPoles = () => { let t = 0, mx = 0, v = 0; for (const l of (POLE_EDGES || new Map()).values()) { t += l.length; mx = Math.max(mx, l.length); } for (const c of BG.cells) for (const m of c.meshes || []) if (m.material === W.mats.basic) v += m.geometry.attributes.position.count; return { cells: POLE_EDGES && POLE_EDGES.size, t, mx, v }; };
+// 자잘한 것(옥상 · 난간 · 전봇대 · 세워 둔 차)은 250m 조각으로 나눠서, 화면 밖이거나 먼 조각은 안 그려요
+function splitCell(c, geo, mat) {
+  const A = geo.attributes, P = A.position.array, N = P.length / 9, T = 250, G = new Map();
+  for (let t = 0; t < N; t++) { const k = Math.floor((P[t * 9] + P[t * 9 + 3]) / 2 / T) * 4096 + Math.floor((P[t * 9 + 2] + P[t * 9 + 5]) / 2 / T); let a = G.get(k); if (!a) G.set(k, (a = [])); a.push(t); }
+  for (const l of G.values()) {
+    const g = new THREE.BufferGeometry(); for (const nm in A) { const w = A[nm].itemSize * 3, S = A[nm].array, D = new S.constructor(l.length * w); for (let i = 0; i < l.length; i++) for (let q = 0, o = l[i] * w, d = i * w; q < w; q++) D[d + q] = S[o + q]; g.setAttribute(nm, new THREE.BufferAttribute(D, A[nm].itemSize, A[nm].normalized)); }
+    g.computeBoundingSphere(); const b = g.boundingSphere.center; freeOnUpload(g);
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); BG.scene.add(m); (c.meshes || (c.meshes = [])).push(m); (c.det || (c.det = [])).push({ m, x: b.x, z: b.z });
+  }
+}
+// 먼 자잘한 조각 숨기기
+export function detailTick(x, z, R) { for (const c of BG.cells) if (c.det && Math.abs(c.cx - x) < 1600 && Math.abs(c.cz - z) < 1600) for (const d of c.det) d.m.visible = Math.hypot(d.x - x, d.z - z) < R; }
+// 한 번에 다 하면 멈칫하니까 조금씩: 부를 때마다 한 단계 (전봇대 → 세워 둔 차 → 재질 하나씩). 다 끝나면 true
 function finishCell(c) {
-  const VC = W._vc || (W._vc = { bld: 0, poles: 0, parked: 0 }), n0 = c.acc[6] ? c.acc[6].pos.length : 0; VC.bld += n0 / 3;
-  try { cellPoles(c); } catch (err) { console.warn('poles', err); }
-  const n1 = c.acc[6] ? c.acc[6].pos.length : 0; VC.poles += (n1 - n0) / 3;
-  try { cellParked(c, c.acc[6] || (c.acc[6] = { pos: [], nrm: [], uv: [], col: [] })); } catch (err) { console.warn('parked', err); }
-  VC.parked += (c.acc[6].pos.length - n1) / 3;
-  for (let mi = 0; mi < BG.mats.length; mi++) {
-    const g = c.acc[mi]; if (!g || !g.pos.length) continue;
+  const fs = c.fs = (c.fs || 0) + 1;
+  const VC = W._vc || (W._vc = { bld: 0, poles: 0, parked: 0 }), n0 = c.acc[6] ? c.acc[6].pos.length : 0;
+  if (fs === 1) { VC.bld += n0 / 3; try { cellPoles(c); } catch (err) { console.warn('poles', err); } VC.poles += ((c.acc[6] ? c.acc[6].pos.length : 0) - n0) / 3; return false; }
+  if (fs === 2) { try { cellParked(c, c.acc[6] || (c.acc[6] = { pos: [], nrm: [], uv: [], col: [] })); } catch (err) { console.warn('parked', err); }
+  VC.parked += (c.acc[6].pos.length - n0) / 3; return false; }
+  let mi0 = c.fm || 0; while (mi0 < BG.mats.length && !(c.acc[mi0] && c.acc[mi0].pos.length)) mi0++; c.fm = mi0 + 1;
+  for (let mi = mi0; mi < BG.mats.length && mi === mi0; mi++) {
+    const g = c.acc[mi]; c.acc[mi] = null;
     { // 면 법선을 실제 감긴 방향에서 다시 계산 (벽 법선이 안쪽을 보던 문제 → 해 드는 쪽이 어둡게 나오던 것 고침)
       // 적어 둔 법선(바깥쪽)과 감긴 방향이 반대면 두 꼭짓점을 바꿔 바깥에서 보이게 (예전엔 벽이 안쪽을 보고 있어 건물이 속이 빈 것처럼 보였음)
       const Pp = g.pos, Nn = g.nrm, Uu = g.uv, Cc = g.col;
@@ -2634,12 +2684,14 @@ function finishCell(c) {
       for (let q = 0; q < P.length; q += 3) { while (r < bk.length && q >= bk[r + 1]) r += 3; P[q + 1] += r < bk.length && q >= bk[r] ? bk[r + 2] : warpHq(P[q], P[q + 2]); }
       markBaked(geo);
     }
+    if (mi === 6 && LITE_W && geo.attributes.position.count > 9000) { splitCell(c, geo, BG.mats[mi]); continue; }
     freeOnUpload(geo);
     const m = new THREE.Mesh(geo, BG.mats[mi]); m.castShadow = mi !== 11 && mi !== 12 && mi !== 16 && (mi < 4 || mi >= 6); m.receiveShadow = mi !== 11; if (mi === 11) m.renderOrder = -1;
     m.matrixAutoUpdate = false; m.updateMatrix();
     BG.scene.add(m); (c.meshes || (c.meshes = [])).push(m);
   }
-  c.acc = null; c.done = true; BG.done++;
+  if (c.fm < BG.mats.length) return false;
+  c.acc = null; c.fs = c.fm = 0; c.done = true; BG.done++; return true;
 }
 // 매 프레임 조금씩: 플레이어(또는 카메라)와 가까운 칸부터. 다 만들었으면 true
 export function streamBuildings(px, pz, budgetMs = 5, maxR = Infinity) {
@@ -2655,7 +2707,7 @@ export function streamBuildings(px, pz, budgetMs = 5, maxR = Infinity) {
     const c = BG.cur, it = c.items;
     const end = Math.min(it.length, c.pos + 4 * 60);
     for (; c.pos < end; c.pos += 4) addBuildingGeoW(c.acc, it[c.pos], it[c.pos + 1], it[c.pos + 2], it[c.pos + 3]);
-    if (c.pos >= it.length) { finishCell(c); BG.cur = null; }
+    if (c.pos >= it.length && finishCell(c)) BG.cur = null;
   }
   return BG.done >= BG.cells.length;
 }
@@ -2665,7 +2717,7 @@ export function buildBuildingsNear(px, pz, r = 1200) {
     if (c.done || Math.hypot(c.cx - px, c.cz - pz) > r) continue;
     if (BG.cur === c) BG.cur = null;
     c.acc = c.acc || []; for (let k = c.pos; k < c.items.length; k += 4) addBuildingGeoW(c.acc, c.items[k], c.items[k + 1], c.items[k + 2], c.items[k + 3]);
-    c.pos = c.items.length; finishCell(c);
+    c.pos = c.items.length; while (!finishCell(c)) { /* 단계마다 */ }
   }
 }
 // 태블릿 가벼운 모드: 멀리 떨어진 건물 칸은 지워서 메모리를 일정하게 (다시 가까이 가면 다시 지음)
@@ -2673,7 +2725,7 @@ export function pruneBuildings(px, pz, R) {
   for (const c of BG.cells) {
     if (!c.done || !c.meshes || Math.hypot(c.cx - px, c.cz - pz) < R) continue;
     for (const m of c.meshes) { BG.scene.remove(m); m.geometry.dispose(); }
-    c.meshes = null; c.done = false; c.pos = 0; c.acc = null; BG.done--;
+    c.meshes = null; c.det = null; c.done = false; c.pos = c.fs = c.fm = 0; c.acc = null; BG.done--;
   }
 }
 export const buildingProgress = () => (BG.cells.length ? BG.done / BG.cells.length : 1);
@@ -4830,7 +4882,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const sign = new THREE.Mesh(SIGN2, blankBoard('#174ea6')); sign.scale.set(1.6, 0.6, 1); sign.position.set(sp.x, 3.0, sp.z); sign.rotation.y = L.heading + Math.PI; sign.userData.own = true; sign.matrixAutoUpdate = false; sign.updateMatrix(); scene.add(sign);
     W.labels.push({ m: sign, lines: [{ t: st.name, s: 0.55 }, { t: st.routes.slice(0, 6).join(' · ') || '시내버스', s: 0.38, w: 600 }], opt: { bg: '#174ea6', w: 256, h: 96 }, double: false, live: false, x: sp.x, z: sp.z });
     signPoles.add(sp.x, 1.4, sp.z, 0, 0.05, 2.8, 0.05);
-    if (!onAnyRoad(c.x, c.z, L.edge)) addOBox(c.x, c.z, 0.9, 2.2, L.heading, 'shelter');
+    if (!onAnyRoad(c.x, c.z, L.edge)) { const gd = gateDist(c.x, c.z); if (gd > 3.6) addOBox(c.x, c.z, 0.9, 2.2, L.heading, 'shelter'); else (W.gateStops || (W.gateStops = [])).push([st.name, c.x | 0, c.z | 0, +gd.toFixed(1)]); }
     st.wait = LP(L, st.s - 0.5, curb + 0.9);
     // 도착 안내 전광판 자리 (지붕 아래 앞쪽 끝, 도로를 따라 보이게)
     if (st.shelterKind === 'pole') st.bisAt = null; else { const h = L.heading, lx = 0.25, lz = 1.55; st.bisAt = { x: c.x + lx * Math.cos(h) + lz * Math.sin(h), y: 0.15 + 2.1, z: c.z - lx * Math.sin(h) + lz * Math.cos(h), ry: h }; }
@@ -4857,9 +4909,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const c = new THREE.Color().setHSL(0.3 + R() * 0.05, 0.4, 0.2 + R() * 0.08);
       cones.add(x, y + 5 * s, z, 0, 2.6 * s, 7.5 * s, 2.6 * s, c);
     }
-    trunks.build(scene, { cast: true, far: 1300 });
-    W.treeCrowns = TS.build(scene, { cast: true, far: 1500 });
-    W.pineCrowns = cones.build(scene, { cast: true, far: 1600 });
+    trunks.build(scene, { cast: true, far: 1300, cut: LITE_W ? 420 : 900 });
+    W.treeCrowns = TS.build(scene, { cast: true, far: 1500, cut: LITE_W ? 640 : 1300, near: LITE_W ? 85 : 170 });
+    W.pineCrowns = cones.build(scene, { cast: true, far: 1600, cut: LITE_W ? 700 : 1500 });
   }
   // 🌲🌾 땅 쓰임새 장식 (숲 나무 · 과수원 · 비닐하우스 · 묘지 봉분): 내 주변만 그려요
   if (W.scatter) { try { W.scatter.dispose(); } catch (e) { /* 무시 */ } W.scatter = null; }
@@ -4880,12 +4932,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   tris.build(scene, { planar: 8 });
   stat.build(scene, { cast: true, receive: true });
   bld.build(scene, { cast: true, receive: true });
-  for (const k in marks) marks[k].build(scene, { receive: true, far: 700 });
-  for (const k in arrowsI) arrowsI[k].build(scene, { receive: true, far: 500 });
+  for (const k in marks) marks[k].build(scene, { receive: true, far: 700, cut: LITE_W ? 230 : 600 });
+  for (const k in arrowsI) arrowsI[k].build(scene, { receive: true, far: 500, cut: LITE_W ? 200 : 450 });
   busTextI.build(scene, { receive: true, far: 500 });
-  poles.build(scene, { cast: true, far: 1000 });
-  lampArms.build(scene, { cast: true, far: 1000 });
-  W.lampHeads = lampHeads.build(scene, { far: 1400 }); lampPools.build(scene, { far: 520 });
+  poles.build(scene, { cast: true, far: 1000, cut: LITE_W ? 420 : 950 });
+  lampArms.build(scene, { cast: true, far: 1000, cut: LITE_W ? 420 : 950 });
+  W.lampHeads = lampHeads.build(scene, { far: 1400 }); lampPools.build(scene, { far: 520, cut: LITE_W ? 300 : 500 });
   // 지하차도 어귀(땅과 만나는 곳)와 지하에서 급하게 꺾이는 곳의 난간: 큰 차 옆구리가 살짝 스쳐도 걸리지 않게
   try {
     const buf = []; for (const n of W.nodes) {
