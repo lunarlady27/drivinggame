@@ -1523,7 +1523,10 @@ export function trimBld(lines, need = 1.55, cap = 1.4) {
     for (let j = 0; j < m; j++) {
       const x = a.x + (b.x - a.x) * j / m, z = a.z + (b.z - a.z) * j / m; buf.length = 0; queryColliders(x, z, 3, buf);
       for (const k of buf) {
-        if ((k.tag !== 'bld' && k.tag !== 'barrier') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier' && !((k.y || 0) > 0.5)) continue; // 지하차도 옹벽은 그대로 (조각끼리 어긋나면 더 걸려요)
+        if ((k.tag !== 'bld' && k.tag !== 'barrier' && k.tag !== 'median') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier' && !((k.y || 0) > 0.5)) continue; // 지하차도 옹벽은 그대로 (조각끼리 어긋나면 더 걸려요)
+        if (k.tag === 'median') { // 꺾어 들어온 버스가 차로를 바로잡는 자리에 걸리는 중앙분리대 끝: 끝만 조금(9m까지) 물려요 (36 · 81번이 밤실로에서 분리대 머리를 스치던 것)
+          if (k.low || d >= 3 || ev > 2 || eu < -4 || k.hz < 4) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.6 - eu), 9 - us, k.hz * 2 - 6); if (c <= 0.05) continue; o0.set(k, us + c); n++; const sg = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * sg; k.cz -= k.cs * sg; continue;
+        }
         if (k.tag === 'barrier') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요
           if (ev > eu && eu < 0.5) { const us = o0.get(k) || 0, c = Math.min(2.5 - ev, 1.1 - us); if (c > 0.03 && ev > 0) { o0.set(k, us + c); n++; const s = Math.sign(v) * c; k.cx -= k.cs * s; k.cz += k.sn * s; } continue; } // 옆으로 바짝 붙은 난간은 조금 바깥으로
           if (d >= 2.5 || ev > 1.25 || k.hz < 2) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.2 - eu), 7 - us); if (c <= 0.05) continue; o0.set(k, us + c); n++; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; continue;
@@ -4007,7 +4010,11 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     for (const e of EDGES) {
       if (e.oneway || !e.bwd || e.median >= 1 || e.elevated || e.ramp || e.tunnel || e.bridge) continue;
       if (e.kind !== 'city' || (e.n || 0) < 2) continue;
-      const s0 = e.ca + 10, s1 = e.len - e.cb - 10; if (s1 - s0 < 14) continue; // 교차로 앞 10m는 비워요: 좌회전하는 버스 옆구리가 펜스 끝에 걸리지 않게
+      // 교차로 앞 10m는 비워요: 좌회전하는 버스 옆구리가 펜스 끝에 걸리지 않게.
+      //  길이 굽는 자리(갈래 없이 꺾이는 점) 바로 뒤는 22m: 교차로에서 꺾어 들어온 버스가 굽은 길을 따라 차로를 바로잡는 자리예요 (36 · 81번이 밤실로에서 펜스 머리를 스침)
+      const bendAt = (n) => { if (n.edges.length !== 2) return 0; const o = n.edges[0] === e ? n.edges[1] : n.edges[0]; return Math.abs(angDiff(e.heading, o.heading)) % Math.PI; };
+      const mg = (n) => { const b = bendAt(n), t = Math.min(b, Math.PI - b); return t > 0.15 ? 22 : 10; };
+      const s0 = e.ca + mg(e.a), s1 = e.len - e.cb - mg(e.b); if (s1 - s0 < 14) continue;
       for (const [m0, m1] of freeRanges(e, s0, s1, 0, 0.4)) {
         if (m1 - m0 < 8) continue;
         for (let sa = m0; sa < m1 - 0.2; sa += 12) {
