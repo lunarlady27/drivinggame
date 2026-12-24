@@ -5236,10 +5236,12 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   try {
     const buf = []; for (const n of W.nodes) {
       const ee = n.edges.filter((e) => e.ramp || e.elevated); if (!ee.length) continue; let bend = 0;
-      if (n.y < -0.3) for (const a of n.inc) for (const b of n.out) if (b !== a.rev && b.edge !== a.edge) bend = Math.max(bend, Math.abs(angDiff(a.heading, b.heading)) < 1.6 ? Math.abs(angDiff(a.heading, b.heading)) : 0);
+      // (길이 둘뿐인 굽은 곳은 95도쯤 꺾여도 그 길이 가는 길이에요 — 장등동 지하차도에서 올라오는 길 모퉁이에 06번이 걸렸어요)
+      const bmax = n.edges.length <= 2 ? 2.2 : 1.6;
+      if (n.y < -0.3) for (const a of n.inc) for (const b of n.out) if (b !== a.rev && b.edge !== a.edge) bend = Math.max(bend, Math.abs(angDiff(a.heading, b.heading)) < bmax ? Math.abs(angDiff(a.heading, b.heading)) : 0);
       // 교차점이 넓으면(큰길끼리 만나는 곳) 그만큼 더 멀리까지: 지하차도로 내려가기 시작하는 쪽으로 우회전하는 버스 옆구리가 옹벽 첫 조각에 걸렸어요 (79번 화산로)
       let mh = 0; for (const e of n.edges) if (!e.ramp && !e.elevated) mh = Math.max(mh, e.hw);
-      const r = bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? Math.max(7, Math.min(14, mh + 5.5)) : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r + 4, buf);
+      const r = bend > 1.25 ? 12 : bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? Math.max(7, Math.min(14, mh + 5.5)) : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r + 4, buf);
       for (const k of buf) if (k.tag === 'barrier' && k.t === 2 && Math.hypot(k.cx - n.x, k.cz - n.z) < r + Math.min(k.hz, 4) && Math.abs((k.y || 0) - (n.y || 0)) < 1.3) k.low = true;
     }
   } catch (err) { console.warn('난간', err); }

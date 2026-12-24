@@ -1,6 +1,6 @@
 // 스마트 크루즈 컨트롤(SCC) · 고속도로 주행 보조(HDA) · 자율주행
 // mode 0: 꺼짐 · 1: SCC(설정 속도 + 앞차 거리 유지) · 2: 자율주행(차선 유지 + 길 따라가기 + 신호 정지 + 내비 경로)
-import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap, clearAlong } from './world.js';
+import { W, LANE_W, roadInfoAt, lanePos, signalState, roadYAt, okLane, laneMap, clearAlong, trimBld } from './world.js';
 import { clamp, angDiff } from './util.js';
 import { scanPath, arcPath, needDecel, staticHit } from './guard.js';
 
@@ -168,7 +168,10 @@ export class AutoDrive {
     }
     if (!best || best.c > 190) return false;
     const nose = best.pts.map((q, i) => { const a = best.pts[Math.max(0, i - 1)], b = best.pts[Math.min(best.pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, f = P.len / 2 - 0.6; return { x: q.x + ((b.x - a.x) / l) * f, z: q.z + ((b.z - a.z) / l) * f }; }); // 앞머리가 쓸고 지나가는 자리
-    if (best.pts.concat(nose).some((q) => staticHit(sim, q.x, q.z, P.wid / 2 + 0.45))) clearAlong([best.pts, nose], 2.6, 2.3, true); // 돌아 나갈 자리에 선 가는 기둥 · 가로수는 치워요
+    if (best.pts.concat(nose).some((q) => staticHit(sim, q.x, q.z, P.wid / 2 + 0.45))) {
+      clearAlong([best.pts, nose], 2.6, 2.3, true); // 돌아 나갈 자리에 선 가는 기둥 · 가로수는 치워요
+      try { trimBld([best.pts, nose], 1.7, 2.4); } catch (e) { /* 무시 */ } // 막다른 길 끝에서 돌 때 살짝 걸리는 건물 모서리는 충돌 상자만 조금 깎아요 (06번 칠석동 종점에서 건물을 긁던 것)
+    }
     for (let d = 1; d <= 14; d++) { const p = lanePos(N, N.n - 1, N.s0 + best.e + d, {}); best.pts.push({ x: p.x, z: p.z }); }
     this.yard = { pts: best.pts, gate: 0, L: N, i: 0, wait: 0, loop: Math.sign(sum) }; return true;
   }
