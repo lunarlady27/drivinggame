@@ -498,7 +498,7 @@ export class Traffic {
     a.braking = acc < -0.6 || (a.v < 0.2 && gap < 6);
     // 신호 대기 줄 · 정류장에 선 버스 · 건너는 사람 뒤에 선 차는 '막힌 게' 아니에요 (앞차를 뚫고 지나가지 않게, 앞에서부터 차례로 알려 줌)
     { const w = ld.who; a.wait = red || a.dwell > 0 || (meB && this.meT < 45) || !!(w && gap < 9 && (w === this.pl ? this.meT < 45 : w.wait === true || w.mode === 'crossing')); }
-    a.still = a.v < 0.15 ? (a.still || 0) + dt : 0; if (a.still > 95 && !red && a.dwell === 0) { a.ghost = a.pass = 6; a.still = 60; } // 서로 기다리며 꼬리를 물고 멈춘 줄: 풀어 줘요
+    a.still = a.v < 0.15 ? (a.still || 0) + dt : 0; if (a.still > (a.state === 'cross' ? 28 : 95) && !red && a.dwell === 0) { a.ghost = a.pass = 6; a.still = 60; } // 서로 기다리며 꼬리를 물고 멈춘 줄: 풀어 줘요
     if (a.v < 0.15 && !a.wait && a.dwell === 0) { a.stuck += dt; if (a.stuck > (a.link && a.link.edge.kind === 'highway' ? 4 : 9)) { a.ghost = 2.5; a.stuck = 0; } } else a.stuck = 0;
 
     // 이동
