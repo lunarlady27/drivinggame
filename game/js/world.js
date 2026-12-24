@@ -602,9 +602,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     //  (유덕로: 광신대교 끝으로 올라가는 길 — 이걸 막았더니 89번이 덕흥삼거리 · 유덕교차로 쪽 정류장 3곳을 빼고 5km를 돌았어요)
     //  (다리 끝과 바로 옆 땅 위 교차로를 잇는 몇 m짜리 턱은 계속 막아요: 광암교에서 버스가 그 턱으로 다리에 못 올라서고 다리 밑 교각을 들이받았어요.
     //   그래서 마을777번은 광암교 대신 옆 다리로 돌아가요)
-    //  지하차도 교차점에 붙어 덩달아 땅 밑으로 내려간 골목도 마찬가지: 실제로는 지하차도 위를 그냥 지나가는 골목인데, 그 지하 교차점에서
-    //  120도씩 꺾어야 해서 버스가 옹벽에 걸리거나 층을 놓쳐 땅 위로 튀어 올랐어요 (22번 동운로 → 동배마을길)
-    if (e.osm >= 5 && (Math.abs(e.ya || 0) > 1.2 || Math.abs(e.yb || 0) > 1.2) && !(e.osm === 5 && e.len >= 60 && Math.abs((e.ya || 0) - (e.yb || 0)) <= e.len * 0.055)) return Infinity;
+    if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2) && !(e.osm === 5 && e.len >= 60 && Math.abs((e.ya || 0) - (e.yb || 0)) <= e.len * 0.055)) return Infinity;
     // 🧗 턱(몇 m 사이에 2m 넘게 솟는 조각 — 위아래 길이 엇갈리는 자리 바로 옆에 땅 위 교차로가 붙어 비탈을 못 만든 곳)은 큰길이어도 지나가지 않아요:
     //  버스가 그 턱으로는 고가에 못 올라서고 다리 밑으로 들어가 교각 · 난간을 들이받았어요 (마을777번: 광암교 남쪽 끝 · 서암대로)
     { const dy = Math.abs((e.ya || 0) - (e.yb || 0)); if (dy >= 2 && dy >= e.len * 0.25) return Infinity; }
@@ -639,6 +637,9 @@ export function pathLinks(fromNode, toNode, opts = {}) {
       if (O === L.rev && (L.to.out.length > 1 || noDead)) continue; // 유턴 금지 (막다른 길도 노선은 금지)
       const oc = cost(O); if (oc === Infinity) continue;
       const dd = O.dir.x * L.dir.x + O.dir.z * L.dir.z;
+      // 지하차도 교차점(땅 밑)에서 골목끼리 90도 넘게 꺾는 길은 안 써요: 옹벽 사이라 버스가 못 돌고, 옹벽을 비켜 주면 층을 놓쳐 땅 위로 튀어 올랐어요 (22번 동운로 → 동배마을길).
+      //  (굴다리를 곧장 지나가는 시골길은 그대로 — 192번 삼태로)
+      if (dd < -0.05 && (L.to.y || 0) < -1.2 && L.edge.osm >= 5 && O.edge.osm >= 5) continue;
       const nc = c + oc + (dd < -0.7 || (opts.uCost && L.len < 32 && prev[li] >= 0 && W.links[prev[li]].dir.x * O.dir.x + W.links[prev[li]].dir.z * O.dir.z < -0.75) ? opts.uCost || 300 : dd < -0.2 ? 40 : 0) + (opts.tight && dd < 0.35 && O.edge.kind === 'alley' && L.edge.kind === 'alley' && O.edge.hw < 4.3 && L.edge.hw < 4.3 ? opts.tight : 0), oi = O.idx;
       if (mark[oi] !== st || nc < g[oi]) { mark[oi] = st; g[oi] = nc; prev[oi] = li; heap.push(nc + hOf(O), O); }
     }
@@ -682,7 +683,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a39';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a40';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);

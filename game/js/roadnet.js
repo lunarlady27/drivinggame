@@ -1066,6 +1066,10 @@ export function roadInfoAt(x, z, level) {
     if (s > e.len - e.cb) d += (s - (e.len - e.cb)) / (e.hw * 4);
     if (level === undefined && up) d += 0.6;
     if (level === 'hwy' && W.refY !== undefined) d += Math.abs(edgeY(e, s) - W.refY) * 0.3; // 여러 층 고가: 지금 높이와 가까운 길
+    if (level === 'hwy' && W.prefE === e && s >= 0 && s <= e.len) d -= 1.5; // 자율주행이 따라가는 길 먼저 (겹쳐 갈라지는 연결로 쪽 높이로 잘못 올라타지 않게)
+    else if (level === 'hwy' && !W.prefE && W.lastE && s >= 0 && s <= e.len) { // 직접 운전: 달리던 길은 그 길 안에 있는 동안 그대로, 갈라지는 곳에서는 차로 수가 같은 쪽(본선)이 먼저
+      const q = W.lastE; if (q === e) d -= 0.4; else if ((e.a === q.a || e.a === q.b || e.b === q.a || e.b === q.b) && e.fwd && q.fwd && e.fwd.n === q.fwd.n && e.fwd.n > 1) d -= 0.6;
+    }
     if (d < bd) { bd = d; best = { e, s, lat }; }
   }
   if (best) {

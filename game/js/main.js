@@ -724,7 +724,7 @@ function placePlayer(x, z, h, level = 'surface') {
   buildCorridorNear(x, z); buildRegionNear(x, z);
   P.sim.reset(x, z, h);
   P.sim.level = level;
-  W.refY = undefined;
+  W.refY = undefined; W.prefE = null; W.lastE = null;
   P.y = levelAt(x, z, level).y;
   if (P.onFoot) exitFoot(true);
   G.camHeading = h; G.lookYaw = 0; G.lookPitch = 0;
@@ -2142,6 +2142,17 @@ function updatePlay(dt) {
   }
   if (P.obj.tablet && !P.onFoot && P.obj.tablet.lay.l === 'around' && G.frame % (Q === 'low' ? 5 : 3) === 2 && G.td) { G.td.around = aroundData(P); P.obj.tablet.left(G.td); }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
+  // 자율주행 중에는 지금 따라가는 길이 내가 서 있는 층: 본선과 갈라지는 연결로가 한동안 겹쳐 있는 곳에서, 옆 연결로의 높이를 타고 올라가
+  //  그 연결로 난간을 시속 60km로 들이받았어요 (22번 동림나들목 — 본선 끝차로가 연결로와 겹침)
+  { let pe = null;
+    if (!P.onFoot && autod.on && autod.link) {
+      const L0 = autod.link; pe = L0.edge;
+      if ((sim.x - L0.from.x) * L0.dir.x + (sim.z - L0.from.z) * L0.dir.z > L0.len) { // 그 길 끝을 지났으면 다음에 갈 길
+        const rl = nav && nav.active && nav.route ? nav.route.links : G.mission && G.mission.route ? G.mission.route.links : null, i = rl ? rl.indexOf(L0) : -1;
+        if (i >= 0 && rl[i + 1]) pe = rl[i + 1].edge;
+      }
+    }
+    W.prefE = pe; }
   if (S.settings.realTime !== false && !G.demo && !G.stage && !G.shiftHour) { const d = new Date(); env.hour = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; } // 기본: 지금 실제 시각
   else env.hour = (env.hour + (dt * S.settings.timeSpeed) / 3600) % 24;
   S.world.hour = env.hour;
@@ -2460,6 +2471,7 @@ function updatePlay(dt) {
     G.roadT = 0.12;
     const prev = G.road;
     G.road = roadInfoAt(sim.x, sim.z, sim.level === 'hwy' ? 'hwy' : 'surface');
+    W.lastE = sim.level === 'hwy' && G.road ? G.road.edge : null; // 직접 운전할 때: 방금까지 달리던 고가 · 지하차도 길 (겹쳐 갈라지는 곳에서 층을 이어 가는 기준)
     checkViolations(prev, G.road);
     updateRoadHud();
   }
