@@ -5244,6 +5244,22 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const r = bend > 1.25 ? 12 : bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? Math.max(7, Math.min(14, mh + 5.5)) : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r + 4, buf);
       for (const k of buf) if (k.tag === 'barrier' && k.t === 2 && Math.hypot(k.cx - n.x, k.cz - n.z) < r + Math.min(k.hz, 4) && Math.abs((k.y || 0) - (n.y || 0)) < 1.3) k.low = true;
     }
+    // 다리 · 고가 위에서 옆길이 붙는 교차점: 그 옆길로 꺾는 큰 차가 난간 끝에 걸리지 않게, 교차점 둘레 난간은 그만큼 물려요
+    //  (광신대교 끝에서 유덕로로 내려가는 급한 우회전: 89번이 난간 앞에서 '앞이 막힘'으로 두 번 섰어요)
+    for (const n of W.nodes) {
+      if (!((n.y || 0) > 1) || n.edges.length < 3 || n.edges.some((e) => e.kind === 'highway' || e.kind === 'ic') || !n.edges.some((e) => e.kind === 'alley' || (e.osm >= 4 && e.ramp))) continue;
+      let mh = 0; for (const e of n.edges) mh = Math.max(mh, e.hw);
+      const r2 = Math.min(18, mh + 9.5); buf.length = 0; queryColliders(n.x, n.z, r2, buf);
+      for (const k of buf) {
+        if (k.tag !== 'barrier' || k.t !== 2 || k.cutN || Math.abs((k.y || 0) - n.y) > 1.3 || !n.edges.some((e) => e.id === k.eid)) continue;
+        for (const sg of [1, -1]) {
+          const ex = k.cx + k.sn * k.hz * sg, ez = k.cz + k.cs * k.hz * sg, d = Math.hypot(ex - n.x, ez - n.z); if (d >= r2) continue;
+          const c = r2 - d; k.cutN = true;
+          if (c >= k.hz * 2 - 1.2) k.low = true; else { k.hz -= c / 2; k.cx -= k.sn * (c / 2) * sg; k.cz -= k.cs * (c / 2) * sg; }
+          break;
+        }
+      }
+    }
   } catch (err) { console.warn('난간', err); }
   try { markCovered(); } catch (err) { console.warn('램프 옆 차로', err); }
   try { for (const z of W.zones) if (z.yard) clearGate(z); } catch (err) { console.warn('차고지 앞', err); }

@@ -420,7 +420,10 @@ export class AutoDrive {
         // 🧱 길에서 벗어나 있을 때: 지금 꺾는 대로 가면 벽 · 건물에 닿는지 (실제로 지나갈 호를 따라 확인)
         if (off > 0.8 && v > 0.3) {
           const kap = Math.tan(clamp(steer, -1, 1) * lim) / sim.wb, arc = []; let ax = sim.x, az = sim.z, ah = sim.heading;
-          for (let q = 0, far = P.len / 2 + 4 + v * 1.5; q <= far; q += 1.5) { arc.push({ x: ax, z: az }); ah += kap * 1.5; ax += Math.sin(ah) * 1.5; az += Math.cos(ah) * 1.5; }
+          // 호는 계획한 길에 다시 올라설 때까지만: 그 뒤로는 길을 따라가니까요 (위에서 길 자체는 이미 살폈어요).
+          //  예전엔 호를 끝까지 그대로 늘여서, 크게 돈 뒤 차로로 돌아가려고 꺾는 동안 길가 가로수가 '앞을 막았다'고 서 버렸어요 (89번 연계삼거리)
+          const pd = (x, z) => { let m = 1e9; for (let k = Math.max(0, bi - 1); k < Math.min(pts.length - 1, bi + 9); k++) { const px = pts[k].x, pz = pts[k].z, ux = pts[k + 1].x - px, uz = pts[k + 1].z - pz, l2 = ux * ux + uz * uz || 1, t = clamp(((x - px) * ux + (z - pz) * uz) / l2, 0, 1); m = Math.min(m, Math.hypot(x - px - ux * t, z - pz - uz * t)); } return m; };
+          for (let q = 0, far = P.len / 2 + 4 + v * 1.5; q <= far; q += 1.5) { arc.push({ x: ax, z: az }); if (q > 3 && pd(ax, az) < 0.6) break; ah += kap * 1.5; ax += Math.sin(ah) * 1.5; az += Math.cos(ah) * 1.5; }
           const w = scanPath(arc, 1, sim, P, [], null, { statics: true, maxS: P.len / 2 + 4 + v * 1.5 });
           if (w.gap < scan.gap) scan = w;
         }
