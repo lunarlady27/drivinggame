@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { clearAlong, trimBld, instLodTick, detailTick, terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
+import { clearParked, clearAlong, trimBld, instLodTick, detailTick, terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
 import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY, cluLay } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
@@ -3358,7 +3358,7 @@ function missionNav() {
   if (!key) { if (nav.auto) nav.stop(true); G.navKey = null; return; }
   // 차고지 근처에서 안내가 일찍 끝났는데 아직 못 들어갔으면 다시 안내 (자율주행이 길을 잃고 동네를 빙빙 돌지 않게)
   if (key === G.navKey && key.startsWith('bus:home') && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
-  if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
+  if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { clearParked(nav.route.links); const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
   if (key === G.navKey) return;
   G.navKey = key;
   dest.routeFn = routeFn;

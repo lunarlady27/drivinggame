@@ -2275,9 +2275,40 @@ const OVSET = new WeakSet(); // 위성사진 기반 건물 (Overture)
 const PARKC = new Map(); let PARK_N = 0;
 const PCAR_C = [0xf2f2f2, 0x1a1a1a, 0x9aa0a6, 0x2a3f6a, 0x6a1f1f, 0xd8d4c8, 0x3a3a3a, 0xbfc5cc, 0x355a3a, 0xe0b030];
 // 골목 주차 차 (가벼운 상자 모양 · 칸과 같이 만들고 지움)
+// 🚌 버스 노선이 지나는 좁은 길(골목)의 길가 주차 차를 치워요: 버스는 차로 가운데로만 가서, 세워 둔 차 옆을 못 비켜 가고 서 버려요
+//  (38번이 송산유원지 가는 길에서 열일곱 번 멈춘 곳). 아직 안 그린 지도 조각의 차는 안 그리고, 부딪힘 상자도 없애요.
+export function clearParked(links) {
+  let n = 0; const buf = [], gone = new Map();
+  for (const L of links || []) {
+    const e = L.edge; if (!e || !e.parked || e.busClear) continue; e.busClear = true;
+    buf.length = 0; queryColliders((e.a.x + e.b.x) / 2, (e.a.z + e.b.z) / 2, e.len / 2 + 6, buf);
+    for (const k of buf.slice()) {
+      if (k.tag !== 'parked' || k.gone) continue;
+      const s = (k.cx - e.a.x) * e.dir.x + (k.cz - e.a.z) * e.dir.z; if (s < -1 || s > e.len + 1) continue;
+      if (Math.abs((k.cx - e.a.x) * -e.dir.z + (k.cz - e.a.z) * e.dir.x) > e.hw + 0.6) continue;
+      k.gone = true; k.low = true; try { removeCollider(k); } catch (err) { k.hx = k.hz = 0.001; }
+      const ck = Math.floor(k.cx / 1000) * 100000 + Math.floor(k.cz / 1000);
+      for (const p of PARKC.get(ck) || []) if (!p.gone && Math.abs(p.x - k.cx) < 0.2 && Math.abs(p.z - k.cz) < 0.2) { p.gone = true; let g = gone.get(ck); if (!g) gone.set(ck, g = []); g.push({ x: p.x, z: p.z, ux: Math.sin(p.ang), uz: Math.cos(p.ang) }); }
+      n++;
+    }
+  }
+  // 이미 그려 둔 지도 조각에 있던 차는 땅 밑으로 내려 안 보이게 (부딪힘 상자만 없애면 '지나갈 수 있는 유령 차'가 남아요)
+  if (gone.size) {
+    const sink = (a, ox, oz, list) => { let ch = false; for (let i = 0; i + 2 < a.length; i += 3) { const x = a[i] + ox, z = a[i + 2] + oz; for (const g of list) { const dx = x - g.x, dz = z - g.z; if (dx > 3 || dx < -3 || dz > 3 || dz < -3) continue; if (Math.abs(dx * g.ux + dz * g.uz) < 2.6 && Math.abs(dx * g.uz - dz * g.ux) < 1.1 && a[i + 1] > -5) { a[i + 1] = -30; ch = true; break; } } } return ch; };
+    for (const c of BG.cells) {
+      const list = gone.get(Math.floor(c.cx / 1000) * 100000 + Math.floor(c.cz / 1000)); if (!list) continue;
+      try {
+        if (c.acc && c.acc[6] && c.acc[6].pos) sink(c.acc[6].pos, 0, 0, list);
+        for (const m of c.meshes || []) { if (m.material !== BG.mats[6]) continue; const P = m.geometry.attributes.position; if (sink(P.array, m.position.x, m.position.z, list)) { P.needsUpdate = true; m.geometry.computeBoundingSphere(); } }
+      } catch (err) { /* 무시 */ }
+    }
+  }
+  W.parkCleared = (W.parkCleared || 0) + n; return n;
+}
 function cellParked(c, A) {
   const list = PARKC.get(Math.floor(c.cx / 1000) * 100000 + Math.floor(c.cz / 1000)); if (!list) return;
   for (const p of list) {
+    if (p.gone) continue;
     const ux = Math.sin(p.ang), uz = Math.cos(p.ang), lx = uz, lz = -ux;
     const y0 = levelAt(p.x, p.z, 0.5).y;
     const P = (a, l, y) => [p.x + ux * a + lx * l, y0 + y, p.z + uz * a + lz * l];
@@ -3468,6 +3499,8 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         // 다른 (같은 높이) 길과 합쳐지는 곳은 벽을 비움
         const qa = EP(e, ss, sg * (e.hw + 0.45)), qb = EP(e, ee, sg * (e.hw + 0.45)), ym2 = edgeY(e, mm);
         if (onAnyRoad(q.x, q.z, e, 0.25, true, ym2) || onAnyRoad(qa.x, qa.z, e, 0.25, true, ym2) || onAnyRoad(qb.x, qb.z, e, 0.25, true, ym2)) continue;
+        // 같은 교차점에서 합쳐지는 땅 위 큰길의 차로 안으로 옹벽이 들어가는 곳도 비움 (지하차도에서 올라온 연결로가 본선에 붙는 곳 — 38번이 상무대로에서 벽을 긁던 자리)
+        if ([q, qa, qb].some((pt) => { for (const nd of [e.a, e.b]) for (const f of nd.edges) { if (f === e || f.elevated || f.ramp || f.sunken) continue; const fs = (pt.x - f.a.x) * f.dir.x + (pt.z - f.a.z) * f.dir.z; if (fs < 0 || fs > f.len) continue; if (Math.abs((pt.x - f.a.x) * -f.dir.z + (pt.z - f.a.z) * f.dir.x) < f.hw - 0.3) return true; } return false; })) continue;
         obox(stat, mats.concrete, q.x, q.z, e.heading, 0.5, seg + 0.05, yLo, covered ? -1.15 : 0.95);
         const k = addOB(q.x, q.z, 0.3, seg / 2, e.heading, 'barrier'); k.lvl = 'hwy'; k.eid = e.id; k.y = edgeY(e, mm);
       }
@@ -5335,6 +5368,7 @@ W.gjRegister = (id) => {
   // 나중에 불러온 노선의 정류장에도 정류장 지붕 · 의자 · 표지판을 세워요 (태블릿에서 정류장이 안 보이던 문제)
   else if (W.buildShelter) for (const st of W.stops) { if (!st.name) st.name = stopNameFor(st.link); if (!st.sheltered) { try { W.buildShelter(st); } catch (e) { /* 무시 */ } st.sheltered = true; } }
   rtDirty = true;
+  if (R && id === W.liteRoute) { try { clearParked(R.links); } catch (e) { /* 무시 */ } } // 지금 몰 노선: 지도 조각을 그리기 전에 골목 주차 차부터 치워요
   return R;
 };
 W.gjSave = () => rtSave();
