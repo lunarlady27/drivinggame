@@ -393,7 +393,7 @@ export class Nav {
       const cEnd = c + this.linkCost(L, mode);
       for (const O of L.to.out) {
         if (O === L.rev && L.to.out.length > 1) continue;
-        if (O.edge.osm >= 5 && (O.edge.ya > 1.2 || O.edge.yb > 1.2)) continue; // 다리 끝에 붙어 공중으로 올라간 골목은 안내하지 않아요 (그 위에서 차가 층을 못 잡아요)
+        if (O.edge.osm >= 5 && (O.edge.ya > 1.2 || O.edge.yb > 1.2)) { const dy = Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)); if (!(O.edge.len < 15 && dy >= O.edge.len * 0.3) && !(O.edge.osm === 5 && O.edge.len >= 60 && dy <= O.edge.len * 0.055)) continue; } // 다리 끝에 붙어 공중으로 올라간 골목은 안내하지 않아요 (그 위에서 차가 층을 못 잡아요)
         const nc = cEnd + this.turnCost(turnOf(L, O), mode) + uT(prev.get(L), L, O);
         if (!g.has(O) || nc < g.get(O)) { g.set(O, nc); prev.set(O, L); open.push(nc + hOf(O), O); }
       }

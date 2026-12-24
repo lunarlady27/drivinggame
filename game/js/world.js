@@ -598,7 +598,15 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     if ((k === 'highway' || k === 'ic') && !opts.hwy) return Infinity;
     // 다리 끝 교차점에 붙어 덩달아 공중으로 올라간 골목(1.2m 넘게)은 길 찾기에서 빼요:
     //  차가 그 위에서 층을 못 잡아 다리 밑 교각에 걸려 서 버려요 (197번이 도산동 차고지로 돌아가다 멈춘 곳)
-    if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2)) return Infinity;
+    //  단, 땅에서 다리 끝까지 완만하게(5.5% 이하 · 60m 넘게) 올라가는 이름 있는 길은 진짜 오르막길이라 그대로 써요
+    //  (유덕로: 광신대교 끝으로 올라가는 길 — 이걸 막았더니 89번이 덕흥삼거리 · 유덕교차로 쪽 정류장 3곳을 빼고 5km를 돌았어요)
+    //  + 다리 끝과 바로 옆 땅 위 교차로를 잇는 몇 m짜리 턱(높이만 다르고 사실은 같은 교차로)은 조금 비싸게만 쳐요
+    //  (광암교: 이 턱을 막았더니 마을777번이 다리를 못 건너고 2km씩 두 번 돌았어요)
+    if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2)) {
+      const dy = Math.abs((e.ya || 0) - (e.yb || 0));
+      if (e.len < 15 && dy >= e.len * 0.3) return L.len * OSMW[e.osm] + 150;
+      if (!(e.osm === 5 && e.len >= 60 && dy <= e.len * 0.055)) return Infinity;
+    }
     if (e.osm !== undefined) return L.len * (e.busRd ? 1.3 : OSMW[e.osm]) + (L.to.signal ? 12 : 0);
     let c = L.len * (L.n >= 3 ? 0.8 : L.n === 2 ? 1 : k === 'alley' ? 2.4 : 1.35);
     if (k === 'mountain') c *= 1.2;
@@ -673,7 +681,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a34';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a36';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
