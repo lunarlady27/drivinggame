@@ -594,7 +594,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
       if (O === L.rev && (L.to.out.length > 1 || noDead)) continue; // 유턴 금지 (막다른 길도 노선은 금지)
       const oc = cost(O); if (oc === Infinity) continue;
       const dd = O.dir.x * L.dir.x + O.dir.z * L.dir.z;
-      const nc = c + oc + (dd < -0.7 || (opts.uCost && L.len < 32 && prev[li] >= 0 && W.links[prev[li]].dir.x * O.dir.x + W.links[prev[li]].dir.z * O.dir.z < -0.75) ? opts.uCost || 300 : dd < -0.2 ? 40 : 0), oi = O.idx;
+      const nc = c + oc + (dd < -0.7 || (opts.uCost && L.len < 32 && prev[li] >= 0 && W.links[prev[li]].dir.x * O.dir.x + W.links[prev[li]].dir.z * O.dir.z < -0.75) ? opts.uCost || 300 : dd < -0.2 ? 40 : 0) + (opts.tight && dd < 0.35 && O.edge.kind === 'alley' && L.edge.kind === 'alley' && O.edge.hw < 4.3 && L.edge.hw < 4.3 ? opts.tight : 0), oi = O.idx;
       if (mark[oi] !== st || nc < g[oi]) { mark[oi] = st; g[oi] = nc; prev[oi] = li; heap.push(nc + hOf(O), O); }
     }
     if (++n > maxN) break;
@@ -637,7 +637,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a18';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a20';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -752,7 +752,11 @@ function linksFromStops(list0, step = 1, keep = []) {
     if (A.to === B.from && B !== A.rev) return [];
     const o = { prev: A, goal: B, noDead: true, maxCost: far ? far * 2.6 + 1600 : Infinity };
     // 막다른 곳(차고지 · 회차지)에서만 어쩔 수 없이 돌아 나오기
-    const p = pathLinks(A.to, B.to, o) || pathLinks(A.to, B.to, { ...o, noDead: false, hwy: true });
+    let p = pathLinks(A.to, B.to, o) || pathLinks(A.to, B.to, { ...o, noDead: false, hwy: true });
+    if (p && p.length > 4) { // 버스가 못 도는 집 사이 골목으로 뺑 도는 길이면(좁은 모퉁이 세 번 넘게), 조금 멀어도 큰길로
+      let q = 0; for (let i = 0; i < p.length; i++) { const a = i ? p[i - 1] : A, b = p[i]; if (a.edge.kind === 'alley' && b.edge.kind === 'alley' && a.edge.hw < 4.3 && b.edge.hw < 4.3 && a.dir.x * b.dir.x + a.dir.z * b.dir.z < 0.35) q++; }
+      if (q >= 3) { const t = pathLinks(A.to, B.to, { ...o, tight: 900, maxCost: plen(p) * 2.6 + 6500 }); if (t && plen(t) < plen(p) + 2600) p = t; }
+    }
     return p ? p.slice(0, -1) : null;
   };
   // 정류장마다 후보 차선(양방향) 중, 앞뒤 정류장과 가장 자연스럽게 이어지는 조합 (비터비)
@@ -1316,6 +1320,22 @@ export function clearAlong(lines, rT, rP, all = false) {
     if (ch) m.instanceMatrix.needsUpdate = true;
   }
   instBack(); return cut.length;
+}
+// 좁은 골목 모퉁이: 버스가 도는 길에 걸리는 건물 충돌 상자만 조금(1.4m까지) 깎아요 (그림은 그대로 · 벽에 아슬아슬하게 붙어 도는 느낌)
+export function trimBld(lines, need = 1.55, cap = 1.4) {
+  const buf = [], o0 = new Map(); let n = 0;
+  for (const p of lines) for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[Math.min(i + 1, p.length - 1)], l = Math.hypot(b.x - a.x, b.z - a.z), m = Math.max(1, Math.ceil(l / 1.2));
+    for (let j = 0; j < m; j++) {
+      const x = a.x + (b.x - a.x) * j / m, z = a.z + (b.z - a.z) * j / m; buf.length = 0; queryColliders(x, z, 3, buf);
+      for (const k of buf) {
+        if (k.tag !== 'bld' || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (d >= need || (eu < -0.3 && ev < -0.3)) continue;
+        const used = o0.get(k) || 0, c = Math.min(need - Math.max(0, Math.max(eu, ev)), cap - used); if (c <= 0.02) continue; o0.set(k, used + c); n++;
+        if (ev > eu) { if (k.hx < c) continue; const s = Math.sign(v) * c / 2; k.hx -= c / 2; k.cx -= k.cs * s; k.cz += k.sn * s; } else { if (k.hz < c) continue; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; }
+      }
+    }
+  }
+  return n;
 }
 // 신호 기둥(과 가로로 뻗은 팔)을 조금 옮기기
 function movePoles(mv) {

@@ -688,6 +688,7 @@ function unstick(dt, P, sim) {
   const ux = G.unstickX, again = ux && Math.hypot(sim.x - ux.x, sim.z - ux.z) < 70, wall = ld && ld.kind === 'wall';
   if (k.t < (again ? 22 : wall ? 55 : 100)) return;
   k.t = again ? 5 : 40;
+  (G.unstickLog || (G.unstickLog = [])).push([sim.x | 0, sim.z | 0, +sim.heading.toFixed(2), autod.status, ld && ld.kind, w && w.tag, autod.yard ? 'yard' : '']);
   if (autod.yard) { // 차고지 안에서 끼었으면: 나가는 길은 찻길 끝차로로, 들어오는 길은 세우는 칸으로
     const Y = autod.yard, e = Y.pts[Y.pts.length - 1], b = Y.pts[Math.max(0, Y.pts.length - 3)], h = Math.atan2(e.x - b.x, e.z - b.z); placePlayer(e.x, e.z, h, sim.level); sim.vl = 0; k.x = e.x; k.z = e.z; k.t = 0; for (const a of traffic.cars) if (a.active && Math.hypot(a.x - e.x, a.z - e.z) < P.len) a.ghost = a.pass = 9;
     toast('🛟 꼼짝 못 하게 끼어서 차로 가운데로 옮겨 드렸어요', 'info', 2600); G.unstickN = (G.unstickN || 0) + 1; return;
@@ -2243,6 +2244,7 @@ function updatePlay(dt) {
         const qx = a.x + a.fx * off, qz = a.z + a.fz * off, ct = sim.contact(qx, qz, a.wid / 2); if (!ct) continue;
         const va = a.v * (a.fx * ct.nx + a.fz * ct.nz); // 그 차가 나에게 다가오는 빠르기
         if (va > ct.vn + 0.1 || ct.vn < 0.25) { a.v = 0; a.hitT = (a.hitT || 0) + dt; if (a.hitT > 1.2) { a.ghost = a.pass = 3; a.hitT = 0; } break; } // 그 차가 와서 닿은 것: 내 차는 안 밀리고, 그 차가 서요
+        if (autod.on && a.v < 0.5 && Math.abs(sim.vl) < 5.5 && Math.abs(ct.nx * Math.cos(sim.heading) - ct.nz * Math.sin(sim.heading)) > 0.72) { a.ghost = a.pass = 2.5; break; } // 자율주행이 천천히 돌다가 선 차 옆구리를 스칠 때: 툭 치지 않고 비켜 지나가요
         const imp = sim.pushFrom(qx, qz, a.wid / 2); // 내가 가서 부딪힌 것
         if (imp > 0) { impact = Math.max(impact, imp); a.v = 0; }
       }
