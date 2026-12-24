@@ -150,7 +150,7 @@ export class BusRouteMission {
         const sharp = []; for (let k = 0; k + 1 < R.links.length; k++) { const A = R.links[k], B = R.links[k + 1], a = Math.abs(angDiff(A.heading, B.heading)); if (a > 1.7 && a < 2.5 && B !== A.rev) sharp.push(A.to); }
         const S = sharp.length ? T.filter((t) => sharp.some((n) => t.some((q) => Math.abs(q.x - n.x) < 9 && Math.abs(q.z - n.z) < 9))) : [];
         if (S.length) clearAlong(S, 3.6, 2.8, false, 4.8);
-        clearAlong(T, 2.7, 2.1); R._trim = trimBld(T, 1.75, 1.9); clearAlong(hairpins(R.links), 5.5, 5); } catch (e) { console.warn('모퉁이', e); } }
+        clearAlong(T, 2.7, 2.1, false, 3.2); /* 모퉁이 신호등 기둥은 버스 지나는 선에서 3.2m 밖으로 (2.7m로는 살짝 스치는 곳이 있었어요: 36번 운암동) */ R._trim = trimBld(T, 1.75, 1.9); clearAlong(hairpins(R.links), 5.5, 5); } catch (e) { console.warn('모퉁이', e); } }
     const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
     let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)
