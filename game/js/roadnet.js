@@ -112,13 +112,27 @@ const GJ_HOLES = [
   [16388, 812, 16360, 735, 3], // 삼도로 → 영광로 광주 쪽 차로 (82m): 돌아오는 길이 큰길로 올라가는 곳
   [15720, -4517, 15730, -4595, 4], // 대덕마을 들머리 (78m): 96번이 대덕마을 · 학동마을로 못 들어가던 곳
 ];
+const GJ_RINGS = [[-3950, -1466, 10.4], [-4710, -807, 12.3], [24, -3636, 10.5]]; // [가운데 x, z, 반지름]
 export function patchHoles(map) {
   if (!map || !map.nodes || !map.ways || map._holes) return map;
   const N = map.nodes, deg = new Int32Array(N.length); for (const w of map.ways) { deg[w[2]]++; deg[w[3]]++; }
   const near = (x, z) => { let bi = -1, bd = 10; for (let i = 0; i < N.length; i++) { if (!deg[i]) continue; const d = Math.abs(N[i][0] - x) + Math.abs(N[i][1] - z); if (d < bd) { bd = d; bi = i; } } return bi; };
   const add = [];
   for (const [x1, z1, x2, z2, cls] of GJ_HOLES) { const a = near(x1, z1), b = near(x2, z2); if (a >= 0 && b >= 0 && a !== b && !map.ways.some((w) => (w[2] === a && w[3] === b) || (w[2] === b && w[3] === a))) add.push([cls, 0, a, b, [], -1]); }
-  return { ...map, ways: add.length ? map.ways.concat(add) : map.ways, _holes: true };
+  // 🔄 회전교차로인데 지도 자료에 일방통행 표시가 빠진 작은 고리: 실제처럼 반시계 방향 일방통행으로
+  //  (조선대 정문 앞 고리를 59번이 시계 방향(안쪽)으로 돌다가 못 돌고 화단으로 올라갔어요)
+  let ways = map.ways;
+  for (const [cx, cz, r] of GJ_RINGS) {
+    const on = (p) => Math.abs(Math.hypot(p[0] - cx, p[1] - cz) - r) < r * 0.5;
+    ways = ways.map((w) => {
+      const A = N[w[2]], B = N[w[3]]; if (!A || !B || (w[1] & 8) || !on(A) || !on(B) || (w[4] || []).some((m) => !on(m))) return w;
+      const P = [A, ...(w[4] || []), B]; let cr = 0; for (let i = 1; i < P.length; i++) cr += (P[i - 1][0] - cx) * (P[i][1] - cz) - (P[i - 1][1] - cz) * (P[i][0] - cx);
+      if (Math.abs(cr) < r * 2) return w; // 고리를 가로지르는 조각이 아니라 고리를 따라가는 조각만
+      // 우리 좌표(+x 서쪽)에서 실제 반시계 = 가운데가 진행 방향 왼쪽 = 외적이 음수
+      return cr < 0 ? [w[0], w[1] | 8, w[2], w[3], w[4], w[5]] : [w[0], w[1] | 8, w[3], w[2], (w[4] || []).slice().reverse(), w[5]];
+    });
+  }
+  return { ...map, ways: add.length ? ways.concat(add) : ways, _holes: true };
 }
 function ingestOSM(map, reg) {
   map = splitTees(map);

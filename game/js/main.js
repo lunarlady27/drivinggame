@@ -2338,8 +2338,11 @@ function updatePlay(dt) {
         const va = a.v * (a.fx * ct.nx + a.fz * ct.nz); // 그 차가 나에게 다가오는 빠르기
         if (va > ct.vn + 0.1 || ct.vn < 0.25) { a.v = 0; a.hitT = (a.hitT || 0) + dt; if (a.hitT > 1.2) { a.ghost = a.pass = 3; a.hitT = 0; } break; } // 그 차가 와서 닿은 것: 내 차는 안 밀리고, 그 차가 서요
         if (autod.on && a.v < 0.5 && Math.abs(sim.vl) < 5.5 && ((a.link && a.link.edge.kind === 'alley') || Math.abs(ct.nx * Math.cos(sim.heading) - ct.nz * Math.sin(sim.heading)) > 0.72)) { a.ghost = a.pass = 2.5; break; } // 자율주행이 천천히 돌다가 선 차 옆구리를 스칠 때: 툭 치지 않고 비켜 지나가요
+        // 겹쳐 있어도 그 차가 나보다 빨리 멀어지는 중이면 부딪힌 게 아니에요
+        //  (막힌 줄을 풀려고 비켜 지나가던 차가 달리는 내 버스를 뒤에서 뚫고 앞으로 나갈 때, 내가 그 차를 내 속도 그대로 들이받은 것으로 쳤어요 — 세기 6)
+        const close = ct.vn + va; if (close < 0.3) continue;
         const imp = sim.pushFrom(qx, qz, a.wid / 2); // 내가 가서 부딪힌 것
-        if (imp > 0) { impact = Math.max(impact, imp); a.v = 0; }
+        if (imp > 0) { impact = Math.max(impact, Math.min(imp, close)); a.v = 0; } // 세기는 서로 다가가던 빠르기만큼 (같은 쪽으로 달리던 앞차를 살짝 받은 것은 약하게)
       }
     }
     if (mp.active) for (const a of mp.agents()) {

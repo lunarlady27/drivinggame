@@ -153,6 +153,9 @@ export class AutoDrive {
     let K = L, sum = 0, mid = 0, N = null; const rk = this.rk;
     for (let q = 0; q < 5; q++) { if (K === goal && K !== L) break; const nx = this.nextLink(K, nav); if (!nx || (K.to.signal && !(K.from.signal && K.len < 32) && (K !== L || signalState(L.to, L.axis, simT)[angDiff(L.heading, nx.heading) > 0.5 ? 'l' : 's'] !== 'G')) || nx.edge.elevated || nx.edge.ramp) break; sum += angDiff(K.heading, nx.heading); if (Math.abs(sum) > 2.3) { N = nx; break; } mid += nx.len; if (mid > 46) break; K = nx; }
     if (N && N.len < 26 && N !== goal && !N.to.signal) { const nx = this.nextLink(N, nav), t = nx ? angDiff(N.heading, nx.heading) : 0; if (nx && t * sum > 0 && Math.abs(t) > 0.9 && Math.abs(sum + t) < 5 && !nx.edge.elevated && !nx.edge.ramp) { N = nx; sum += t; } } // 돌아 나온 곳이 버스보다 짧은 길이고 바로 또 꺾으면, 그 다음 길까지 한 번에 크게 돌아요
+    // 🔄 작은 회전교차로 · 회차 고리를 돌아 '오던 길의 맞은편 차로'로 다시 나가는 곳: 고리 안에서 끝내지 않고 나가는 길까지 한 번에 크게 돌아요
+    //  (조선대 정문 앞 고리: 반지름 10m라 버스가 고리 조각을 하나씩 따라가면 마지막에 나가는 길로 못 꺾고 화단으로 밀려났어요)
+    if (N && N.len < 26 && N !== goal && !N.to.signal) { const nx = this.nextLink(N, nav); if (nx && nx === L.rev && !nx.edge.elevated && !nx.edge.ramp) { sum += angDiff(N.heading, nx.heading); N = nx; } }
     this.rk = rk; if (!N) { if (!L.to.signal) this.loopL = L; return false; }
     this.loopL = L;
     const R = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.04, a = { x: sim.x, z: sim.z, h: sim.heading }; let best = null;

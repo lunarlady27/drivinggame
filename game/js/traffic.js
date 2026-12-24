@@ -421,12 +421,14 @@ export class Traffic {
       if (jl > 0.3 && !(a.hk > 0) && !(a.go > 0)) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025); vDes *= Math.max(0.05, 1 - jl * 1.1 * (0.55 + 0.45 * (1 - wave))); }
     }
     let gap = 1e9, lv = 0;
-    const ld = a.ghost > 0 ? { gap: 1e9, v: 0 } : this.leader(a);
+    // 비켜 지나가는 중(ghost)에는 서 있는 것만 뚫고 가요 — '달리고 있는' 앞차(내 버스 포함)는 보통 때처럼 따라감
+    //  (예전엔 앞을 아예 안 봐서, 뒤에서 온 버스가 달리는 내 버스를 그대로 뚫고 지나갔어요)
+    let ld = this.leader(a); if (a.ghost > 0 && !(ld.who && ld.v > 1.5 && ld.gap < 60)) ld = { gap: 1e9, v: 0 };
     gap = ld.gap; lv = ld.v;
     let meB = false, atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
     a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
     // 내 차 옆을 비켜 지나가던 차는 다 지나갈 때까지 (빨간불이라고 내 버스와 겹친 채 멈추지 않게)
-    const P0 = this.pl; let overMe = false; if ((a.ghost > 0 || a.pass > 0) && P0) { const dx = a.x - P0.x, dz = a.z - P0.z, h = P0.heading ?? Math.atan2(P0.fx || 0, P0.fz || 1), s0 = Math.sin(h), c0 = Math.cos(h); if (Math.abs(dx * s0 + dz * c0) < (P0.len + a.len) / 2 + 0.6 && Math.abs(dx * c0 - dz * s0) < ((P0.wid || 2.4) + a.wid) / 2) { overMe = true; a.ghost = Math.max(a.ghost, 0.6); if ((P0.v || 0) < 3) a.om = true; } } if (!overMe) a.om = false; // om: 겹쳐 비켜 지나가는 중 → 내가 다시 달려도 떨어질 때까지 안 부딪힌 것으로
+    const P0 = this.pl; let overMe = false; if ((a.ghost > 0 || a.pass > 0) && P0) { const dx = a.x - P0.x, dz = a.z - P0.z, h = P0.heading ?? Math.atan2(P0.fx || 0, P0.fz || 1), s0 = Math.sin(h), c0 = Math.cos(h); if (Math.abs(dx * s0 + dz * c0) < (P0.len + a.len) / 2 + 0.6 && Math.abs(dx * c0 - dz * s0) < ((P0.wid || 2.4) + a.wid) / 2) { overMe = true; a.ghost = Math.max(a.ghost, 0.6); a.om = true; } } if (!overMe) a.om = false; // om: 겹쳐 비켜 지나가는 중 → 내가 다시 달려도 떨어질 때까지 안 부딪힌 것으로
 
     if (a.state === 'road') {
       const toEnd = L.s1 - a.s;

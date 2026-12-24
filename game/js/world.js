@@ -599,7 +599,7 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     // 다리 끝 교차점에 붙어 덩달아 공중으로 올라간 골목(1.2m 넘게)은 길 찾기에서 빼요:
     //  차가 그 위에서 층을 못 잡아 다리 밑 교각에 걸려 서 버려요 (197번이 도산동 차고지로 돌아가다 멈춘 곳)
     if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2)) return Infinity;
-    if (e.osm !== undefined) return L.len * OSMW[e.osm] + (L.to.signal ? 12 : 0);
+    if (e.osm !== undefined) return L.len * (e.busRd ? 1.3 : OSMW[e.osm]) + (L.to.signal ? 12 : 0);
     let c = L.len * (L.n >= 3 ? 0.8 : L.n === 2 ? 1 : k === 'alley' ? 2.4 : 1.35);
     if (k === 'mountain') c *= 1.2;
     return c;
@@ -673,7 +673,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a32';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a34';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -828,6 +828,35 @@ export function registerRoute(R0) {
   }
   return finishRoute(R0, loop, links, R0.type === 'seat' && stops.length > 2 ? [stops[0], stops[stops.length - 1]] : stops);
 }
+// 🚌 버스 길 표시: 지도 자료에는 '단지 안 길 · 샛길(6등급)'로 들어와 있지만 실제 정류장이 바로 그 길 위에 있고 다른 길은 한 블록 건너인 곳.
+//  (광산구 산월로 — 봉산중 · 무양서원 · 보훈병원후문 … 20여 개 노선. 예전엔 이런 길을 피해 옆 골목으로 블록을 빙 돌았고,
+//   그 골목 모퉁이에서 버스가 건물에 걸려 섰어요 — 40번 무양서원)
+function markBusRoads(db) {
+  const hit = [];
+  for (const q of db) {
+    const x = q[1], z = q[2]; let bs = Infinity, be = null, bo = Infinity; const seen = new Set();
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const e of edgesNear(x + dx * 45, z + dz * 45)) {
+      if (seen.has(e)) continue; seen.add(e);
+      if (e.kind === 'highway' || e.kind === 'ic') continue;
+      const d = segDist(x, z, e.a.x, e.a.z, e.b.x, e.b.z);
+      if (e.kind === 'alley' && e.osm >= 6) { if (d < bs) { bs = d; be = e; } } else if (d < bo) bo = d;
+    }
+    if (be && bs < 16 && bo > bs + 14 && !be.busRd) { be.busRd = true; hit.push(be); }
+  }
+  // 표시된 조각 사이를 곧게 잇는 조각들도 같은 버스 길 (정류장이 없는 조각, 600m까지)
+  for (const e0 of hit) for (const n0 of [e0.a, e0.b]) {
+    const chain = []; let n = n0, pe = e0, len = 0;
+    while (len < 600) {
+      const o0 = pe.a === n ? pe.b : pe.a, l0 = Math.hypot(n.x - o0.x, n.z - o0.z) || 1, ux = (n.x - o0.x) / l0, uz = (n.z - o0.z) / l0;
+      let best = null, bd = 0.9;
+      for (const e of n.edges || []) { if (e === pe || e.kind !== 'alley' || !(e.osm >= 6)) continue; const o = e.a === n ? e.b : e.a, l = Math.hypot(o.x - n.x, o.z - n.z) || 1, dot = ((o.x - n.x) * ux + (o.z - n.z) * uz) / l; if (dot > bd) { bd = dot; best = e; } }
+      if (!best) break;
+      if (best.busRd) { for (const c of chain) c.busRd = true; break; }
+      chain.push(best); len += best.len; n = best.a === n ? best.b : best.a; pe = best;
+    }
+  }
+  W.busRdN = W.edges.reduce((a, e) => a + (e.busRd ? 1 : 0), 0);
+}
 // 실제 정류장 자리마다 그 정류장을 오른쪽에 두고 지나는 차선 → 차례로 이어 순환 노선
 function stopLinksAt(x, z, R = 70, all = false, svcOk = true) {
   let c = [];
@@ -836,7 +865,7 @@ function stopLinksAt(x, z, R = 70, all = false, svcOk = true) {
     if (seen.has(e)) continue; seen.add(e);
     // 동네 안 정류장(지선 · 마을버스)은 주택가 길(골목 5등급)에도 있어요 — 단지 안 길 · 샛길(6)은 다른 길이 없고 정류장이 바로 그 길 위일 때만
     if (e.kind === 'highway' || e.kind === 'ic' || e.len < 16) continue;
-    const svc = e.kind === 'alley' && e.osm >= 6;
+    const svc = e.kind === 'alley' && e.osm >= 6 && !e.busRd;
     for (const L of [e.fwd, e.bwd]) {
       if (!L) continue;
       const d0 = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z); if (d0 > R) continue;
@@ -846,7 +875,7 @@ function stopLinksAt(x, z, R = 70, all = false, svcOk = true) {
       const d = d0 + (e.elevated && !low ? 15 : 0);
       if (d > R) continue;
       const side = (x - L.from.x) * L.right.x + (z - L.from.z) * L.right.z;
-      (svc ? sv : c).push({ L, d, sc: d + (side < -1 ? 60 : 0) + (e.kind === 'alley' ? 25 : 0) + (svc ? 30 : 0), wrong: side < -1, svc });
+      (svc ? sv : c).push({ L, d, sc: d + (side < -1 ? 60 : 0) + (e.kind === 'alley' && !e.busRd ? 25 : 0) + (svc ? 30 : 0), wrong: side < -1, svc });
     }
   }
   if (!c.length && R < 130) { const w = stopLinksAt(x, z, 130, all, false); if (w.length) return w; } // 정류장 좌표가 길에서 조금 먼 경우
@@ -861,7 +890,7 @@ W._pathLinks = (a, b, o) => pathLinks(a, b, o); // (검사용)
 function linksFromStops(list0, step = 1, keep = [], open = false) {
   // 정류장이 많으면 길 찾기는 몇 개 건너 한 번씩 (기점 · 종점 · 꺾이는 곳은 꼭 포함)
   const list = step > 1 ? list0.filter((q, i) => i === 0 || i === list0.length - 1 || keep.includes(i) || i % step === 0) : list0;
-  const plen = (p) => p.reduce((a, L) => a + L.len, 0), pw = (p) => p.reduce((a, L) => a + L.len * (L.edge.kind === 'alley' ? 1.8 : 1), 0); // 고를 때는 골목을 더 멀게 쳐요
+  const plen = (p) => p.reduce((a, L) => a + L.len, 0), pw = (p) => p.reduce((a, L) => a + L.len * (L.edge.kind === 'alley' && !L.edge.busRd ? 1.8 : 1), 0); // 고를 때는 골목을 더 멀게 쳐요
   // 앞 정류장 차선 A → 다음 정류장 차선 B: B로 들어가는 길까지 (중간 어디에서도 유턴 X, 막다른 골목에서 되돌기 X)
   const join = (A, B, far = 0) => {
     if (A === B) return [];
@@ -899,7 +928,7 @@ function linksFromStops(list0, step = 1, keep = [], open = false) {
     }
     if (!C.length) { skip++; skipN.push(nm + ':far'); continue; }
     const big = C.some((c) => c.L.edge.kind !== 'alley' && c.d < 45); // 큰길 정류장이 뒷골목에 붙지 않게
-    const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0) + (big && c.L.edge.kind === 'alley' ? 90 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
+    const emit = C.map((c) => c.d * 8 + (c.wrong ? 110 : 0) + (big && c.L.edge.kind === 'alley' && !c.L.edge.busRd ? 90 : 0)); // 정류장 반대편 차선이면 조금 감점 (블록을 빙 돌 정도는 아님)
     if (!layers.length) { layers.push({ C, cost: emit, back: C.map(() => -1), seg: C.map(() => null), x, z }); continue; }
     const step = (P) => {
       const cost = [], back = [], seg = [];
@@ -3522,8 +3551,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
         if (onAnyRoad(q.x, q.z, e, 0.25, true, ym2) || onAnyRoad(qa.x, qa.z, e, 0.25, true, ym2) || onAnyRoad(qb.x, qb.z, e, 0.25, true, ym2)) continue;
         // 같은 교차점에서 합쳐지는 땅 위 큰길의 차로 안으로 옹벽이 들어가는 곳도 비움 (지하차도에서 올라온 연결로가 본선에 붙는 곳 — 38번이 상무대로에서 벽을 긁던 자리)
         if ([q, qa, qb].some((pt) => { for (const nd of [e.a, e.b]) for (const f of nd.edges) { if (f === e || f.elevated || f.ramp || f.sunken) continue; const fs = (pt.x - f.a.x) * f.dir.x + (pt.z - f.a.z) * f.dir.z; if (fs < 0 || fs > f.len) continue; if (Math.abs((pt.x - f.a.x) * -f.dir.z + (pt.z - f.a.z) * f.dir.x) < f.hw - 0.3) return true; } return false; })) continue;
-        obox(stat, mats.concrete, q.x, q.z, e.heading, 0.5, seg + 0.05, yLo, covered ? -1.15 : 0.95);
-        const k = addOB(q.x, q.z, 0.3, seg / 2, e.heading, 'barrier'); k.lvl = 'hwy'; k.eid = e.id; k.y = edgeY(e, mm);
+        // 넓은 교차점 바로 옆(내려가기 시작하는 곳)은 난간 없이 땅 높이까지만: 그쪽으로 꺾는 큰 차가 모퉁이를 돌 자리
+        let flush = false; for (const nd of [e.a, e.b]) { if (Math.abs(nd.y || 0) > 0.3) continue; let mh = 0; for (const f of nd.edges) if (!f.ramp && !f.elevated) mh = Math.max(mh, f.hw); if (Math.hypot(q.x - nd.x, q.z - nd.z) < Math.max(7, Math.min(14, mh + 5.5)) + 3) flush = true; }
+        obox(stat, mats.concrete, q.x, q.z, e.heading, 0.5, seg + 0.05, yLo, covered ? -1.15 : flush ? 0.02 : 0.95);
+        const k = addOB(q.x, q.z, 0.3, seg / 2, e.heading, 'barrier'); k.lvl = 'hwy'; k.eid = e.id; k.y = edgeY(e, mm); if (flush) k.low = true;
       }
     }
   };
@@ -4998,6 +5029,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
   for (const st of W.stops) if (!st.name) st.name = stopNameFor(st.link);
   // 실제 버스 노선 (실제 정류장 순서 그대로) — 정류장 이름도 실제 이름
   stopDB = (GP && GP.stops) || null;
+  if (stopDB && W.osm && !CM) markBusRoads(stopDB);
   {
     const t0 = performance.now(); let tk = t0; W.routeFail = [];
     const RS = (GP && GP.routes) || [];
@@ -5197,7 +5229,9 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const buf = []; for (const n of W.nodes) {
       const ee = n.edges.filter((e) => e.ramp || e.elevated); if (!ee.length) continue; let bend = 0;
       if (n.y < -0.3) for (const a of n.inc) for (const b of n.out) if (b !== a.rev && b.edge !== a.edge) bend = Math.max(bend, Math.abs(angDiff(a.heading, b.heading)) < 1.6 ? Math.abs(angDiff(a.heading, b.heading)) : 0);
-      const r = bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? 7 : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r, buf);
+      // 교차점이 넓으면(큰길끼리 만나는 곳) 그만큼 더 멀리까지: 지하차도로 내려가기 시작하는 쪽으로 우회전하는 버스 옆구리가 옹벽 첫 조각에 걸렸어요 (79번 화산로)
+      let mh = 0; for (const e of n.edges) if (!e.ramp && !e.elevated) mh = Math.max(mh, e.hw);
+      const r = bend > 0.5 ? 9 : Math.abs(n.y || 0) < 0.3 ? Math.max(7, Math.min(14, mh + 5.5)) : 0; if (!r) continue; buf.length = 0; queryColliders(n.x, n.z, r + 4, buf);
       for (const k of buf) if (k.tag === 'barrier' && k.t === 2 && Math.hypot(k.cx - n.x, k.cz - n.z) < r + Math.min(k.hz, 4) && Math.abs((k.y || 0) - (n.y || 0)) < 1.3) k.low = true;
     }
   } catch (err) { console.warn('난간', err); }

@@ -299,7 +299,7 @@ export class BusRouteMission {
       this.passHint = this.idx;
       ctx.toast(`🔕 ${st.name} — 하차벨도 안 울렸고 기다리는 손님도 없어요. 그냥 지나가도 돼요`, 'info', 2600);
     }
-    this.parkedCar(ctx, st, dist);
+    this.parkedCar(ctx, st, dist, dt);
     this.dispatchTick(dt, ctx);
     // 문 열고 주행
     this.doorFine -= dt;
@@ -307,7 +307,10 @@ export class BusRouteMission {
 
     const tol = this.opts.precision ? 2.0 : 5.0;
     if (this.state === 'drive') {
-      if (kmh < 0.8 && Math.abs(along) < tol && lat > -4.5 && lat < 2.0) {
+      // 정류장 앞을 불법 주차 차가 막고 있으면 한 차로 옆(2차로)에 서도 정차로 쳐요.
+      //  (예전엔 길가에서 4.5m까지만 쳐서, 자율주행이 막힌 차로를 비켜 2차로에 서면 정차도 안 되고 차도 안 빠져서 100초씩 그대로 서 있었어요)
+      const latMin = this.parked && this.parked.idx === this.idx && !this.parked.go ? -8 : -4.5;
+      if (kmh < 0.8 && Math.abs(along) < tol && lat > latMin && lat < 2.0) {
         this.state = 'stopped'; this.stopT = 0; this.boardT = 0;
         const err = Math.abs(along);
         if (this.opts.precision) {
@@ -526,7 +529,7 @@ export class BusRouteMission {
     ctx.toast('😮‍💨 손님이 버스를 놓쳤어요… (출발은 괜찮아요, 다음 차를 타요)', 'info', 2400);
   }
   // ---- 🚗 정류장 앞 불법 주차 ----
-  parkedCar(ctx, st, dist) {
+  parkedCar(ctx, st, dist, dt = 1 / 60) {
     const L = st.link;
     if (this.parkFor !== this.idx && dist < 260 && !this.parked) { // 앞 정류장 차가 아직 있으면 그 차부터 치우고 (겹쳐 만들면 옛 차가 길에 남아요)
       this.parkFor = this.idx;
@@ -544,7 +547,7 @@ export class BusRouteMission {
       }
     }
     const pk = this.parked; if (!pk) return;
-    pk.t += 1 / 60;
+    pk.t += dt;
     // 비상등 깜빡
     const on = Math.floor(performance.now() / 450) % 2 === 0;
     const lm = pk.obj.lights; if (lm && lm.indL && lm.indR) { lm.indL.emissiveIntensity = on ? 2.5 : 0; lm.indR.emissiveIntensity = on ? 2.5 : 0; }
@@ -553,11 +556,11 @@ export class BusRouteMission {
     if (!pk.go) { // 뒤에서 12초쯤 기다리거나 빵빵 하면 운전자가 돌아와서 차를 빼요
       const al = dx * Math.sin(P.heading) + dz * Math.cos(P.heading), la = Math.abs(dx * Math.cos(P.heading) - dz * Math.sin(P.heading));
       const near = al > 0 && al < 24 && la < 3.6;
-      if (near && Math.abs(P.vl) < 0.4 && this.state === 'drive') pk.wait = (pk.wait || 0) + 1 / 60;
+      if (near && Math.abs(P.vl) < 0.4 && this.state === 'drive') pk.wait = (pk.wait || 0) + dt; // (화면이 느린 태블릿에서도 12초: 예전엔 프레임 수로 세어 20~30초가 걸렸고, 그 사이 자율주행이 '앞이 막혔다'며 꺼졌어요)
       if (near && ctx.audio && performance.now() - (ctx.audio.hornAt || -1e9) < 600) pk.wait = Math.max(pk.wait || 0, 11);
       if (pk.wait > 12) { pk.go = 1; pk.v = 0; pk.L = Math.min(pk.run, 90); removeCollider(pk.col); ctx.toast('🙇 운전자가 돌아와서 차를 뺐어요', 'info', 2600); }
     } else if (o) {
-      pk.v = Math.min(12, pk.v + 1.9 / 60); const st2 = pk.v / 60; pk.x += o.fx * st2; pk.z += o.fz * st2; pk.gone = (pk.gone || 0) + st2;
+      pk.v = Math.min(12, pk.v + 1.9 * dt); const st2 = pk.v * dt; pk.x += o.fx * st2; pk.z += o.fz * st2; pk.gone = (pk.gone || 0) + st2;
       o.x = pk.x; o.z = pk.z; o.v = pk.v; pk.obj.group.position.x = pk.x; pk.obj.group.position.z = pk.z;
       if (pk.gone > pk.L) { this.clearParked(ctx.scene); return; }
     }

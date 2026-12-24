@@ -142,18 +142,22 @@ export class Hazards {
 
   // ---------- 싱크홀 발생 (플레이어 근처 길 위) ----------
   spawnSink(px, pz, toast, nav) {
-    const cand = W.links.filter((L) => !L.edge.elevated && !L.edge.ramp && L.edge.kind === 'city' && L.s1 - L.s0 > 70 && L.n >= 1 && Math.hypot(L.from.x + L.dir.x * L.len / 2 - px, L.from.z + L.dir.z * L.len / 2 - pz) < 700 && Math.hypot(L.from.x + L.dir.x * L.len / 2 - px, L.from.z + L.dir.z * L.len / 2 - pz) > 180);
+    // 옆으로 비켜 갈 차로가 있는 길(한쪽 2차로 이상)의 끝차로에만, 정류장이 있는 구간은 빼고:
+    //  한쪽 1차로 길에 생기면 버스도 다른 차도 복구될 때까지(7~12분) 그 뒤에 줄줄이 서 있었어요 (자율주행은 100초 뒤에 옮겨 줘야 빠져나옴)
+    const stopL = new Set(); for (const st of W.stops || []) if (st && st.link) stopL.add(st.link);
+    const cand = W.links.filter((L) => !L.edge.elevated && !L.edge.ramp && !L.edge.sunken && !L.cbus && L.edge.kind === 'city' && L.s1 - L.s0 > 70 && L.n >= 2 && !stopL.has(L) && Math.hypot(L.from.x + L.dir.x * L.len / 2 - px, L.from.z + L.dir.z * L.len / 2 - pz) < 700 && Math.hypot(L.from.x + L.dir.x * L.len / 2 - px, L.from.z + L.dir.z * L.len / 2 - pz) > 180);
     if (!cand.length) return;
     const L = cand[Math.floor(Math.random() * cand.length)];
-    const lane = L.n > 1 ? L.n - 1 : 0, s = L.s0 + 25 + Math.random() * (L.s1 - L.s0 - 50);
-    const c = lanePos(L, lane, s);
-    const h = this.addHole(c.x, c.z, rnd(1.4, 2.2), 'sink', L, lane, s);
+    const lane = L.n - 1, s = L.s0 + 25 + Math.random() * (L.s1 - L.s0 - 50);
+    // 구멍은 차로 하나 안에 들어가는 크기로, 길가 쪽으로 조금 붙여서 (옆 차로는 큰 버스도 지나갈 수 있게)
+    const c0 = lanePos(L, lane, s), c = { x: c0.x + L.right.x * 0.45, z: c0.z + L.right.z * 0.45 };
+    const h = this.addHole(c.x, c.z, rnd(1.0, 1.35), 'sink', L, lane, s);
     h.life = rnd(420, 720); // 게임 속 7~12분 뒤 복구
     // 꼬깔 · 바리케이드
     const cg = new THREE.Group();
     const n = 10;
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2, rr = h.r + 1.6;
+      const a = (i / n) * Math.PI * 2, rr = h.r + 0.9;
       const cone = new THREE.Mesh(this.coneGeo, this.coneMat); cone.position.set(Math.sin(a) * rr, 0.35, Math.cos(a) * rr); cone.castShadow = true; cg.add(cone);
     }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.5, 0.15), this.barrierMat);
@@ -181,7 +185,7 @@ export class Hazards {
     }
     // 교통 AI 장애물 (싱크홀은 멈춰 선 차처럼 취급 → 뒤에서 멈추거나 차로 변경)
     this.obstacles.length = 0;
-    for (const h of this.holes) if (h.kind === 'sink') this.obstacles.push({ x: h.x, z: h.z, fx: 0, fz: 0, v: 0, len: h.r * 2 + 3, wid: h.r * 2 + 1, heading: 0, y: 0, active: true, hazard: true });
+    for (const h of this.holes) if (h.kind === 'sink') this.obstacles.push({ x: h.x, z: h.z, fx: 0, fz: 0, v: 0, len: h.r * 2 + 3, wid: h.r * 2 + 0.8, heading: 0, y: 0, active: true, hazard: true });
   }
 
   // 플레이어 차가 밟고 있는 것
