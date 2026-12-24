@@ -658,7 +658,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a30';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a31';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -796,7 +796,9 @@ export function registerRoute(R0) {
     const R = finishRoute(R0, loop, links, st);
     if (R && R0.fwdN && st.nOut > 1 && st.nOut < st.length - 1) {
       R.nOut = st.nOut; // 기점 → 종점 정류장 수 (그 뒤는 종점 → 기점)
-      R.inLink = Math.max(0, links.indexOf(st[st.nOut].link));
+      // 돌아오는 방향의 첫 길: 그 정류장을 실제로 붙인 자리. (예전엔 '그 길이 처음 나오는 곳'을 썼는데, 같은 길을 두 번 지나는 노선 —
+      //  79번 입하마을 — 은 엉뚱한 쪽에서 출발해 첫 정류장 다음까지 23km를 돌았어요)
+      R.inLink = st.inK !== undefined && links[st.inK] === st[st.nOut].link ? st.inK : Math.max(0, links.indexOf(st[st.nOut].link));
     }
     return R;
   }
@@ -1059,6 +1061,7 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
     const i = ord[u];
     if (u === fwdN && fwdN) stops.nOut = stops.length; // 여기부터 돌아오는 방향
     const c = pick[i]; if (!c) continue; // 노선 길가에 없는 정류장은 건너뜀
+    if (fwdN && u >= fwdN && stops.inK === undefined) stops.inK = c.k; // 돌아오는 방향이 시작되는 길 자리 (같은 길을 두 번 지나는 노선에서 '몇 번째로 지날 때'인지까지)
     const [name, x, z] = list[i], best = links[c.k], sH = c.t !== undefined ? c.t : (x - best.from.x) * best.dir.x + (z - best.from.z) * best.dir.z;
     let st = ensureStop(best, sH);
     if (st.real && best.s1 - best.s0 > 110 && sH > best.s0 + 4 && sH < best.s1 - 4) { // 같은 길에 실제 정류장이 이미 있어요: 자리가 가까우면(75m) 같은 정류장, 멀면 따로 세워요
