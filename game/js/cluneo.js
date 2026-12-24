@@ -113,3 +113,30 @@ export function makeNeo(kind, ev, cfg, face, SC, max, T) {
   };
 }
 export const neoAcc = (cfg) => cfg.accent || (PAL[cfg.style] || PAL.neo)[0];
+
+// 🚗 승용차 액정 계기판 (512 × 256 칸): 속도 고리 · 출력(회전) 고리 · 가운데 기어. 낮에는 밝은 화면, 밤 · 전조등엔 어두운 화면
+export function drawCarNeo(g, s, acc, day) {
+  const C = day ? { a: '#f7f9fb', b: '#dbe3ea', fg: '#142130', dim: '#66788a', trk: 'rgba(20,45,75,.12)', card: 'rgba(20,45,75,.05)' } : { a: '#101927', b: '#04070c', fg: '#ffffff', dim: '#8a9db3', trk: 'rgba(255,255,255,.11)', card: 'rgba(255,255,255,.05)' };
+  const A = day && /^#(..)(..)(..)$/.test(acc) ? mix(acc, 0.72) : acc, RED = '#ff4438', GRN = '#22c96b', AMB = '#ffae2b';
+  g.save(); g.scale(0.5, 0.5); const W = 1024, H = 512, b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, C.a); b.addColorStop(1, C.b); g.fillStyle = b; g.fillRect(0, 0, W, H);
+  if (!day) { const q = g.createRadialGradient(W / 2, H * 1.1, 20, W / 2, H * 1.1, 640); q.addColorStop(0, acc + '30'); q.addColorStop(1, acc + '00'); g.fillStyle = q; g.fillRect(0, 0, W, H); }
+  const t = (x, X, Y, z, c = C.fg, al = 'center', w = 800) => { g.fillStyle = c; g.font = `${w} ${z}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(x, X, Y); };
+  const A0 = Math.PI * 0.78, SW = Math.PI * 1.44, R = 178;
+  const ring = (cx, cy, k, mx, step, c1, c2, div = 1) => {
+    g.lineCap = 'round'; g.strokeStyle = C.trk; g.lineWidth = 20; g.beginPath(); g.arc(cx, cy, R, A0, A0 + SW); g.stroke();
+    for (let v = 0; v <= mx + 1e-6; v += step / 2) { const a = A0 + SW * v / mx, big = Math.abs(v / step - Math.round(v / step)) < 1e-6, r1 = R - 18, r2 = r1 - (big ? 13 : 6); g.lineCap = 'butt'; g.strokeStyle = big ? C.fg : C.dim; g.globalAlpha = big ? 0.8 : 0.4; g.lineWidth = big ? 3 : 2; g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke(); g.globalAlpha = 1; if (big) t(String(Math.round(v / div)), cx + Math.cos(a) * (R - 52), cy + Math.sin(a) * (R - 52), 22, C.dim, 'center', 700); }
+    k = cl(k); if (k > 0.004) { const a = A0 + SW * k, q = g.createLinearGradient(cx - R, cy + R * 0.5, cx + R, cy - R * 0.6); q.addColorStop(0, c2); q.addColorStop(1, c1); g.lineCap = 'round'; g.globalAlpha = 0.2; g.strokeStyle = c1; g.lineWidth = 38; g.beginPath(); g.arc(cx, cy, R, A0, a); g.stroke(); g.globalAlpha = 1; g.strokeStyle = q; g.lineWidth = 20; g.beginPath(); g.arc(cx, cy, R, A0, a); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, 8, 0, TAU); g.fill(); }
+  };
+  if (!Number.isFinite(s.fuel)) s = { ...s, fuel: 100 }; const v = Math.round(Math.abs(s.kmh)), over = s.limit && v > s.limit + 3, pw = Math.max(0, s.power || 0) * 100;
+  ring(222, 262, v / 240, 240, 40, over ? RED : A, over ? AMB : '#3f7bff'); t(String(v), 222, 258, v > 99 ? 104 : 122, over ? RED : C.fg, 'center', 900); t('km/h', 222, 340, 26, C.dim, 'center', 700);
+  if (s.ev) ring(802, 262, pw / 100, 100, 20, A, '#24c9a0'); else ring(802, 262, s.rpm / 8000, 8, 1, s.rpm > 6200 ? RED : A, '#3f7bff');
+  t(s.ev ? Math.round(pw) + '%' : (s.rpm / 1000).toFixed(1), 802, 256, 84, C.fg, 'center', 900); t(s.ev ? 'POWER' : 'x1000 rpm', 802, 322, 24, C.dim, 'center', 700);
+  const arrow = (x, d, on) => { g.fillStyle = on ? GRN : C.trk; g.beginPath(); g.moveTo(x + d * 22, 52); g.lineTo(x, 33); g.lineTo(x, 44); g.lineTo(x - d * 18, 44); g.lineTo(x - d * 18, 60); g.lineTo(x, 60); g.lineTo(x, 71); g.closePath(); g.fill(); }; arrow(420, -1, s.blinkL); arrow(604, 1, s.blinkR);
+  const h = s.hour ?? 12; t(`${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`, 512, 54, 38, C.fg, 'center', 800);
+  g.fillStyle = C.card; rr(g, 424, 104, 176, 292, 26); g.fill(); const gr = String(s.gear || 'N'), one = s.park ? 'P' : /^\d/.test(gr) ? 'D' : gr[0];
+  t(s.park ? 'P' : gr, 512, 172, gr.length > 1 ? 78 : 96, one === 'R' ? RED : A, 'center', 900); ['P', 'R', 'N', 'D'].forEach((k, i) => t(k, 458 + i * 36, 244, 24, k === one ? C.fg : C.dim, 'center', k === one ? 900 : 700));
+  if (s.limit) { g.fillStyle = '#fff'; g.beginPath(); g.arc(512, 328, 42, 0, TAU); g.fill(); g.strokeStyle = '#e02f2f'; g.lineWidth = 10; g.beginPath(); g.arc(512, 328, 37, 0, TAU); g.stroke(); t(String(s.limit), 512, 330, s.limit > 99 ? 30 : 38, '#14202c', 'center', 900); }
+  const fc = s.fuel < 15 ? RED : A; g.fillStyle = C.trk; rr(g, 412, 424, 200, 14, 7); g.fill(); g.fillStyle = fc; rr(g, 412, 424, Math.max(14, 200 * cl(s.fuel / 100)), 14, 7); g.fill(); t(`${s.ev ? '🔋' : '⛽'} ${Math.round(s.fuel)}%`, 512, 468, 28, s.fuel < 15 ? RED : C.fg, 'center', 800);
+  const lamp = (x, on, c, k) => { if (on) t(k, x, 470, 32, c, 'center', 900); }; lamp(222, s.lights, '#4b9bff', '◉ LIGHT'); lamp(802, s.park, RED, 'Ⓟ PARK');
+  g.restore();
+}

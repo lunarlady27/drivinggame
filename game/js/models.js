@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NEO, makeNeo, neoAcc } from './cluneo.js';
+import { NEO, makeNeo, neoAcc, drawCarNeo } from './cluneo.js';
 import { crispTex } from './sharp.js';
 import { season } from './trees.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
@@ -281,7 +281,7 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
       g.setTransform(SC, 0, 0, SC, 0, 0);
       if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
       if (slim) { slimDraw(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
-      if (!analog) { if (s.cam) camDraw(g, s); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
+      if (!analog) { if (!isBus && !s.noTex) { const q = [s.cam, Math.round(s.kmh), s.gear, Math.round((s.rpm || 0) / 60), Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, Math.floor((s.hour || 0) * 60), !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; } if (s.cam) camDraw(g, s); else if (!isBus) drawCarNeo(g, s, acc, s.hour >= 7 && s.hour < 18 && !s.lights); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       { const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0c0d0f'); hb.addColorStop(1, '#17191c'); g.fillStyle = hb; g.fillRect(0, 0, W, H); }
       gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 240, String(Math.round(s.kmh)), 'km/h', acc);
       if (s.ev) gauge(g, 394, 128, 96, Math.max(0, s.power) * 100, 100, Math.round(Math.max(0, s.power) * 100) + '%', '출력', acc);
