@@ -533,7 +533,7 @@ export class BusRouteMission {
     const L = st.link;
     if (this.parkFor !== this.idx && dist < 260 && !this.parked) { // 앞 정류장 차가 아직 있으면 그 차부터 치우고 (겹쳐 만들면 옛 차가 길에 남아요)
       this.parkFor = this.idx;
-      if (!this.opts.precision && !L.cbus && L.n >= 2 && Math.random() < 0.25) {
+      if (!this.opts.precision && !L.cbus && L.n >= 2 && this.idx > 0 && Math.random() < 0.25) { // (첫 정류장은 빼요: 차고지에서 크게 돌아 나오는 길을 그 차가 막아서 버스가 못 나왔어요)
         const spec = CARS[Math.floor(Math.random() * CARS.length)];
         if (spec && spec.type !== 'bus' && spec.len < 5.6) {
           const obj = buildVehicle(spec, { color: TRAFFIC_PAINTS[Math.floor(Math.random() * TRAFFIC_PAINTS.length)], lod: true });
