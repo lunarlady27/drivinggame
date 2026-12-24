@@ -445,6 +445,9 @@ async function boot() {
     initAdmin(app); initCareer(app); initMapEdit(app); initStory(app); initGod(app); initDaily(app);
     // 🚌 노선 기점으로 지도를 옮겨 다시 불러온 경우: 로딩 · '눌러 시작' · 첫 화면을 건너뛰고 바로 출발 준비 화면
     let AS0 = null; try { AS0 = JSON.parse(localStorage.getItem('rk_autostart') || 'null'); if (AS0 && Date.now() - AS0.t > 120000) AS0 = null; } catch (e) { AS0 = null; }
+    // ▶ 바로 출발로 이어 달릴 노선(지난번 '실제 노선 운행' · 처음이면 28번): 태블릿은 지도를 처음부터 그 노선 기점 둘레 + 노선 띠로 불러와요
+    //  (예전엔 동네 둘레만 불러와서, 앱을 다시 열고 ▶를 누르면 노선이 동네 안에서 잘려 몇 정류장만 달리고 끝났어요)
+    let PRE0 = null; if (!AS0 && LITE) try { const v = JSON.parse(localStorage.getItem('rk_last') || 'null'); if (v && v.id === 'realbus' && v.o && v.o.route && !v.o.region) PRE0 = String(v.o.route); else if (!v && !(S.world && S.world.lastPos)) PRE0 = '28'; } catch (e) { PRE0 = null; }
     if (AS0) {
       $('#loading').classList.add('hidden');
       GL.title = AS0.route ? `${AS0.route}번 · ${AS0.from ? AS0.from + ' 기점으로' : '출발 준비'}` : `${AS0.title || '내 지도'} · 출발 준비`; GL.busy = true; GL.hold = true;
@@ -486,7 +489,7 @@ async function boot() {
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
     globalThis.__rkSeason = S.settings.season;
-    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, liteHome: S.world && S.world.cityPos, customMap: MYMAP, liteRoute: AS0 && AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null });
+    await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, liteHome: S.world && S.world.cityPos, customMap: MYMAP, liteRoute: AS0 ? (AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null) : (MYMAP ? null : PRE0), liteRouteHome: !AS0 && !!PRE0 && !MYMAP });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
     if (W.regionDefs) W.pendingRoutes = [...(W.pendingRoutes || []), ...W.regionDefs.filter((d) => !d.loaded).flatMap((d) => customRoutesForRegion(d.id).map((r) => ({ ...r, color: BUS_TYPES[r.type]?.color })))];
@@ -1731,7 +1734,7 @@ function startMode(modeId, opts = {}) {
   // 📍 태블릿 지도는 내 동네 둘레만 있어서 긴 노선은 잘린 구간만 달려요 → 실제 기점부터 달리고 싶으면 지도를 기점 쪽으로 다시 불러와요
   // 📍 태블릿 지도는 동네 둘레만 있어서 긴 노선은 잘려요 → 실제 기점이 지도 밖이면 묻지 않고 기점 쪽 지도로 옮겨서 기점부터 출발
   // 기점은 지도 안이어도 종점 쪽이 잘렸으면(98-1 증심사 등) 노선 띠를 붙여 다시 불러와요 → 끝까지 운행
-  if (route && route.liteCut && route.realFrom && modeId === 'bus' && !opts.cutOk) {
+  if (route && route.liteCut && route.realFrom && (modeId === 'bus' || modeId === 'realbus') && !opts.cutOk) {
     G.movingMap = true; S.world.lastPos = { x: route.realCenter.x, z: route.realCenter.z };
     try { localStorage.setItem('rk_autostart', JSON.stringify({ mode: modeId, route: route.id, bus: opts.bus, dir: opts.dir, region: opts.region || null, from: route.realFrom, t: Date.now() })); } catch (e) { /* 무시 */ }
     GL.title = `${route.id}번 · ${route.realFrom} 기점으로`; goLoad(true, 0, '기점 둘레 지도로 옮기는 중');

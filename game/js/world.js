@@ -530,6 +530,16 @@ function clearStop(L, s0) {
 }
 function ensureStop(L, sHint) {
   if (L.stop) return L.stop;
+  const st = makeStop(L, sHint); L.stop = st;
+  return st;
+}
+// 같은 길의 둘째 정류장: 교차로 사이가 긴 길에는 실제 정류장이 두 곳 있어요 (예전엔 길 하나에 정류장 하나만 세워서 한 곳은 그냥 지나쳤어요)
+function extraStop(L, sHint, name) {
+  for (const q of L.stops2 || []) if (q.name === name || Math.abs(q.s - sHint) < 70) return q;
+  const st = makeStop(L, sHint); (L.stops2 = L.stops2 || []).push(st);
+  return st;
+}
+function makeStop(L, sHint) {
   // 실제 정류장 자리(길 따라 위치)에 세워요 — 없으면 길 가운데쯤
   const s = clearStop(L, sHint != null && L.s1 - L.s0 > 24 ? Math.max(L.s0 + 8, Math.min(L.s1 - 12, sHint)) : L.s0 + (L.s1 - L.s0) * 0.45);
   // 중앙버스전용차로: 정류장은 1차로(버스) 오른쪽, 2차로 자리에 놓인 섬(교통섬 승강장)
@@ -541,7 +551,7 @@ function ensureStop(L, sHint) {
     curb: P2(s, lat), door: P2(s, lat - 0.45), wait: P2(s - 0.5, lat + 1.4),
   };
   st.gu = guAt(st.curb.x, st.curb.z);
-  W.stops.push(st); L.stop = st;
+  W.stops.push(st);
   return st;
 }
 // 링크 그래프 최단 경로 (버스 노선용: 큰길 선호, 고속도로 제외)
@@ -637,7 +647,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a25';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a26';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -700,7 +710,47 @@ function twinSkip(list, fwdN) {
   let f = fwdN; for (const k of drop) if (k < fwdN) f--;
   return { list: list.filter((q, k) => !drop.has(k)), fwdN: f, drop };
 }
+// 🚏 정류장 자리가 가는 방향 기준으로 길 오른쪽(+m)인지 왼쪽(-m)인지. 그 방향 길이 가까이에 없으면 null
+function stopSide(x, z, ux, uz) {
+  let best = null, bs = Infinity, bestA = null, ba = Infinity; const seen = new Set();
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const e of edgesNear(x + dx * 45, z + dz * 45)) {
+    if (seen.has(e)) continue; seen.add(e);
+    if (e.ramp || e.elevated || e.kind === 'highway' || e.kind === 'ic' || e.len < 12) continue;
+    if (Math.abs(e.dir.x * ux + e.dir.z * uz) < 0.62) continue; // 가는 방향과 나란한 길만
+    const d = segDist(x, z, e.a.x, e.a.z, e.b.x, e.b.z);
+    // 큰길 옆(지도의 정류장 점은 보도 안쪽 · 옆 샛길 위에 찍힌 곳도 많아요)이면 큰길 기준, 큰길이 없을 때만 골목 기준
+    if (e.kind === 'alley') { if (d <= e.hw + 7 && d < ba) { ba = d; bestA = e; } } else if (d <= Math.max(e.hw + 14, 23) && d - e.hw < bs) { bs = d - e.hw; best = e; }
+  }
+  best = best || bestA; if (!best) return null;
+  if ((best.fwd && best.fwd.cbus) || (best.bwd && best.bwd.cbus)) return null; // 중앙버스전용차로: 가운데 섬 정류장
+  const sg = best.dir.x * ux + best.dir.z * uz > 0 ? 1 : -1, tx = best.dir.x * sg, tz = best.dir.z * sg;
+  return (x - best.a.x) * -tz + (z - best.a.z) * tx;
+}
+// 🚏 노선 자료의 정류장 자리는 같은 이름의 정류장(길 양쪽에 하나씩) 가운데 하나를 고른 것이라, 가끔 가는 길 것과 오는 길 것이 서로 바뀌어 있어요.
+//  → 가는 방향 기준으로 길 건너편에 찍힌 정류장은, 같은 이름의 건너편 짝이 이쪽(오른쪽)에 있으면 그 자리로 바꿔요 (실제 그 방향 승강장 자리)
+function sideFix(list, fwdN = 0) {
+  if (!stopDB || !stopDB.length) return list;
+  const by = stopDB._by || (stopDB._by = (() => { const m = new Map(); for (const q of stopDB) { let a = m.get(q[0]); if (!a) m.set(q[0], a = []); a.push(q); } return m; })());
+  const n = list.length, out = list.slice(); let ch = 0;
+  const vec = (ax, az, bx, bz) => { const l = Math.hypot(bx - ax, bz - az); return l < 30 ? null : [(bx - ax) / l, (bz - az) / l]; };
+  const verdict = (i, x, z) => { // 앞 · 뒤 정류장으로 본 가는 방향마다 어느 쪽인지
+    const v = [];
+    if (i > 0 && !(fwdN && i === fwdN)) { const u = vec(list[i - 1][1], list[i - 1][2], x, z); if (u) { const l = stopSide(x, z, u[0], u[1]); if (l !== null) v.push(l); } }
+    if (i < n - 1 && !(fwdN && i === fwdN - 1)) { const u = vec(x, z, list[i + 1][1], list[i + 1][2]); if (u) { const l = stopSide(x, z, u[0], u[1]); if (l !== null) v.push(l); } }
+    return v;
+  };
+  for (let i = 0; i < n; i++) {
+    const [nm, x, z] = list[i], tw = by.get(nm); if (!tw || tw.length < 2) continue;
+    const v = verdict(i, x, z); if (!v.length || !v.every((l) => l < -2.5)) continue;
+    let best = null, bd = 300;
+    for (const q of tw) { const d = Math.hypot(q[1] - x, q[2] - z); if (d < 5 || d >= bd) continue; const w = verdict(i, q[1], q[2]); if (w.length && w.every((l) => l > 0.8)) { best = q; bd = d; } }
+    if (best) { out[i] = [nm, best[1], best[2]]; ch++; }
+  }
+  return ch ? out : list;
+}
+const sideFixed = (R0) => { if (!R0.realStops || !R0.gj || R0.sideOk || R0.keys) return R0; const fx = sideFix(R0.realStops, R0.fwdN || 0); return { ...R0, realStops: fx, sideOk: true, sideN: fx === R0.realStops ? 0 : fx.filter((q, i) => q !== R0.realStops[i]).length }; };
 export function registerRoute(R0) {
+  R0 = sideFixed(R0);
   const T = BUS_TYPES[R0.type] || BUS_TYPES.trunk;
   const loop = R0.loop ?? (R0.type === 'village');
   let links = R0.links || null;
@@ -970,7 +1020,7 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
     if (pick[i] || !list.some((q, j) => j !== i && q[0] === list[i][0] && Math.hypot(q[1] - list[i][1], q[2] - list[i][2]) < 8 && pick[j]) || list[i - 1][0] === list[i][0] || list[i + 1][0] === list[i][0]) continue;
     let a = i - 1, b = i + 1; while (a >= 0 && !pick[a]) a--; while (b < N && !pick[b]) b++; if (a < 0 || b >= N) continue;
     const [, x, z] = list[i]; let bk = -1, bd = 280;
-    for (let k = pick[a].k + 1; k < pick[b].k && k < n; k++) { const L = links[k]; if (!ok[k] || (L.stop && L.stop.real && L.stop.name !== list[i][0])) continue; const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z); if (d < bd) { bd = d; bk = k; } }
+    for (let k = pick[a].k + 1; k < pick[b].k && k < n; k++) { const L = links[k]; if (!ok[k]) continue; const d = segDist(x, z, L.from.x, L.from.z, L.to.x, L.to.z) + (L.stop && L.stop.real && L.stop.name !== list[i][0] ? 25 : 0); if (d < bd) { bd = d; bk = k; } }
     if (bk >= 0) pick[i] = { k: bk, pos: cum[bk], cost: 0 };
   }
   const stops = [];
@@ -979,7 +1029,9 @@ function realStopsOn(list, links, fwdN = 0, dry = false) {
     const i = ord[u];
     if (u === fwdN && fwdN) stops.nOut = stops.length; // 여기부터 돌아오는 방향
     const c = pick[i]; if (!c) continue; // 노선 길가에 없는 정류장은 건너뜀
-    const [name, x, z] = list[i], best = links[c.k], st = ensureStop(best, (x - best.from.x) * best.dir.x + (z - best.from.z) * best.dir.z);
+    const [name, x, z] = list[i], best = links[c.k], sH = (x - best.from.x) * best.dir.x + (z - best.from.z) * best.dir.z;
+    let st = ensureStop(best, sH);
+    if (st.real && st.name !== name && best.s1 - best.s0 > 130 && Math.abs(st.s - sH) > 90 && sH > best.s0 + 6 && sH < best.s1 - 6) st = extraStop(best, sH, name); // 같은 길에 다른 정류장이 이미 있고 자리가 멀면 따로 세워요
     if (!st.real) { st.name = name; st.real = true; usedStopNames.set(name, 1); }
     if (stops[stops.length - 1] !== st) stops.push(st);
   }
@@ -2840,14 +2892,49 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     if (r) {
       W.liteRoute = r.id;
       const pts = [...r.stops, ...(r.back || [])], BUF = 520;
+      if (opts.liteRouteHome) { // 앱을 열 때 미리 불러오는 노선: 지도 가운데도 그 노선 기점 쪽으로 (노선을 골라 다시 불러올 때와 똑같은 지도)
+        const st = r.stops; let acc = 0, mid = st[0]; for (let i = 1; i < st.length; i++) { acc += Math.hypot(st[i][1] - st[i - 1][1], st[i][2] - st[i - 1][2]); mid = st[i]; if (acc > 2400) break; }
+        LC.x = (st[0][1] + mid[1]) / 2; LC.z = (st[0][2] + mid[2]) / 2;
+      }
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      const band = (ax, az, bx, bz, buf) => {
+        for (let ci = Math.floor((Math.min(ax, bx) - buf) / CC); ci <= Math.floor((Math.max(ax, bx) + buf) / CC); ci++)
+          for (let cj = Math.floor((Math.min(az, bz) - buf) / CC); cj <= Math.floor((Math.max(az, bz) + buf) / CC); cj++)
+            if (segDist((ci + 0.5) * CC, (cj + 0.5) * CC, ax, az, bx, bz) < buf + CC * 0.71) CORR.add(ci * 100003 + cj);
+        x0 = Math.min(x0, ax, bx); x1 = Math.max(x1, ax, bx); z0 = Math.min(z0, az, bz); z1 = Math.max(z1, az, bz);
+      };
+      const gaps = [];
       for (let i = 0; i + 1 < pts.length; i++) {
         const ax = pts[i][1], az = pts[i][2], bx = pts[i + 1][1], bz = pts[i + 1][2];
-        for (let ci = Math.floor((Math.min(ax, bx) - BUF) / CC); ci <= Math.floor((Math.max(ax, bx) + BUF) / CC); ci++)
-          for (let cj = Math.floor((Math.min(az, bz) - BUF) / CC); cj <= Math.floor((Math.max(az, bz) + BUF) / CC); cj++)
-            if (segDist((ci + 0.5) * CC, (cj + 0.5) * CC, ax, az, bx, bz) < BUF + CC * 0.71) CORR.add(ci * 100003 + cj);
+        band(ax, az, bx, bz, BUF);
+        if (Math.hypot(bx - ax, bz - az) > 800) gaps.push([ax, az, bx, bz]);
       }
-      for (const q of pts) { x0 = Math.min(x0, q[1]); x1 = Math.max(x1, q[1]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+      // 정류장 사이가 먼 곳(자료에 큰 정류장만 있는 구간 · 다리 · 큰길로 돌아가는 곳): 곧은 선 둘레만 불러오면 실제 길이 띠 밖이라 노선이 끊겨요
+      //  → 지도의 길을 따라 찾은 길(큰길 먼저) 둘레도 띠로 불러와요 (16번 · 46번처럼 아예 출발을 못 하던 노선)
+      if (gaps.length && GJ && GJ.nodes && GJ.ways) try {
+        const N = GJ.nodes, Wy = GJ.ways, adj = new Map(), G2 = new Map(), gk = (x, z) => Math.floor(x / 250) * 100003 + Math.floor(z / 250);
+        const link = (a, b, c, k) => { let l = adj.get(a); if (!l) { adj.set(a, l = []); const q = N[a], key = gk(q[0], q[1]); let g = G2.get(key); if (!g) G2.set(key, g = []); g.push(a); } l.push(b, c, k); };
+        for (let k = 0; k < Wy.length; k++) {
+          const w = Wy[k], a = N[w[2]], b = N[w[3]]; if (!a || !b || w[0] >= 6) continue;
+          let len = 0, px = a[0], pz = a[1]; for (const q of w[4] || []) { len += Math.hypot(q[0] - px, q[1] - pz); px = q[0]; pz = q[1]; } len += Math.hypot(b[0] - px, b[1] - pz);
+          const c = len * (w[0] <= 3 ? 0.8 : w[0] === 4 ? 1 : 1.8); link(w[2], w[3], c, k); link(w[3], w[2], c, k);
+        }
+        const nearN = (x, z) => { let bn = -1, bd = 450; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const a of G2.get(gk(x + i * 250, z + j * 250)) || []) { const d = Math.hypot(N[a][0] - x, N[a][1] - z); if (d < bd) { bd = d; bn = a; } } return bn; };
+        for (const [ax, az, bx, bz] of gaps) {
+          const s0 = nearN(ax, az), t0 = nearN(bx, bz); if (s0 < 0 || t0 < 0 || s0 === t0) continue;
+          const max = Math.hypot(bx - ax, bz - az) * 3 + 1500, dist = new Map([[s0, 0]]), prev = new Map(), heap = [[0, s0]];
+          const up = (i) => { while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+          const down = () => { let i = 0; for (;;) { const l = i * 2 + 1, r2 = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r2 < heap.length && heap[r2][0] < heap[m][0]) m = r2; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } };
+          let found = false;
+          while (heap.length) {
+            const [d, u] = heap[0]; const last = heap.pop(); if (heap.length) { heap[0] = last; down(); }
+            if (d > (dist.get(u) ?? Infinity)) continue; if (u === t0) { found = true; break; } if (d > max) break;
+            const l = adj.get(u); for (let q = 0; q < l.length; q += 3) { const v = l[q], nd = d + l[q + 1]; if (nd < (dist.get(v) ?? Infinity)) { dist.set(v, nd); prev.set(v, [u, l[q + 2]]); heap.push([nd, v]); up(heap.length - 1); } }
+          }
+          if (!found) continue;
+          for (let v = t0; v !== s0; ) { const [u, k] = prev.get(v), w = Wy[k], P = [N[w[2]], ...(w[4] || []), N[w[3]]]; for (let q = 0; q + 1 < P.length; q++) band(P[q][0], P[q][1], P[q + 1][0], P[q + 1][1], 320); v = u; }
+        }
+      } catch (e) { console.warn('노선 띠(먼 구간)', e); }
       corrBox = { x0: x0 - 900, x1: x1 + 900, z0: z0 - 900, z1: z1 + 900 };
     }
   }
@@ -4823,10 +4910,11 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const t0 = performance.now(); let tk = t0; W.routeFail = [];
     const RS = (GP && GP.routes) || [];
     // 광주 실제 노선(110여 개)은 처음엔 목록만 — 길 잇기는 고를 때 · 쉬는 틈에 하나씩 (시작이 오래 걸리지 않게)
-    W.gjPending = RS.map((r) => ({ ...realRoute(r), cacheKey: 'gj:' + r.id }));
+    W.gjPending = RS.map((r) => ({ ...sideFixed(realRoute(r)), cacheKey: 'gj:' + r.id })); // (길 건너편으로 바뀌어 찍힌 정류장은 이쪽 짝으로)
     W.gjAll = W.gjPending.map((r) => ({ id: r.id, realStops: r.realStops, fwdN: r.fwdN })); // 기점 찾기용 (등록에 실패해도 남겨 둠)
     // 저장된 길이 있는 노선(두 번째부터)은 바로 등록 — 금방 끝나요
     const c0 = rtLoad();
+    if (W.liteRoute && W.gjPending.some((r) => r.id === W.liteRoute)) { W.gjRegister(W.liteRoute); await tick(); } // 🚌 지금 달릴 노선 먼저: 같은 정류장을 다른 노선이 다른 이름(대동고 ↔ 대동고(남))으로 부르는 곳도 이 노선 이름으로
     for (let i = 0; i < W.gjPending.length; i++) {
       const R0 = W.gjPending[i], c = c0.r[R0.cacheKey];
       if (c && c.h === rtHash(R0)) { W.gjRegister(R0.id); i--; }
