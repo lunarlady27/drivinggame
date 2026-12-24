@@ -1931,3 +1931,31 @@ body.btab.mt-tall #minimap { transform: scale(.72); transform-origin: 100% 0; }
 
 #pick .dot { display: inline-block; width: 1em; height: 1em; border-radius: 50%; margin-right: .4em; vertical-align: -.14em; border: 1.5px solid rgba(255,255,255,.55); }
 #clupanel .clu-old { margin-left: 6px; }
+
+/* 🎮 게임패드 · 레이싱 휠 설정 */
+.pad-box .pd-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.pad-box .pd-row button, .pad-box .pd-acts button, .pad-box .pd-use { padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: inherit; font: inherit; }
+.pad-box .pd-row button.primary { background: #2f7cf6; border-color: #2f7cf6; color: #fff; font-weight: 800; }
+.pad-box .pd-use.on, .pad-box .pd-acts button.on { background: #2f7cf6; border-color: #2f7cf6; color: #fff; }
+.pad-box .pd-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.pad-box .pd-acts i { font-style: normal; opacity: .75; font-size: .85em; margin-left: 4px; }
+.pad-box .pd-wiz, .pad-box .pd-bind { margin: 10px 0; padding: 12px; border-radius: 12px; background: rgba(47,124,246,.14); border: 1px solid rgba(47,124,246,.4); }
+.pad-box .pd-wiz p { margin: 0 0 6px; font-size: 1.05em; }
+.pad-box .pd-bar { display: grid; grid-template-columns: 4.6em 1fr 3.6em; align-items: center; gap: 8px; margin: 5px 0; }
+.pad-box .pd-bar div { position: relative; height: 12px; border-radius: 6px; background: rgba(255,255,255,.1); overflow: hidden; }
+.pad-box .pd-bar i { position: absolute; top: 0; bottom: 0; background: #3ddc84; border-radius: 6px; }
+.pad-box .pd-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.pad-box .pd-raw { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-size: .78em; opacity: .85; }
+.pad-box .pd-raw em { font-style: normal; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.07); font-variant-numeric: tabular-nums; }
+.pad-box .pd-raw em.on { background: #3ddc84; color: #06210f; font-weight: 800; }
+.pad-box label { display: block; margin-top: 8px; }
+
+.pad-box .pd-hold { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin: 6px 0 2px; }
+.pad-box .pd-hold i { display: block; height: 100%; width: 0; background: #3ddc84; }
+.pad-box .pd-gear { margin: 6px 0; }
+.pad-box .pd-gear b { display: inline-block; min-width: 3.2em; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,.1); text-align: center; }
+.pad-box label.pd-chk { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+.pad-box label { margin-top: 8px; }
+.pad-box .pd-bar b { min-width: 3.4em; }
+.pad-box label.pd-chk input { width: 20px; height: 20px; }
+.pad-box select { margin-left: 6px; padding: 6px 8px; border-radius: 8px; }
