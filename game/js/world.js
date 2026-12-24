@@ -603,6 +603,9 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     //  (다리 끝과 바로 옆 땅 위 교차로를 잇는 몇 m짜리 턱은 계속 막아요: 광암교에서 버스가 그 턱으로 다리에 못 올라서고 다리 밑 교각을 들이받았어요.
     //   그래서 마을777번은 광암교 대신 옆 다리로 돌아가요)
     if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2) && !(e.osm === 5 && e.len >= 60 && Math.abs((e.ya || 0) - (e.yb || 0)) <= e.len * 0.055)) return Infinity;
+    // 🧗 턱(몇 m 사이에 2m 넘게 솟는 조각 — 위아래 길이 엇갈리는 자리 바로 옆에 땅 위 교차로가 붙어 비탈을 못 만든 곳)은 큰길이어도 지나가지 않아요:
+    //  버스가 그 턱으로는 고가에 못 올라서고 다리 밑으로 들어가 교각 · 난간을 들이받았어요 (마을777번: 광암교 남쪽 끝 · 서암대로)
+    { const dy = Math.abs((e.ya || 0) - (e.yb || 0)); if (dy >= 2 && dy >= e.len * 0.25) return Infinity; }
     if (e.osm !== undefined) return L.len * (e.busRd ? 1.3 : OSMW[e.osm]) + (L.to.signal ? 12 : 0);
     let c = L.len * (L.n >= 3 ? 0.8 : L.n === 2 ? 1 : k === 'alley' ? 2.4 : 1.35);
     if (k === 'mountain') c *= 1.2;
@@ -677,7 +680,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a37';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a38';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
