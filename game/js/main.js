@@ -3342,7 +3342,7 @@ function missionNav() {
   if (nav.active && !nav.auto) return;
   let key = null, dest = null, routeFn = null;
   if (m instanceof BusRouteMission && !m.done && m.home) {
-    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : m.home.term && m.home.L ? { link: m.home.L, ls: m.home.s } : {}) };
+    key = 'bus:home' + (m.home.term ? ':' + Math.round(m.home.spawn.x) + ',' + Math.round(m.home.spawn.z) : ''); dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : m.home.term && m.home.L ? { link: m.home.L, ls: m.home.s } : {}) };
   } else if (m instanceof BusRouteMission && !m.done) {
     const st = m.stop; key = 'bus:' + m.idx;
     dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true, link: st.link, ls: st.s };
@@ -3356,7 +3356,7 @@ function missionNav() {
   else if (m.navTarget && !m.done) { const t = m.navTarget(); if (t) { key = t.key; dest = { ...t.dest, auto: true }; } }
   if (!key) { if (nav.auto) nav.stop(true); G.navKey = null; return; }
   // 차고지 근처에서 안내가 일찍 끝났는데 아직 못 들어갔으면 다시 안내 (자율주행이 길을 잃고 동네를 빙빙 돌지 않게)
-  if (key === G.navKey && key === 'bus:home' && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
+  if (key === G.navKey && key.startsWith('bus:home') && !nav.active && G.frame % 120 === 0 && !autod.yard) G.navKey = null;
   if (key.startsWith('bus:') && nav.route && nav.route !== G.navR) { G.navR = nav.route; if (m.home || nav.route.links.some((L) => !m.route.links.includes(L))) try { const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); clearAlong(hairpins(nav.route && nav.route.links), 5.5, 5); } catch (e) { console.warn('길 모퉁이', e); } } // 차고지 가는 길 · 다시 찾은 길 모퉁이도 노선처럼 치워요
   if (key === G.navKey) return;
   G.navKey = key;

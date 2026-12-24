@@ -451,6 +451,15 @@ export function levelAt(x, z, level) {
   if (level === 'hwy') {
     const r = rInfo(x, z, 'hwy');
     if (r) { if (r.edge.ramp && Math.abs(r.y) < 0.35) return { y: r.y, level: 'surface' }; return { y: r.y, level: 'hwy' }; }
+    // 좁은 연결로에서 큰 차가 가장자리를 조금(2.2m까지) 벗어나도 다리 아래로 떨어지지 않게 — 난간이 받쳐 주는 자리예요
+    //  (버스가 빙 도는 좁은 연결로에서 층을 놓쳐, 다리 밑 교각에 걸려 서 버리던 문제)
+    for (const e of edgesNear(x, z)) {
+      if (!(e.elevated || e.ramp)) continue;
+      const s = (x - e.a.x) * e.dir.x + (z - e.a.z) * e.dir.z; if (s < -2 || s > e.len + 2) continue;
+      if (Math.abs((x - e.a.x) * -e.dir.z + (z - e.a.z) * e.dir.x) > e.hw + 2.2) continue;
+      const y = edgeY(e, clamp(s, 0, e.len)); if (Math.abs(y) < 1.3) continue; // 땅에 거의 닿은 곳은 그냥 내려와요
+      return { y, level: 'hwy' };
+    }
     return { y: groundY(x, z), level: 'surface' };
   }
   // 지상에서 나들목 연결로에 올라서면 고가 층으로

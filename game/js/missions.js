@@ -92,6 +92,22 @@ function termDepot(name, L, s) {
   const p = lanePos(L, L.n - 1, s);
   return { name, spawn: { x: p.x, z: p.z, h: L.heading }, term: true, L, s }; // L · s: 길 안내가 이 자리(길가)에서 딱 끝나게
 }
+// 지금 달리는 길 앞쪽에서, 버스를 세워 둘 만한 평평한 길가 (다리 · 고가 · 연결로 · 지하차도는 건너뛰고 그다음 길)
+function roadsideAhead(L0, s0) {
+  const plain = (L) => { const e = L.edge; return e.kind !== 'highway' && e.kind !== 'ic' && !e.elevated && !e.ramp && !e.sunken && Math.abs(e.ya || 0) < 0.5 && Math.abs(e.yb || 0) < 0.5 && e.hw >= 3; };
+  if (plain(L0) && s0 + 70 < (L0.s1 ?? L0.len) - 8) return { L: L0, s: s0 + 70 };
+  const q = [[L0, 0]], seen = new Set([L0]);
+  for (let i = 0; i < q.length && i < 80; i++) {
+    const [L, d] = q[i];
+    for (const O of L.to.out) {
+      if (O === L.rev || seen.has(O)) continue; seen.add(O);
+      const a = O.s0 ?? 0, b = O.s1 ?? O.len;
+      if (plain(O) && b - a > 40) return { L: O, s: a + Math.min(30, (b - a) / 2) };
+      if (d < 1500) q.push([O, d + O.len]);
+    }
+  }
+  return null;
+}
 // 🧓 특별한 손님들
 const STORIES = [
   { icon: '👵', who: '할머니', text: '지팡이를 짚은 할머니가 천천히 타세요. 앉으실 때까지 문을 열고 기다려 주세요', wait: 5, thanks: '할머니: "기사 양반, 고마워요~"' },
@@ -670,7 +686,16 @@ export class BusRouteMission {
     const sim = ctx.P.sim, d = Math.hypot(this.home.spawn.x - sim.x, this.home.spawn.z - sim.z);
     this.homeD = d; this.homeT += dt;
     if (d < (this.home.term ? 34 : 16) && Math.abs(sim.kmh) < 2) { this.stats.home = true; /* 길가 종점은 칸이 없으니 그 근처(34m)에 서면 끝 */ ctx.toast(`🅿️ ${this.home.name} 입고 완료! 수고했어요`, 'good', 3000); return this.finish(); }
-    if (d < 60 && !this.homeNear) { this.homeNear = true; ctx.toast('🅿️ 차고지 다 왔어요 — 주차 칸에 천천히 세워요', 'info', 2600); }
+    if (d < 60 && !this.homeNear) { this.homeNear = true; this.homeNearT = this.homeT; ctx.toast('🅿️ 차고지 다 왔어요 — 주차 칸에 천천히 세워요', 'info', 2600); }
+    // 차고지 앞까지 온 뒤 4분이 지나도 못 들어갔거나(입구를 놓치고 멀어짐), 10분이 지나도 못 닿았으면: 지금 달리는 길 앞쪽 길가에 세우고 끝내요
+    //  (자율주행이 입구를 놓치고 동네를 한없이 도는 일이 없게 — 입구 방향을 맞추려고 한 블록 도는 것은 그대로 기다려 줘요)
+    if (!this.home.term && !this.homeMissed && ((this.homeNear && d > 140 && this.homeT - this.homeNearT > 240) || this.homeT > 600)) {
+      const L = ctx.road && ctx.road.link, t = L && roadsideAhead(L, (sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z);
+      if (t) {
+        this.homeMissed = true; this.home = termDepot(`${String(this.home.name).replace(/ 차고지$/, '')} 앞 길가`, t.L, t.s); this.homeNear = false;
+        ctx.toast('🅿️ 차고지 입구를 지나쳤어요 — 앞쪽 <b>길가</b>에 세우면 운행이 끝나요', 'info', 4500);
+      }
+    }
   }
   next() {
     this.state = 'drive'; this.bell = false;
