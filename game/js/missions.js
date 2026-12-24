@@ -145,7 +145,12 @@ export class BusRouteMission {
       if (b && b[1] > 0) { const k = R.links.indexOf(R.stops[b[1]].link); R.stops = R.stops.slice(b[1]).concat(R.stops.slice(0, b[1])); if (k > 0) R.links = R.links.slice(k).concat(R.links.slice(0, k)); }
     }
     // 🌳 버스가 크게 꺾는 모퉁이에 바짝 붙어 선 가로수 · 가로등은 실제처럼 물러나 있게 (노선마다 한 번)
-    if (!R._cl) { R._cl = true; try { clearParked(R.links); } catch (e) { /* 무시 */ } try { const T = busTurns(R.links); clearAlong(T, 2.7, 2.1); R._trim = trimBld(T, 1.75, 1.9); clearAlong(hairpins(R.links), 5.5, 5); } catch (e) { console.warn('모퉁이', e); } }
+    if (!R._cl) { R._cl = true; try { clearParked(R.links); } catch (e) { /* 무시 */ } try { const T = busTurns(R.links);
+        // 100도 넘게 꺾는 모퉁이는 버스 안쪽이 훨씬 크게 쓸고 지나가요: 그 자리 가로수 · 기둥은 더 넓게 (옮긴 신호등 기둥에 또 걸리던 곳 — 16번 시청로 · 22번 송암로)
+        const sharp = []; for (let k = 0; k + 1 < R.links.length; k++) { const A = R.links[k], B = R.links[k + 1], a = Math.abs(angDiff(A.heading, B.heading)); if (a > 1.7 && a < 2.5 && B !== A.rev) sharp.push(A.to); }
+        const S = sharp.length ? T.filter((t) => sharp.some((n) => t.some((q) => Math.abs(q.x - n.x) < 9 && Math.abs(q.z - n.z) < 9))) : [];
+        if (S.length) clearAlong(S, 3.6, 2.8, false, 4.8);
+        clearAlong(T, 2.7, 2.1); R._trim = trimBld(T, 1.75, 1.9); clearAlong(hairpins(R.links), 5.5, 5); } catch (e) { console.warn('모퉁이', e); } }
     const L = R.oneWay ? R.links[R.links.length - 1] : R.links[0];
     let p = lanePos(L, L.n - 1, R.oneWay ? Math.max(L.s0 + 2, Math.min(L.s1 - 6, L.len * 0.35)) : L.s0 + 6);
     // 버스 운전 모드는 회사 차고지에서 출발 → 첫 정류장까지 운행 (정차 미션은 바로 노선 위)

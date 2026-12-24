@@ -602,7 +602,9 @@ export function pathLinks(fromNode, toNode, opts = {}) {
     //  (유덕로: 광신대교 끝으로 올라가는 길 — 이걸 막았더니 89번이 덕흥삼거리 · 유덕교차로 쪽 정류장 3곳을 빼고 5km를 돌았어요)
     //  (다리 끝과 바로 옆 땅 위 교차로를 잇는 몇 m짜리 턱은 계속 막아요: 광암교에서 버스가 그 턱으로 다리에 못 올라서고 다리 밑 교각을 들이받았어요.
     //   그래서 마을777번은 광암교 대신 옆 다리로 돌아가요)
-    if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2) && !(e.osm === 5 && e.len >= 60 && Math.abs((e.ya || 0) - (e.yb || 0)) <= e.len * 0.055)) return Infinity;
+    //  지하차도 교차점에 붙어 덩달아 땅 밑으로 내려간 골목도 마찬가지: 실제로는 지하차도 위를 그냥 지나가는 골목인데, 그 지하 교차점에서
+    //  120도씩 꺾어야 해서 버스가 옹벽에 걸리거나 층을 놓쳐 땅 위로 튀어 올랐어요 (22번 동운로 → 동배마을길)
+    if (e.osm >= 5 && (Math.abs(e.ya || 0) > 1.2 || Math.abs(e.yb || 0) > 1.2) && !(e.osm === 5 && e.len >= 60 && Math.abs((e.ya || 0) - (e.yb || 0)) <= e.len * 0.055)) return Infinity;
     // 🧗 턱(몇 m 사이에 2m 넘게 솟는 조각 — 위아래 길이 엇갈리는 자리 바로 옆에 땅 위 교차로가 붙어 비탈을 못 만든 곳)은 큰길이어도 지나가지 않아요:
     //  버스가 그 턱으로는 고가에 못 올라서고 다리 밑으로 들어가 교각 · 난간을 들이받았어요 (마을777번: 광암교 남쪽 끝 · 서암대로)
     { const dy = Math.abs((e.ya || 0) - (e.yb || 0)); if (dy >= 2 && dy >= e.len * 0.25) return Infinity; }
@@ -680,7 +682,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a38';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a39';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -1488,7 +1490,7 @@ function clearGate(z) {
   clearAlong(lines, 3.1, 2.3);
 }
 // 큰 차가 돌아 지나가는 선 위에 바짝 선 가로수 · 가로등 치우기 (신호등 기둥은 그대로). rT · rP: 선에서 이만큼 안쪽이면 치움
-export function clearAlong(lines, rT, rP, all = false) {
+export function clearAlong(lines, rT, rP, all = false, mvR = 2.7) {
   const cut = [], mv = [], seen = new Set(), buf = [], sig = all ? [] : (W.nodes || []).filter((n) => n.signal);
   for (const p of lines) for (const q of p) {
     if (q.el) continue; buf.length = 0; queryColliders(q.x, q.z, 6, buf);
@@ -1496,9 +1498,9 @@ export function clearAlong(lines, rT, rP, all = false) {
       if (seen.has(k)) continue; if (!(k.r > 0 && k.r < 0.45) || k.low || (k.tag !== 'tree' && k.tag !== 'pole')) continue;
       let b = 1e9; for (let i = 0; i < p.length - 1; i++) b = Math.min(b, segDist(k.x, k.z, p[i].x, p[i].z, p[i + 1].x, p[i + 1].z));
       if (b < (k.tag === 'tree' ? rT : rP) && (k.tag === 'tree' || !sig.some((n) => Math.abs(n.x - k.x) < 26 && Math.abs(n.z - k.z) < 26))) { seen.add(k); cut.push(k); }
-      else if (k.tag === 'pole' && b < 2.1) { // 신호등 기둥은 치우지 않고 길 바깥으로 조금 옮겨요 (버스 옆구리에 걸리지 않게)
+      else if (k.tag === 'pole' && b < mvR - 0.6) { // 신호등 기둥은 치우지 않고 길 바깥으로 조금 옮겨요 (버스 옆구리에 걸리지 않게 — 크게 꺾는 모퉁이는 mvR 만큼 더 멀리)
         let bx = 0, bz = 0, bd = 1e9; for (const r of p) { const d = Math.hypot(k.x - r.x, k.z - r.z); if (d < bd) { bd = d; bx = r.x; bz = r.z; } }
-        const w = 2.7 - b, dl = Math.max(0.05, bd); seen.add(k); mv.push({ k, x: k.x, z: k.z, nx: k.x + ((k.x - bx) / dl) * w, nz: k.z + ((k.z - bz) / dl) * w });
+        const w = mvR - b, dl = Math.max(0.05, bd); seen.add(k); mv.push({ k, x: k.x, z: k.z, nx: k.x + ((k.x - bx) / dl) * w, nz: k.z + ((k.z - bz) / dl) * w });
       }
     }
   }

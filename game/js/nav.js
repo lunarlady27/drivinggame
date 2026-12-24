@@ -393,7 +393,7 @@ export class Nav {
       const cEnd = c + this.linkCost(L, mode);
       for (const O of L.to.out) {
         if (O === L.rev && L.to.out.length > 1) continue;
-        if (O.edge.osm >= 5 && (O.edge.ya > 1.2 || O.edge.yb > 1.2) && !(O.edge.osm === 5 && O.edge.len >= 60 && Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)) <= O.edge.len * 0.055)) continue;
+        if (O.edge.osm >= 5 && (Math.abs(O.edge.ya || 0) > 1.2 || Math.abs(O.edge.yb || 0) > 1.2) && !(O.edge.osm === 5 && O.edge.len >= 60 && Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)) <= O.edge.len * 0.055)) continue;
         { const dy = Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)); if (dy >= 2 && dy >= O.edge.len * 0.25) continue; } // 턱(갑자기 솟는 조각)은 큰길이어도 안내하지 않아요 // 다리 끝에 붙어 공중으로 올라간 골목은 안내하지 않아요 (그 위에서 차가 층을 못 잡아요)
         const nc = cEnd + this.turnCost(turnOf(L, O), mode) + uT(prev.get(L), L, O);
         if (!g.has(O) || nc < g.get(O)) { g.set(O, nc); prev.set(O, L); open.push(nc + hOf(O), O); }
