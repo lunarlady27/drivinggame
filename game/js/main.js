@@ -684,7 +684,7 @@ function cfgFx(P, dt) {
 // 🛟 자율주행이 오래 꼼짝 못 할 때 (사고로 엉킨 차 · 모퉁이에 낀 버스): 먼저 둘레 차를 비키게 하고, 그래도 안 되면 노선 차로 가운데로 옮겨요
 function unstick(dt, P, sim) {
   const k = G.stk || (G.stk = { x: sim.x, z: sim.z, t: 0, c: 0 }), m = G.mission, ld = autod.lead, w = ld && ld.who;
-  if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive')) { k.x = sim.x; k.z = sim.z; k.t = k.c = k.w = 0; return; }
+  if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive' && m.state !== 'home')) { k.x = sim.x; k.z = sim.z; k.t = k.c = k.w = 0; return; } // (회송 길에서 끼었을 때도 풀어 줘요)
   if (autod.status === '신호 대기' || (w && ld.kind === 'car' && w.wait === true && (k.w = (k.w || 0) + dt) < 100) || G.adHold > 0) return; // 신호 · 신호에 밀린 줄은 그냥 기다림
   k.t += dt; k.c -= dt;
   if (k.t > 45 && k.c <= 0) {

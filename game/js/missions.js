@@ -687,6 +687,8 @@ export class BusRouteMission {
     if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
     if (!dep) return false;
     this.home = dep; this.state = 'home'; this.homeT = 0;
+    // 마지막 정류장 앞 불법 주차 차는 치워요: 회송 길에는 그 차를 빼 줄 사람이 없어서(정류장 처리가 끝남) 길가 종점으로 가는 자율주행이 그 뒤에서 끝없이 서 있었어요 (197번 삼도초교)
+    if (this.parked) this.clearParked(ctx.scene);
     const obj = ctx.P.obj; if (obj.setSign) obj.setSign(R.id, '회송 · 차고지', R.color); if (obj.setInner) obj.setInner('회송 차량입니다');
     const km = Math.hypot(dep.spawn.x - ctx.P.sim.x, dep.spawn.z - ctx.P.sim.z) / 1000;
     ctx.toast(`🏁 마지막 정류장까지 운행 끝! 이제 <b>회송</b> — 🅿️ <b>${dep.name}</b>로 돌아가 주차하면 끝나요 (약 ${km.toFixed(1)}km)`, 'good', 5500);
