@@ -598,7 +598,9 @@ export class Traffic {
     if (a.turn === 'L' || a.turn === 'U') return 0;
     if (a.turn === 'R') return a.isBus ? N.n - 1 : (N.bus && N.n > 1 ? N.n - 2 : N.n - 1);
     let l = a.link && !N.cbus && !a.link.cbus && a.turn === 'S' ? laneMap(a.link, N, a.lane) : Math.min(a.lane, N.n - 1);
-    if (a.isBus) l = N.n - 1;
+    // 버스는 길가 차로로 가되, 교차로 안에서는 한 번에 한 차로만 옮겨요
+    //  (예전엔 1차로에 있던 버스가 교차로를 건너며 곧장 맨 끝 차로로 대각선으로 넘어와, 옆 차로를 달리던 내 버스 앞을 가로질렀어요 — 세기 4.9 접촉)
+    if (a.isBus) l = Math.min(N.n - 1, l + 1);
     else if (N.bus && l === N.n - 1 && N.n > 1) l = N.n - 2;
     return l;
   }
