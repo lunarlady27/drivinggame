@@ -1,4 +1,5 @@
 // 대중교통 타기: 시내버스 승객 · 광주 도시철도 1호선
+import { SUBWAY } from './subway.js';
 import * as THREE from 'three';
 import { W, edgesNear, lanePos, linkY } from './roadnet.js';
 import { A, toXZ } from './gwangju.js';
@@ -14,8 +15,6 @@ export const METRO = [
   ['공항', '공항입구'], ['송정공원', '송정공원'], ['광주송정', '송정역'], ['도산', '도산'], ['평동', '평동'],
 ];
 const LINE_COLOR = '#00a54f';
-const METRO_FARE = 1250;
-const SEG_T = 9, DWELL_T = 4; // 역 사이 주행 · 정차 시간(초)
 
 const $ = (q) => document.querySelector(q);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -135,7 +134,7 @@ export class Transit {
   routesAt(st) { return W.routes.filter((R) => R.stops.includes(st) && R.active !== false); }
 
   get busy() { return !!this.mode; }
-  get riding() { return this.mode === 'bus' || this.mode === 'metro'; }
+  get riding() { return this.mode === 'bus'; }
   // 플레이어(사람)의 실제 위치 — 교통 생성 중심
   pos() {
     if (this.mode === 'bus' && this.bus) return { x: this.bus.x, z: this.bus.z };
@@ -152,7 +151,7 @@ export class Transit {
     }
     if (this.mode) return '';
     const ms = this.nearStation(px, pz);
-    if (ms) return `E: 🚇 지하철 ${ms.line.name} ${ms.name}역 타기`;
+    if (ms) return `E: 🚇 지하철 ${ms.line.name} ${ms.name}역으로 들어가기`;
     const st = this.nearStop(px, pz);
     if (st) return `E: 🚏 ${st.name} 정류장에서 버스 타기 (${st.routes.length}개 노선)`;
     return null;
@@ -178,7 +177,6 @@ export class Transit {
     if (code === 'KeyQ' || code === 'Escape') { if (this.mode === 'wait') { this.cancelWait(); return true; } if (this.mode === 'bus') { this.bell(); return true; } return code === 'KeyQ'; }
     if (code === 'KeyB' && this.mode === 'bus') { this.bell(); return true; }
     if (code === 'KeyC' && this.mode === 'bus') { this.rideCam = (this.rideCam + 1) % 3; this.app.toast(['💺 앞좌석 시점', '🪟 창가 시점', '🎥 바깥 시점'][this.rideCam], 'info', 1000); return true; }
-    if (this.mode === 'metro' && code === 'KeyF') { this.metro.fast = !this.metro.fast; return true; }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE'].includes(code)) return this.riding;
     return false;
   }
@@ -279,160 +277,18 @@ export class Transit {
 
   // ---------- 지하철 ----------
   openMetroPicker(ms) {
-    const here = this.stations.filter((o) => Math.hypot(o.x - ms.x, o.z - ms.z) < 14);
-    const items = [];
-    for (const at of here) {
-      const line = at.line, st = line.stations;
-      this.stations.filter((s) => s.line === line && s.i !== at.i).forEach((s) => {
-        const n = Math.abs(s.i - at.i), dir = (s.i > at.i ? st[st.length - 1].name : st[0].name) + ' 방면';
-        items.push({ html: `<span class="tp-badge" style="background:${line.color}">${esc(line.name)}</span><b>${esc(s.name)}</b> <span>${esc(dir)}</span><small>${n}개 역 · 약 ${Math.max(1, Math.round((n * (SEG_T + DWELL_T)) / 60))}분 · ${won(METRO_FARE)}</small>`, fn: () => this.startMetro(at, s) });
-      });
+    // 🚇 진짜 역 안으로 걸어 들어가요 (3D)
+    if (this.app.enterMetro) {
+      const reg = ms.line.region || 'gwangju', sid = ms.line.region ? String(ms.line.id).slice(reg.length) : null; let L = SUBWAY.lines.find((q) => q.city === reg && (!sid || q.id === sid)); let i = L ? L.st.findIndex((q) => q.name === ms.name) : -1;
+      if (i < 0 && L) { let bd = 500; L.st.forEach((q, k) => { const d = Math.hypot(q.x - ms.x, q.z - ms.z); if (d < bd) { bd = d; i = k; } }); }
+      if (i < 0 && ms.line.stations.length > 1) { const st = ms.line.stations, pts = st.map((q) => [q.x, q.z]); L = { id: 'my_' + ms.line.id + st.length + '_' + Math.round(st[0].x + st[st.length - 1].z), city: reg, cityKo: '', name: ms.line.name, color: ms.line.color, pts, st: st.map((q) => ({ name: q.name, x: q.x, z: q.z })) }; i = ms.i; }
+      if (L && i >= 0) { this.app.enterMetro(L, i); return; }
     }
-    if (!items.length) return this.app.toast('이 노선에는 다른 역이 없어요', 'warn');
-    this.picker(`🚇 ${here.map((h) => esc(h.line.name)).join(' · ')} ${esc(ms.name)}역`, '어디까지 갈까요? (교통카드 ' + won(METRO_FARE) + ')', items);
-  }
-  startMetro(from, to) {
-    if (S.money < METRO_FARE) return this.app.toast('교통비가 모자라요', 'bad');
-    S.money -= METRO_FARE;
-    this.mode = 'metro';
-    const dir = to.i > from.i ? 1 : -1;
-    const line = from.line, NM = line.stations.map((x) => x.name);
-    this.metro = { line, NM, color: line.color, from, to, dir, pos: from.i, phase: 'dwell', t: 0, said: -1, fast: false, quit: false };
-    this.app.hidePerson(true);
-    this.app.audio.beep();
-    this.app.audio.speak(`이 열차는 ${dir > 0 ? NM[NM.length - 1] : NM[0]}행 열차입니다.`, true);
-    this.openMetroView();
-  }
-  openMetroView() {
-    let el = $('#metro');
-    if (!el) {
-      el = document.createElement('div'); el.id = 'metro';
-      el.innerHTML = `<canvas id="metro-cv"></canvas>
-        <div class="mt-bar"><button id="mt-fast">⏩ 빨리 가기 (F)</button><button id="mt-off">🚪 다음 역에서 내리기</button></div>`;
-      document.body.appendChild(el);
-      $('#mt-fast').onclick = () => { this.metro.fast = !this.metro.fast; };
-      $('#mt-off').onclick = () => { this.metro.quit = true; this.app.toast('🚪 다음 역에서 내려요', 'info', 1500); };
-    }
-    el.classList.remove('hidden');
-  }
-  updateMetro(dt) {
-    const m = this.metro, k = m.fast ? 4 : 1;
-    m.t += dt * k;
-    const nextI = m.pos + (m.phase === 'run' ? 0 : m.dir);
-    if (m.phase === 'dwell') {
-      if (m.t > DWELL_T) {
-        if (m.pos === m.to.i || (m.quit && m.pos !== m.from.i)) return this.endMetro();
-        m.phase = 'run'; m.t = 0; m.seg = m.pos; this.app.audio.chime();
-      }
-    } else {
-      const u = clamp(m.t / SEG_T, 0, 1);
-      const cur = m.seg + m.dir * (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
-      m.posF = cur;
-      const target = m.seg + m.dir;
-      if (m.said !== target && u > 0.25) {
-        m.said = target;
-        const nm = m.NM[target], nn = m.NM[target + m.dir];
-        this.app.audio.speak(`이번 역은 ${nm}역입니다.${target === m.to.i ? ' 내리실 역입니다.' : nn ? ` 다음 역은 ${nn}역입니다.` : ''}`, true);
-      }
-      if (u >= 1) { m.pos = target; m.posF = target; m.phase = 'dwell'; m.t = 0; }
-    }
-    void nextI;
-    this.drawMetro();
-  }
-  endMetro() {
-    const m = this.metro, st = this.stations.find((s) => s.line === m.line && s.i === m.pos) || m.to;
-    $('#metro')?.classList.add('hidden');
-    this.mode = null; this.metro = null;
-    this.app.hidePerson(false);
-    const back = 3.5;
-    this.app.placeFoot(st.x - Math.sin(st.h) * back, st.z - Math.cos(st.h) * back, st.h);
-    this.app.toast(`🚇 ${st.name}역에서 내렸어요 · 지상으로 나왔어요`, 'good', 3000);
-    this.app.quest?.('metro', 1);
-  }
-  drawMetro() {
-    const cv = $('#metro-cv'); if (!cv) return;
-    const w = cv.clientWidth, h = cv.clientHeight;
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const g = cv.getContext('2d'), m = this.metro, t = performance.now() / 1000;
-    const moving = m.phase === 'run';
-    const spd = moving ? Math.sin(clamp(m.t / SEG_T, 0, 1) * Math.PI) : 0;
-    this.scroll = (this.scroll || 0) + spd * (m.fast ? 4 : 1) * 0.9;
-    const vx = w / 2, vy = h * 0.46;
-    // 천장·바닥·벽
-    g.fillStyle = '#d9dde0'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#eef0f1'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(vx + w * 0.12, vy - h * 0.14); g.lineTo(vx - w * 0.12, vy - h * 0.14); g.fill();
-    g.fillStyle = '#9aa1a6'; g.beginPath(); g.moveTo(0, h); g.lineTo(w, h); g.lineTo(vx + w * 0.12, vy + h * 0.12); g.lineTo(vx - w * 0.12, vy + h * 0.12); g.fill();
-    // 천장 조명
-    for (let i = 0; i < 6; i++) { const f = i / 6, y = f * (vy - h * 0.14), hw = (1 - f) * w * 0.08 + w * 0.01; g.fillStyle = 'rgba(255,255,250,.95)'; g.fillRect(vx - hw, y + 6, hw * 2, Math.max(2, (1 - f) * 10)); }
-    // 창문 (양쪽)
-    for (const sd of [-1, 1]) {
-      for (let i = 0; i < 3; i++) {
-        const f0 = 0.12 + i * 0.26, f1 = f0 + 0.18;
-        const x0 = sd < 0 ? w * f0 * 0.5 : w - w * f0 * 0.5, x1 = sd < 0 ? w * f1 * 0.5 : w - w * f1 * 0.5;
-        const yT = (x) => vy - h * 0.14 - (Math.abs(x - vx) / (w / 2)) * (vy - h * 0.14) * 0.55;
-        const yB = (x) => vy - (Math.abs(x - vx) / (w / 2)) * -h * 0.02;
-        g.save(); g.beginPath();
-        g.moveTo(x0, yT(x0) + 30); g.lineTo(x1, yT(x1) + 30); g.lineTo(x1, yB(x1) - 4); g.lineTo(x0, yB(x0) - 4); g.closePath(); g.clip();
-        if (moving) {
-          g.fillStyle = '#0b0d10'; g.fillRect(0, 0, w, h);
-          for (let k = 0; k < 8; k++) { const xx = ((k * 140 - this.scroll * 60 * sd) % (w + 200) + w + 200) % (w + 200) - 100; g.fillStyle = 'rgba(255,220,150,.75)'; g.fillRect(xx, yT(xx) + 60, 50 + spd * 120, 4); }
-        } else {
-          g.fillStyle = '#c9d4d8'; g.fillRect(0, 0, w, h);
-          g.fillStyle = m.color; g.fillRect(0, vy - h * 0.1, w, 18);
-          g.fillStyle = '#fff'; g.font = `900 ${Math.round(Math.min(h * 0.03, Math.abs(x1 - x0) / Math.max(3, m.NM[m.pos].length) * 0.95))}px sans-serif`; g.textAlign = 'center';
-          g.fillText(m.NM[m.pos], (x0 + x1) / 2, vy - h * 0.1 - 8);
-          g.fillStyle = '#7b8a90'; g.fillRect(0, vy - h * 0.02, w, h);
-        }
-        g.restore();
-        g.strokeStyle = '#7f878c'; g.lineWidth = 6; g.beginPath(); g.moveTo(x0, yT(x0) + 30); g.lineTo(x1, yT(x1) + 30); g.lineTo(x1, yB(x1) - 4); g.lineTo(x0, yB(x0) - 4); g.closePath(); g.stroke();
-      }
-      // 긴 의자
-      g.fillStyle = '#2f7fb8'; g.beginPath();
-      const ex = sd < 0 ? 0 : w, ix = vx + sd * w * 0.12;
-      g.moveTo(ex, h * 0.78); g.lineTo(ix, vy + h * 0.06); g.lineTo(ix, vy + h * 0.1); g.lineTo(ex, h * 0.95); g.fill();
-      // 손잡이 기둥
-      g.strokeStyle = '#c9ced2'; g.lineWidth = 8;
-      for (const f of [0.18, 0.42]) { const x = sd < 0 ? w * f : w - w * f; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-    }
-    // 끝 칸 문
-    g.fillStyle = '#b8bec2'; g.fillRect(vx - w * 0.12, vy - h * 0.14, w * 0.24, h * 0.26);
-    g.fillStyle = '#20262a'; g.fillRect(vx - w * 0.04, vy - h * 0.12, w * 0.08, h * 0.2);
-    // LED 안내판
-    const bw = Math.min(w * 0.62, 760), bx = vx - bw / 2, by = 14;
-    g.fillStyle = '#111'; g.fillRect(bx, by, bw, 64);
-    g.fillStyle = '#ff9a1a'; g.font = '800 26px sans-serif'; g.textAlign = 'center';
-    const nxt = moving ? m.NM[m.seg + m.dir] : m.NM[m.pos];
-    const msg = moving ? `이번 역은 ${nxt}역  ·  ${m.dir > 0 ? m.NM[m.NM.length - 1] : m.NM[0]}행` : `${m.NM[m.pos]}역입니다  ·  문이 열립니다`;
-    g.save(); g.beginPath(); g.rect(bx + 6, by, bw - 12, 64); g.clip();
-    const tw = g.measureText(msg).width, sx = bx + bw / 2 + (tw > bw - 20 ? Math.sin(t * 0.6) * (tw - bw + 30) / 2 : 0);
-    g.fillText(msg, sx, by + 42); g.restore();
-    // 노선도
-    const ly = h - 118, lx0 = 40, lx1 = w - 60;
-    g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(lx0 - 24, ly - 44, lx1 - lx0 + 64, 116);
-    g.strokeStyle = m.color; g.lineWidth = 8; g.beginPath(); g.moveTo(lx0, ly); g.lineTo(lx1, ly); g.stroke();
-    const n = m.NM.length, X = (i) => lx0 + ((lx1 - lx0) * i) / Math.max(1, n - 1);
-    g.font = `700 ${w < 800 ? 9 : 12}px sans-serif`;
-    for (let i = 0; i < n; i++) {
-      const pass = m.dir > 0 ? i < Math.min(m.from.i, m.to.i) || i > Math.max(m.from.i, m.to.i) : i < Math.min(m.from.i, m.to.i) || i > Math.max(m.from.i, m.to.i);
-      g.fillStyle = '#fff'; g.strokeStyle = pass ? '#9aa' : m.color; g.lineWidth = 3;
-      g.beginPath(); g.arc(X(i), ly, i === m.to.i ? 9 : 6, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = i === m.to.i ? '#d8383a' : pass ? '#99a' : '#123';
-      g.save(); g.translate(X(i), ly + 14); g.rotate(0.6); g.textAlign = 'left'; g.fillText(m.NM[i], 0, 0); g.restore();
-    }
-    const cur = m.posF != null && moving ? m.posF : m.pos;
-    g.fillStyle = '#d8383a'; g.beginPath(); g.arc(X(cur), ly - 18, 8, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#123'; g.font = '800 14px sans-serif'; g.textAlign = 'center'; g.fillText('🚇 지금', X(cur), ly - 30);
-    // 남은 역
-    const left = Math.abs(m.to.i - (moving ? m.seg + m.dir : m.pos));
-    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(16, 92, 250, 56);
-    g.fillStyle = '#fff'; g.font = '800 18px sans-serif'; g.textAlign = 'left';
-    g.fillText(`${m.to.name}역까지 ${left}개 역`, 28, 118);
-    g.font = '600 13px sans-serif'; g.fillStyle = '#bfe9e4'; g.fillText(m.fast ? '⏩ 빨리 가는 중' : (m.line.org || '광주 도시철도') + ' ' + m.line.name, 28, 138);
+    this.app.toast('이 노선에는 다른 역이 없어요', 'warn');
   }
 
   // ---------- 매 프레임 ----------
   update(dt) {
-    if (this.mode === 'metro') return this.updateMetro(dt);
     if (this.mode === 'wait') {
       this.waitT += dt;
       const a = this.bus;

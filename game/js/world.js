@@ -637,7 +637,7 @@ export function routeDir(R, dir) {
 }
 // 노선 등록 (런타임에 관리자 모드에서 새 노선을 추가할 때도 사용)
 // 실제 노선 길 찾기는 오래 걸려서 (광주 31개 노선 ≈ 3~4초) 한 번 찾은 길은 기기에 저장 → 다음부터 바로
-const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a22';
+const RT_KEY = 'hanpan_rt_v1', RT_ALG = 'a24';
 let rtCache = null, rtDirty = false;
 // 기본 지도 길 수로 표시 (나중에 다른 지역이 붙어 길이 늘어도 저장한 노선은 그대로 — 없는 길이면 rtDecode가 다시 찾게 함)
 const rtSig = () => (W.rtSigBase = W.rtSigBase || W.links.length + ':' + W.edges.length);
@@ -666,10 +666,10 @@ function dropLoops(links, R0) {
       const j = last.get(out[i]); last.set(out[i], i);
       if (j === undefined || j < 2 || i > out.length - 3) continue; // 기점 · 종점 앞마당은 그대로
       let len = 0; for (let k = j; k < i; k++) len += out[k].len;
-      if (len > 2500) continue;
+      if (len > 9000) continue;
       let e = 1; while (j + e < i && out[i + e] && out[j + e] === out[i + e]) e++;
       const only = []; for (let k = j + e; k < i; k++) for (const q of st) if (q.k === k) only.push(q);
-      if (only.every(same)) cut = [j, i - j];
+      if (len > 2500 ? !only.length : only.every(same)) cut = [j, i - j]; // 큰 고리는 그 안에 정류장이 하나도 없을 때만
     }
     if (!cut) break;
     out = out.slice(); out.splice(cut[0], cut[1]);
@@ -684,7 +684,13 @@ export function registerRoute(R0) {
   if (ck) { const c = rtLoad().r[ck]; if (c && c.h === rtHash(R0)) links = rtDecode(c); if (links) W.rtHits = (W.rtHits || 0) + 1; }
   if (!links) {
     links = R0.realStops ? linksFromStops(R0.realStops, R0.pathStep || 1, R0.fwdN ? [R0.fwdN - 1, R0.fwdN] : []) : linksFromPts(R0.via || R0.pts, { hwy: R0.type === 'seat', loop, near: R0.near || 0 });
-    if (links && R0.realStops && !R0.keys && links.length > 8) links = dropLoops(links, R0);
+    if (links && R0.realStops && !R0.keys && links.length > 8) {
+      links = dropLoops(links, R0);
+      // 마지막 정류장을 지나고도 한참 더 도는 꼬리(길 건너편 자리를 찾아 되돌아온 길)는 잘라요 — 첫 정류장 앞 머리도 마찬가지
+      const st = realStopsOn(R0.realStops, links, R0.fwdN || 0, true), a = st.length ? st[0].k : 0, b = st.length ? st[st.length - 1].k : links.length - 1, L = (i, j) => { let n = 0; for (let k = i; k < j; k++) n += links[k].len; return n; };
+      if (st.length > 3 && b > links.length * 0.4 && L(b + 1, links.length) > 500) links = links.slice(0, b + 1);
+      if (st.length > 3 && a < links.length * 0.6 && L(0, a) > 500) links = links.slice(a);
+    }
     if (links && ck) { rtLoad().r[ck] = { h: rtHash(R0), len: links.reduce((a, L) => a + L.len, 0), l: links.map((L) => L.id.toString(36)).join(',') }; rtDirty = true; }
   }
   if (!links) { console.warn('route invalid', R0.id); return null; }

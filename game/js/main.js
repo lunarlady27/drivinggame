@@ -39,6 +39,7 @@ import { MAP_TH, mapTh, rCol, rCase, drawBlds, landOf, drawWater, drawRoute, dra
 import { setMapTheme, drawCityMap, mapView, cityAt, cityBox } from './mapdraw.js';
 import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
+import { Metro3D } from './metro3d.js';
 import { Hazards } from './hazards.js';
 import { AutoDrive, manualPath, planPath } from './autodrive.js';
 import { layOf, isCam, setSkin } from './tabviews.js';
@@ -292,7 +293,7 @@ function busAutoStop(ad, P, sim) {
     // 정류장을 떠날 때 문이 열려 있으면 먼저 닫고 출발
     if ((front.target || rear.target) && v < 1) { if (front.target) audio.door(false); if (rear.target && rear !== front) audio.door(false, true); front.target = 0; rear.target = 0; }
     if (front.t > 0.05 || rear.t > 0.05) { stopHard(); return; }
-    if (!A.need || A.along > 4) return;
+    if (!A.need || A.along > 4 || (autod.yard && !autod.yard.loop)) return; // 차고지에서 나가는 중엔 담 너머 정류장을 보고 서지 않게
     // 정류장 바로 앞(같은 길 · 15m 안)은 정확한 직선 거리, 그 전엔 노선 따라 남은 거리
     const near = -A.along < 15 && Math.abs(A.lat) < 6;
     // 노선을 벗어나 다른 길로 가는 중이면: 정류장과 같은 길(옆 거리 8m 안)로 다가갈 때만
@@ -500,7 +501,7 @@ async function boot() {
     traffic.init(ULTRA ? 60 : LITE ? 88 : Q === 'low' ? 110 : 200, ULTRA ? 12 : LITE ? 18 : Q === 'low' ? 24 : 46); // 태블릿: 차 · 사람 미리 만들어 두는 수를 줄여 메모리 아끼기
     train = new Train(scene, audio);
     transit = new Transit({
-      scene, camera, audio, toast, traffic, G, quest: (id, n) => quest(id, n),
+      scene, camera, audio, toast, traffic, G, quest: (id, n) => quest(id, n), enterMetro: (L, i) => openMetro('walk', L, i),
       hidePerson: (b) => { if (G.P && G.P.person) G.P.person.visible = !b; },
       placeFoot: (x, z, h) => { const P = G.P; P.px = x; P.pz = z; P.ph = h; P.plevel = 'surface'; G.camHeading = h; G.lookYaw = 0; snapCamera(); },
     });
@@ -1130,6 +1131,7 @@ $('#t-mymap button').onclick = () => playMyMap(null);
     startModeUI(v.id, o);
   };
   goLabel(); setInterval(goLabel, 3000);
+  const mtB = $('#t5-metro'); if (mtB) mtB.onclick = () => { audio.init(); startMode('metrodrive'); };
   const mpB = $('#t5-mp'); if (mpB) mpB.onclick = () => { audio.init(); clickSel('#t3-mp'); };
   // 모드 전환 · 이야기 카드는 메뉴 아래로
   const md = $('#t4-mode'); if (md) { const st = $('#t-story'), sw = $('#t-modesw'); if (st) md.appendChild(st); if (sw) md.appendChild(sw); }
@@ -1659,9 +1661,27 @@ function loadRegionThen(id, fn) {
   toast(`🗺️ <b>${def ? def.name : id}</b> 지도를 받는 중이에요... (처음 한 번만)`, '', 4000);
   W.ensureRegion(id).then((ok) => { if (ok) fn(); else toast('지도를 받지 못했어요. 잠시 뒤 다시 해 주세요.', 'bad', 3000); });
 }
+// 🚇 지하철(3D): 운전하기 · 역에 들어가 타기. 땅 위 세상은 잠깐 멈춰 두고 땅속 세상을 그려요
+let metro3 = null, metroPrev = 'menu';
+function metro3d() {
+  if (metro3) return metro3;
+  metro3 = window.__metro3 = new Metro3D({ renderer, audio, S, lite: LITE, save: () => save(), quest: (id, n) => quest(id, n), hour: () => env.hour,
+    onClose: () => { document.body.classList.remove('metro3'); if (metroPrev === 'play' && G.P) { G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); } else toMenu(); },
+    onExit: (L, i) => { // 그 역 입구로 나와서 걸어 다녀요
+      if (!G.mission) startMode('free'); G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); const q = L.st[i], reg = L.city === 'gwangju' ? null : L.city; let b = null, bd = 1e9; for (const s of transit.stations) { if ((s.line.region || null) !== reg) continue; const d = Math.hypot(s.x - q.x, s.z - q.z) + (s.name === q.name ? 0 : 60); if (d < bd) { bd = d; b = s; } }
+      const at = b && bd < 700 ? b : { x: q.x, z: q.z, h: 0, name: q.name }, l = laneNear(at.x, at.z, 200); if (!G.P.onFoot) { if (l) placePlayer(l.x, l.z, l.heading); enterFoot(); }
+      const P = G.P; P.px = at.x - Math.sin(at.h || 0) * 3.5; P.pz = at.z - Math.cos(at.h || 0) * 3.5; P.ph = at.h || 0; P.plevel = 'surface'; G.camHeading = at.h || 0; G.lookYaw = 0; snapCamera(); toast(`🚉 <b>${q.name}역</b>에서 땅 위로 나왔어요`, 'good', 2600); } });
+  return metro3;
+}
+function openMetro(kind, L, i) {
+  metroPrev = G.state === 'play' ? 'play' : 'menu'; const m = metro3d(); if (metroPrev === 'menu') { audio.init(); endMission(); }
+  audio.engine({ on: false }); audio.horn(false); toggleBigMap(false); hideAll(); $('#hud').classList.add('hidden'); G.state = 'metro';
+  if (kind === 'walk' && L) m.startWalk(L, i); else m.menu(kind);
+}
 function startMode(modeId, opts = {}) {
   try { if ((modeId === 'realbus' || modeId === 'free') && !(opts && (opts.customMap || opts.myMap))) localStorage.setItem('rk_last', JSON.stringify({ id: modeId, o: { route: opts && opts.route, dir: opts && opts.dir, region: opts && opts.region } })); } catch (e) { /* 지난번 놀이 기억 (▶ 바로 출발) */ }
   if (!app.ready) { app.whenReady(() => startMode(modeId, opts)); return; }
+  if (modeId === 'metrodrive') { if (G.state === 'play') { endMission(); G.state = 'menu'; } openMetro('drive'); return; }
   if (!storyGate(modeId)) return;
   { const need = regionNeeded(modeId, opts); if (need) { loadRegionThen(need, () => startMode(modeId, opts)); return; } }
   audio.init();
@@ -1758,7 +1778,7 @@ function startMode(modeId, opts = {}) {
     const s0 = sts[0], q = laneNear(s0.x, s0.z, 200);
     if (q) placePlayer(q.x, q.z, q.heading);
     enterFoot(); G.P.px = s0.x + Math.sin(s0.h || 0) * 3; G.P.pz = s0.z + Math.cos(s0.h || 0) * 3;
-    toast(`🚇 <b>${s0.name}역</b> 입구예요! 초록 지하철 표지판 앞에서 <b>E</b>를 누르면 표를 사고 타요 · 1,250원`, 'info', 6000);
+setTimeout(() => { if (G.state === 'play' && G.modeId === 'metro') openMetro('ride'); }, 60);
   }
 }
 // 실제 노선은 한 방향씩 운행 (기점 → 종점 / 종점 → 기점) — 순환 X
@@ -1984,6 +2004,7 @@ function frame(now) {
   G.frame++;
   if (app.ready && G.P) { const P = G.P, px = P.onFoot ? P.px : P.sim.x, pz = P.onFoot ? P.pz : P.sim.z; const BR = ULTRA ? 1500 : LITE ? 2200 : Infinity; streamBuildings(px, pz, G.state === 'play' ? (Q === 'low' ? 2 : 3) : 9, BR); if (W.scatter && G.frame % 3 === 0) W.scatter.update(px, pz, Q === 'low' ? 2 : 4); if (LITE && G.frame % 120 === 60 && !(G.mission instanceof DuoMission)) pruneBuildings(px, pz, BR + 900); if (G.state === 'play' && G.frame % 2 === 0) streamCorridor(px, pz); if (G.state === 'play' && G.frame % 2 === 1) streamRegion(px, pz); if (G.state === 'play' && G.frame % 30 === 0) autoRegions(px, pz); }
   if (S.infMoney && G.frame % 30 === 0) { if (S.money < 1e15) S.money = 1e15; if (S.admin && S.admin.cash < 1e15) S.admin.cash = 1e15; } // 관리자 돈 무제한
+  if (G.state === 'metro') { if (metro3 && metro3.frame(dt) && metro3.on) view.world(metro3.scene, metro3.cam, PERF.pr); return; }
   if (G.state === 'play') updatePlay(dt);
   else if (G.state === 'menu') updateMenu(dt);
   render();
