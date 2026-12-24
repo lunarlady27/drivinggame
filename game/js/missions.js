@@ -66,11 +66,12 @@ function findDepot(R, p0, any = false, maxD = 3500) {
 }
 const mkDep = (R) => (R.region ? W.termDepotOf && W.termDepotOf[R.region] : W.makeTermDepot) || null; // 그 도시에서 기점 차고지를 세우는 함수
 // 차고지 출입구 ↔ 정류장: 차로 실제로 가는 길이 (m). out: 차고지 → 정류장(그 정류장이 있는 방향으로 들어가야 함) / 아니면 정류장 → 차고지
-function driveLen(L, s, st, out) {
+function driveLen(L, s, st, out, strict, maxN = 9000) {
   const A = out ? L : st.link, B = out ? st.link : L, sa = out ? s : st.s, sb = out ? st.s : s; if (!A || !B) return 1e9;
   if (A === B && sb > sa + 20) return sb - sa;
-  const p = pathLinks(A.to, B.from, { prev: A, goal: B, maxN: 9000, uCost: 1500 }); if (!p || !p.length) return 1e9;
-  let u = 0; { const q = [A, ...p]; for (let k = 1; k < q.length; k++) { const b = (P, N) => P.dir.x * N.dir.x + P.dir.z * N.dir.z < -0.75; if (b(q[k - 1], q[k]) || (k > 1 && q[k - 1].len < 32 && b(q[k - 2], q[k]))) u += 1200; } } // 버스가 유턴해야 하는 차고지는 될 수 있으면 고르지 않게
+  const p = pathLinks(A.to, B.from, { prev: A, goal: B, maxN, uCost: 1500 }); if (!p || !p.length) return 1e9;
+  // 버스가 유턴해야 하는 차고지는 될 수 있으면 고르지 않게 (+1200m) · strict(쓸지 말지 정할 때): 머리핀처럼 꺾는 모퉁이(107도 넘게)도 멀게 쳐요 (+600m)
+  let u = 0; { const q = [A, ...p], d = (P, N) => P.dir.x * N.dir.x + P.dir.z * N.dir.z; for (let k = 1; k < q.length; k++) { const dd = d(q[k - 1], q[k]); if (dd < -0.75 || (k > 1 && q[k - 1].len < 32 && d(q[k - 2], q[k]) < -0.75)) u += 1200; else if (strict && dd < -0.3) u += 600; } }
   return u + A.len - sa + p.reduce((q, l) => q + l.len, 0) - B.len + sb;
 }
 // 정류장 가까이에서 가장 편하게 오갈 수 있는 차고지를 고르고, 마땅치 않으면 새로 세워요
@@ -89,7 +90,7 @@ function pickDepot(R, st, name, out, pre) {
 function termDepot(name, L, s) {
   if (!L) return null;
   const p = lanePos(L, L.n - 1, s);
-  return { name, spawn: { x: p.x, z: p.z, h: L.heading }, term: true };
+  return { name, spawn: { x: p.x, z: p.z, h: L.heading }, term: true, L, s }; // L · s: 길 안내가 이 자리(길가)에서 딱 끝나게
 }
 // 🧓 특별한 손님들
 const STORIES = [
@@ -138,7 +139,7 @@ export class BusRouteMission {
     //    (기점 차고지는 첫 정류장으로 들어오는 노선 길 오른쪽부터 찾아요 → 나오면 바로 노선 위)
     const pre = []; for (let k = R.links.length - 1, acc = 0; k >= 0 && acc < 800 && pre.length < 12; k--) { const Lk = R.links[k]; if (Lk.edge) pre.push([Lk.edge, Lk === Lk.edge.fwd ? 1 : -1]); acc += Lk.len; }
     // (차고지에서 첫 정류장까지 빈 차로 3km 넘게 달려야 하면 그 차고지는 쓰지 않아요 → 기점 길가 회차지에서 출발. 69번은 9.7km를 빈 차로 갔어요)
-    const tooFar = (z) => { if (!z || z.term) return false; const d0 = Math.hypot(z.spawn.x - sp0.x, z.spawn.z - sp0.z), l = z.yard && s0 ? driveLen(z.yard.L, z.yard.gateS, s0, true) : d0 * 1.4; return l >= 1e8 ? d0 > 1500 : l > 3000; }, near = (z) => (z && !tooFar(z) ? z : null);
+    const tooFar = (z) => { if (!z || z.term) return false; const d0 = Math.hypot(z.spawn.x - sp0.x, z.spawn.z - sp0.z); let l = z.yard && s0 ? driveLen(z.yard.L, z.yard.gateS, s0, true, true) : d0 * 1.4; if (l >= 1e8) l = driveLen(z.yard.L, z.yard.gateS, s0, true, true, 60000); return l > 3000; } /* 길을 못 찾으면 더 넓게 한 번 더 찾아보고, 그래도 없으면(일방통행으로만 나갈 수 있는 곳 등) 안 써요 */, near = (z) => (z && !tooFar(z) ? z : null);
     const dep = this.opts.precision || this.opts.noDepot ? null : (near(s0 && pickDepot(R, s0, tname, true, pre))
       || near(findDepot(R, sp0, false, 600))
       || near(mkDep(R) && mkDep(R)(`${Math.round(sp0.x / 300)}:${Math.round(sp0.z / 300)}`, tname, sp0, R.color, pre))
@@ -648,12 +649,15 @@ export class BusRouteMission {
     const at = last ? last.door : { x: ctx.P.sim.x, z: ctx.P.sim.z };
     // 가까운(4km) 회사 차고지 → 없으면 처음 출발한 차고지가 가까우면 거기 → 아니면 종점 차고지(종점 정류장 조금 앞)
     // 종점 가까이(600m) 차고지 → 출발한 차고지가 가까우면 거기 → 종점 근처에 기점 차고지를 세움 → 4km 안 회사 차고지
-    let dep = (last && pickDepot(R, last, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, false, null)) || findDepot(R, at, false, 600);
-    if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 1500) dep = this.depot;
-    if (!dep && last && mkDep(R)) dep = mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color);
-    if (!dep) dep = findDepot(R, at, false, 4000);
-    if (!dep && last && mkDep(R)) dep = mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600);
-    if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = this.depot;
+    // 가는 길이 3km를 넘거나(유턴 · 머리핀 모퉁이는 더 멀게 침) 빙 돌아야만 닿는 차고지는 빼요 → 종점 길가에서 끝
+    //  (지도 끝에서 끝나는 노선: 버스가 마을 골목을 돌아 나오다 멈춰 서던 문제)
+    const ok = (z) => { if (!z || !z.yard || z.term || !last) return z || null; let l = driveLen(z.yard.L, z.yard.gateS, last, false, true); if (l >= 1e8) l = driveLen(z.yard.L, z.yard.gateS, last, false, true, 60000); return l <= 3000 ? z : null; };
+    let dep = ok(last && pickDepot(R, last, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, false, null)) || ok(findDepot(R, at, false, 600));
+    if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 1500) dep = ok(this.depot);
+    if (!dep && last && mkDep(R)) dep = ok(mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color));
+    if (!dep) dep = ok(findDepot(R, at, false, 4000));
+    if (!dep && last && mkDep(R)) dep = ok(mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600));
+    if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = ok(this.depot);
     if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
     if (!dep) return false;
     this.home = dep; this.state = 'home'; this.homeT = 0;
@@ -665,7 +669,7 @@ export class BusRouteMission {
   homeTick(dt, ctx) {
     const sim = ctx.P.sim, d = Math.hypot(this.home.spawn.x - sim.x, this.home.spawn.z - sim.z);
     this.homeD = d; this.homeT += dt;
-    if (d < 16 && Math.abs(sim.kmh) < 2) { this.stats.home = true; ctx.toast(`🅿️ ${this.home.name} 입고 완료! 수고했어요`, 'good', 3000); return this.finish(); }
+    if (d < (this.home.term ? 34 : 16) && Math.abs(sim.kmh) < 2) { this.stats.home = true; /* 길가 종점은 칸이 없으니 그 근처(34m)에 서면 끝 */ ctx.toast(`🅿️ ${this.home.name} 입고 완료! 수고했어요`, 'good', 3000); return this.finish(); }
     if (d < 60 && !this.homeNear) { this.homeNear = true; ctx.toast('🅿️ 차고지 다 왔어요 — 주차 칸에 천천히 세워요', 'info', 2600); }
   }
   next() {

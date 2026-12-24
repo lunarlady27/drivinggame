@@ -64,7 +64,7 @@ const CBUS_ROADS = /^(도봉로|동소문로|미아로|성산로|수색로|강�
 //  (다리 · 터널 가운데는 위아래로 엇갈리는 길일 수 있어 그대로 두고, 골목 끝이 고속도로에 닿은 것도 그대로)
 export function splitTees(map) {
   if (!map || !map.nodes || !map.ways || map._tees) return map;
-  const N = map.nodes, Wy = map.ways, TOL = 2.5, C = 40;
+  const N = map.nodes, Wy = map.ways, TOL = 1.2, C = 40; // 광주 자료: 끊긴 370곳 가운데 365곳이 1m 안에 딱 붙어 있어요 (그보다 먼 것은 우연히 가까운 길일 수 있어 그대로)
   const deg = new Int32Array(N.length);
   for (const w of Wy) { deg[w[2]]++; deg[w[3]]++; }
   const own = new Map(), g = new Map(), gk = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
@@ -84,6 +84,7 @@ export function splitTees(map) {
         const d = Math.hypot(p[0] + dx * t - x, p[1] + dz * t - z); if (d > TOL) continue;
         if (Math.hypot(a[0] - x, a[1] - z) < 6 || Math.hypot(b[0] - x, b[1] - z) < 6) continue; // 그 길의 끝 근처는 '가까운 교차점에 붙이기'가 맡아요
         const o = own.get(n); if (w[0] === 0 && !(o[1] & 4) && o[0] > 1) continue;
+        if (((w[1] >> 4) & 7) !== ((o[1] >> 4) & 7)) continue; // 층이 다른 길(고가 · 지하)은 위아래로 지나가는 것
         const cur = best.get(n); if (!cur || d < cur.d) best.set(n, { k, pos: i + t, d });
       }
     }

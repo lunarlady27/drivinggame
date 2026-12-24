@@ -18,7 +18,7 @@ const bVal = (b) => (b ? (typeof b === 'object' ? b.value || (b.pressed ? 1 : 0)
 
 export class PadInput {
   constructor() {
-    this.out = { on: false, steer: 0, gas: 0, brake: 0, clutch: 0, held: false, kind: '', gear: null, hasClutch: false };
+    this.out = { on: false, steer: 0, gas: 0, brake: 0, clutch: 0, ly: 0, held: false, kind: '', gear: null, hasClutch: false };
     this.prevB = []; this.lastSteer = 0; this.moveT = 9; this.id = null; this.seen = new Set();
     this.onConnect = null; this.blocked = false; this.idleT = 9;
     try {
@@ -78,9 +78,10 @@ export class PadInput {
     // 컨트롤러가 없을 때는 0.5초에 한 번만 찾아봐요 (태블릿이 느려지지 않게)
     if (!o.on) { this.idleT += dt; if (this.idleT < 0.5) return o; this.idleT = 0; }
     const gp = S.settings.padOff ? null : this.current();
-    if (!gp) { if (o.on) { o.on = false; o.steer = o.gas = o.brake = o.clutch = 0; o.held = false; o.gear = null; this.id = null; } return o; }
+    if (!gp) { if (o.on) { o.on = false; o.steer = o.gas = o.brake = o.clutch = o.ly = 0; o.held = false; o.gear = null; this.id = null; } return o; }
     const c = this.cfg(gp); o.on = true; o.kind = c.kind; o.need = !!c.need; o.name = gp.id; o.hasClutch = !!c.clutch;
     o.steer = c.steer ? PadInput.steer(gp, c.steer, c.kind, +S.settings.padRange || 1) : 0;
+    o.ly = c.kind === 'stick' ? -(gp.axes[1] || 0) : 0; // 왼쪽 스틱 위아래 (걸어 다닐 때 앞 · 뒤)
     const lv = this.track(gp);
     o.gas = PadInput.amount(gp, c.gas, lv); o.brake = PadInput.amount(gp, c.brake, lv); o.clutch = PadInput.amount(gp, c.clutch, lv);
     // 핸들을 지금 잡고 돌리는 중인지 (자율주행 중에는 손을 대야만 넘겨받아요)
@@ -152,6 +153,7 @@ export function padPanel(box, pad, toast, pagesUrl) {
     if (k === 'right') {
       const a = c.steer && c.steer.a; if (a === undefined || a === null) return null;
       const d = ax[a] - R.a[a]; if (Math.abs(d) < 0.3 || d * (c.steer.l - R.a[a]) > 0) return null;
+      if (!manual && Math.abs(d) < 0.6 * Math.abs(c.steer.l - R.a[a])) return null; // 가다가 잠깐 멈춘 것을 끝으로 잡지 않게 (왼쪽 끝의 60%는 넘어야)
       return { a, v: ax[a], hold: wiz.st[a], need: 1 };
     }
     if (PED.includes(k)) {
@@ -210,18 +212,19 @@ export function padPanel(box, pad, toast, pagesUrl) {
     draw();
   }
   const msg = (t) => { const e = box.querySelector('.pd-msg'); if (e) e.textContent = t; };
+  let framed = false; try { framed = self !== top; } catch (e) { framed = true; }
   const HEAD = () => `<p class="muted">${L('컨트롤러를 꽂으면 여기에 이름과 움직임이 보여요. 게임패드는 바로 되고(왼쪽 스틱 = 핸들, 오른쪽 트리거 = 가속, 왼쪽 트리거 = 브레이크), 레이싱 휠은 <b>맞추기</b>에서 핸들 · 페달 · 기어봉을 하나씩 움직여 알려 주세요.', 'Plug in a controller and its name and movements show up here. Gamepads work right away (left stick = steering, right trigger = accelerator, left trigger = brake). For a racing wheel, use <b>Set up</b> and move the wheel, pedals and shifter one at a time.')}</p>`;
   function draw() {
     box.setAttribute('data-noi18n', '');
     if (!pad.supported()) { box.innerHTML = `<p class="muted">${L('이 브라우저는 게임 컨트롤러 입력을 지원하지 않아요.', 'This browser does not support game controllers.')}</p>`; return; }
     const gps = pad.list(), gp = pad.pick(gps);
     if (pad.blocked) {
-      box.innerHTML = `<p class="muted">⚠️ ${L('지금 이 화면은 다른 사이트 안에 끼워져 있어서, 브라우저가 컨트롤러 입력을 막고 있어요. 컨트롤러로 운전하려면 게임을 <b>자기 주소로 따로</b> 열어야 해요.', 'This game is embedded inside another site right now, and the browser is blocking controller input here. To drive with a controller, open the game <b>at its own address</b>.')}</p>${pagesUrl ? `<p><a href="${esc(pagesUrl)}" target="_blank" rel="noopener">🔗 ${L('컨트롤러가 되는 주소로 열기', 'Open the address where controllers work')}</a></p>` : ''}`;
+      box.innerHTML = `<p class="muted">⚠️ ${L('지금 이 화면은 다른 사이트 안에 끼워져 있어서, 브라우저가 컨트롤러 입력을 막고 있어요. 컨트롤러로 운전하려면 게임을 <b>따로 연 주소</b>(게임만 있는 주소)에서 해 주세요.', 'This game is embedded inside another site right now, and the browser is blocking controller input here. To drive with a controller, open the game <b>at its own address</b>.')}</p>${pagesUrl ? `<p><a href="${esc(pagesUrl)}" target="_blank" rel="noopener">🔗 ${L('컨트롤러가 되는 주소로 열기', 'Open the address where controllers work')}</a></p>` : ''}`;
       return;
     }
     const off = !!S.settings.padOff;
     const sw = `<label class="pd-chk"><input type="checkbox" class="pd-on" ${off ? '' : 'checked'}> ${L('컨트롤러로 운전하기', 'Drive with the controller')}</label>`;
-    if (!gp) { box.innerHTML = `${HEAD()}<p class="muted">${L('연결된 컨트롤러가 아직 안 보여요. 컨트롤러를 꽂거나(블루투스는 연결한 뒤) <b>아무 버튼이나 한 번 눌러</b> 주세요. 핸들을 꽂았는데도 여기에 안 나오면, 이 기기가 그 핸들을 알아보지 못하는 거예요.', 'No controller seen yet. Plug one in (or pair it over Bluetooth) and <b>press any button once</b>. If a wheel is plugged in but never shows up here, this device does not recognise it.')}</p>${off ? sw : ''}`; hook(); return; }
+    if (!gp) { box.innerHTML = `${HEAD()}<p class="muted">${L('연결된 컨트롤러가 아직 안 보여요. 컨트롤러를 꽂거나(블루투스는 연결한 뒤) <b>아무 버튼이나 한 번 눌러</b> 주세요. 핸들을 꽂았는데도 여기에 안 나오면, 이 기기가 그 핸들을 알아보지 못하는 거예요.', 'No controller seen yet. Plug one in (or pair it over Bluetooth) and <b>press any button once</b>. If a wheel is plugged in but never shows up here, this device does not recognise it.')}${framed ? ' ' + L('이 화면처럼 다른 사이트 안에 끼워진 곳에서는 브라우저가 컨트롤러를 안 보여 줄 수도 있어요 — 그럴 땐 게임을 따로 연 주소에서 해 보세요.', 'When the game is embedded inside another site like this, the browser may hide controllers — if so, open the game at its own address.') : ''}</p>${off ? sw : ''}`; hook(); return; }
     const c = pad.cfg(gp), saved = !!(S.settings.pad || {})[gp.id];
     let h = `${HEAD()}<p><b>${esc(gp.id.replace(/\s*\(.*?Vendor.*?\)\s*/i, '').slice(0, 60))}</b> <span class="muted">· ${L(`축 ${gp.axes.length}개 · 버튼 ${gp.buttons.length}개`, `${gp.axes.length} axes · ${gp.buttons.length} buttons`)} · ${gp.mapping === 'standard' ? L('표준 게임패드', 'standard gamepad') : L('휠 · 기타', 'wheel · other')}${saved ? L(' · 맞춤 저장됨', ' · setup saved') : c.need ? L(' · 아직 안 맞춤', ' · not set up yet') : ''}</span></p>`;
     if (gps.length > 1) h += `<p class="muted">${L(`컨트롤러 ${gps.length}개`, `${gps.length} controllers`)}: ${gps.map((g, i) => `<button type="button" class="pd-use${g === gp ? ' on' : ''}" data-use="${i}">${L(`${i + 1}번`, `#${i + 1}`)}</button>`).join(' ')}</p>`;
@@ -231,6 +234,7 @@ export function padPanel(box, pad, toast, pagesUrl) {
       h += `<div class="pd-row"><button type="button" class="primary" data-w="start">🎯 ${L('핸들 · 페달 맞추기', 'Set up wheel · pedals')}</button><button type="button" data-w="btn">🔘 ${L('버튼 지정', 'Assign buttons')}</button>${saved ? `<button type="button" data-w="reset">${L('처음으로', 'Reset')}</button>` : ''}</div>`;
       if (gp.mapping === 'standard' && !saved) h += `<p class="muted">${L('A 타기 · 내리기 · B 주차 브레이크 · X 경적 · Y 시점 · LB / RB 깜빡이 · 십자키 ↑↓ 기어, ←→ 앞문 · 뒷문 · START 잠깐 멈춤 · 왼쪽 트리거를 계속 누르면 후진', 'A get in · out · B parking brake · X horn · Y view · LB / RB signals · D-pad ↑↓ gears, ←→ doors · START pause · keep holding the left trigger to reverse')}</p>`;
       h += `<label>${L('핸들을 얼마나 돌리면 끝까지 꺾이나', 'How far to turn for full lock')} <select class="pd-range">${[[1, L('끝까지 돌려야 (기본)', 'All the way (default)')], [0.75, L('4분의 3', 'Three quarters')], [0.5, L('절반만 돌려도', 'Half way')], [0.35, L('조금만 돌려도', 'Just a little')]].map(([v, n]) => `<option value="${v}" ${(+S.settings.padRange || 1) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+      if (saved) h += `<label>${L('조종 방식', 'Controller type')} <select class="pd-kind"><option value="wheel" ${c.kind === 'wheel' ? 'selected' : ''}>${L('레이싱 휠 (돌린 만큼 바로)', 'Racing wheel (direct)')}</option><option value="stick" ${c.kind === 'stick' ? 'selected' : ''}>${L('게임패드 스틱 (부드럽게)', 'Gamepad stick (smoothed)')}</option></select></label>`;
       h += `<label class="pd-chk"><input type="checkbox" class="pd-rumble" ${S.settings.padRumble !== false ? 'checked' : ''}> ${L('부딪히거나 덜컹할 때 떨림 (되는 컨트롤러만)', 'Rumble on bumps and crashes (if the controller can)')}</label>${sw}`;
       if (c.kind === 'wheel' && !c.need) h += `<p class="muted">${L('레이싱 휠로 몰 때는 브레이크를 밟고 있어도 저절로 후진하지 않아요.', 'With a racing wheel the bus never reverses by itself while you hold the brake.')} ${Object.keys(c.gears || {}).length ? L('후진은 기어봉의 R로 해요.', 'Use R on the shifter to reverse.') : L('후진은 <b>버튼 지정</b>에서 "후진 ↔ 전진"을 버튼에 맡기거나, 화면의 기어 단추로 해요.', 'To reverse, give a button "Reverse ↔ forward" in <b>Assign buttons</b>, or use the gear buttons on screen.')}</p>`;
       if (bind) h += `<div class="pd-bind"><p>${L('버튼에 맡길 일을 고른 다음, 컨트롤러에서 그 버튼을 눌러요.', 'Pick a job below, then press the controller button that should do it.')}${bind.code ? ` <b>${L('지금', 'Now')}: ${esc(actName(bind.code))} — ${L('버튼을 누르세요', 'press a button')}</b>` : ''}</p><div class="pd-acts">${PAD_ACTIONS.map(([code]) => { const b = Object.keys(c.btn || {}).filter((k) => c.btn[k] === code); return `<button type="button" data-act="${code}" class="${bind.code === code ? 'on' : ''}">${actName(code)}${b.length ? ` <i>${b.map((x) => L(`${+x + 1}번`, `#${+x + 1}`)).join(',')}</i>` : ''}</button>`; }).join('')}</div><div class="pd-row"><button type="button" data-w="btnend">${L('다 했어요', 'Done')}</button></div></div>`;
@@ -253,6 +257,7 @@ export function padPanel(box, pad, toast, pagesUrl) {
     const rg = box.querySelector('.pd-range'); if (rg) rg.onchange = () => { S.settings.padRange = +rg.value; save(); };
     const rb = box.querySelector('.pd-rumble'); if (rb) rb.onchange = () => { S.settings.padRumble = rb.checked; save(); if (rb.checked) pad.rumble(0.7, 200); };
     const on = box.querySelector('.pd-on'); if (on) on.onchange = () => { S.settings.padOff = !on.checked; save(); };
+    const kd = box.querySelector('.pd-kind'); if (kd) kd.onchange = () => { const g = pad.current(); if (!g) return; pad.setCfg(g, { ...pad.cfg(g), kind: kd.value === 'stick' ? 'stick' : 'wheel' }); draw(); };
   }
   let lastN = -1, lastId = '', lastBlk = false, lastT = 0;
   function live(t) {

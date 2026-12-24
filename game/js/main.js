@@ -2030,6 +2030,7 @@ function frame(now) {
   if (G.state === 'metro') { if (metro3 && metro3.frame(dt) && metro3.on) view.world(metro3.scene, metro3.cam, PERF.pr); return; }
   if (G.state === 'play') updatePlay(dt);
   else if (G.state === 'menu') updateMenu(dt);
+  else if (G.state === 'pause') padIn.poll(dt, PAD_API); // 잠깐 멈춘 동안에도 컨트롤러의 '잠깐 멈춤' 버튼으로 이어 하기
   render();
 }
 
@@ -2158,8 +2159,13 @@ function updatePlay(dt) {
       if (pd.held) G.wheelHeld = true; else if (G.padHeld) G.wheelHeld = false; G.padHeld = pd.held;
       G.padDirect = pd.kind === 'wheel' && !pd.need; // 진짜 핸들 · 페달: 돌린 만큼 바로, 브레이크를 밟고 있어도 저절로 후진하지 않아요
       G.pedalAmt = G.pedalAmt || {};
-      for (const [k, v, th] of [['KeyW', pd.gas, 0.03], ['KeyS', pd.brake, 0.03], ['Clutch', pd.clutch, 0.05]]) {
-        if (v > th) { G.touch[k] = true; G.pedalAmt[k] = Math.max(0.04, v); (G.padPed = G.padPed || {})[k] = true; }
+      // 걸어 다닐 때: 스틱 · 핸들 = 왼쪽 · 오른쪽, 가속 = 앞으로, 브레이크 = 뒤로 / 운전할 때: 페달을 밟은 깊이 그대로
+      const pw = P.onFoot
+        ? { KeyW: pd.gas > 0.2 || pd.ly > 0.35 ? 1 : 0, KeyS: pd.brake > 0.2 || pd.ly < -0.35 ? 1 : 0, KeyA: pd.steer > 0.3 ? 1 : 0, KeyD: pd.steer < -0.3 ? 1 : 0, Clutch: 0 }
+        : { KeyW: pd.gas > 0.03 ? pd.gas : 0, KeyS: pd.brake > 0.03 ? pd.brake : 0, Clutch: pd.clutch > 0.05 ? pd.clutch : 0, KeyA: 0, KeyD: 0 };
+      for (const k in pw) {
+        const v = pw[k];
+        if (v > 0) { G.touch[k] = true; G.pedalAmt[k] = Math.max(0.04, v); (G.padPed = G.padPed || {})[k] = true; }
         else if (G.padPed && G.padPed[k]) { G.padPed[k] = false; G.touch[k] = false; G.pedalAmt[k] = 1; }
       }
       // 기어봉(H 모양): 봉을 움직인 순간 차의 기어를 그 자리로 (그 뒤에 패들 · 화면 단추로 바꾼 것은 그대로 둬요)
@@ -2184,6 +2190,8 @@ function updatePlay(dt) {
           } else G.padPend = null;
         }
       }
+      // 클러치 페달이 없는 컨트롤러로 수동 변속 차를 몰 때: 반자동처럼, 거의 멈추면 알아서 1단으로 (높은 단에서 시동이 꺼지지 않게)
+      if (P.sim.manual && !pd.hasClutch && !P.onFoot && !autod.on && P.sim.mg >= 2 && Math.abs(P.sim.vl) * 3.6 < P.sim.mTop[1] * 0.35 && G.thrIn < 0.3) { if (P.sim.shift(0, 1) === 'ok') mShiftUI(); }
       // 부딪히거나 덜컹할 때 떨림
       if ((G.shake || 0) > (G.padShake || 0) + 0.15) padIn.rumble(Math.min(1, 0.35 + G.shake * 0.6), 120 + Math.min(260, G.shake * 220));
       G.padShake = G.shake || 0;
@@ -3334,7 +3342,7 @@ function missionNav() {
   if (nav.active && !nav.auto) return;
   let key = null, dest = null, routeFn = null;
   if (m instanceof BusRouteMission && !m.done && m.home) {
-    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : {}) };
+    key = 'bus:home'; dest = { name: m.home.name, x: m.home.spawn.x, z: m.home.spawn.z, icon: '🅿️', auto: true, ...(m.home.yard ? { link: m.home.yard.L, ls: clamp(m.home.yard.gateS, m.home.yard.L.s0 + 3, m.home.yard.L.s1 - 3) } : m.home.term && m.home.L ? { link: m.home.L, ls: m.home.s } : {}) };
   } else if (m instanceof BusRouteMission && !m.done) {
     const st = m.stop; key = 'bus:' + m.idx;
     dest = { name: st.name + ' 정류장', x: st.door.x, z: st.door.z, icon: '🚏', auto: true, link: st.link, ls: st.s };

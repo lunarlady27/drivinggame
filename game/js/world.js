@@ -572,6 +572,9 @@ export function pathLinks(fromNode, toNode, opts = {}) {
   const cost = (L) => {
     const e = L.edge, k = e.kind;
     if ((k === 'highway' || k === 'ic') && !opts.hwy) return Infinity;
+    // 다리 끝 교차점에 붙어 덩달아 공중으로 올라간 골목(1.2m 넘게)은 길 찾기에서 빼요:
+    //  차가 그 위에서 층을 못 잡아 다리 밑 교각에 걸려 서 버려요 (197번이 도산동 차고지로 돌아가다 멈춘 곳)
+    if (e.osm >= 5 && (e.ya > 1.2 || e.yb > 1.2)) return Infinity;
     if (e.osm !== undefined) return L.len * OSMW[e.osm] + (L.to.signal ? 12 : 0);
     let c = L.len * (L.n >= 3 ? 0.8 : L.n === 2 ? 1 : k === 'alley' ? 2.4 : 1.35);
     if (k === 'mountain') c *= 1.2;
@@ -3638,7 +3641,10 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       // 다른 고가 · 연결로와 차 한 대 폭 이상 가까운 곳은 (갈라지고 합쳐지는 곳) 비우고, 남은 구간만 — 가운데가 겹쳐도 쪼개서
       const pitch = -Math.atan2(yb - ya, e.len);
       for (const sg of [1, -1]) {
-        const hit = (ss) => { const y = edgeY(e, ss); for (const l of [-0.05, 0.3, 0.65]) { const q = EP(e, ss, sg * (e.hw + l)); if (onAnyRoad(q.x, q.z, e, 1.1, true, y, 4.5)) return true; } return false; };
+        // 같은 교차점에서 땅 높이로 합쳐지는 · 갈라지는 길의 차로 안으로 난간이 들어가는 곳도 비움
+        //  (고가에서 내려오는 본선 난간이 합류 연결로를 가로막아, 버스가 긁고 지나가던 곳 — 영광로 송산 나들목)
+        const mergeLane = (x, z) => { for (const n of [e.a, e.b]) for (const f of n.edges) { if (f === e || f.elevated || f.ramp) continue; const fs = (x - f.a.x) * f.dir.x + (z - f.a.z) * f.dir.z; if (fs < 0 || fs > f.len) continue; if (Math.abs((x - f.a.x) * -f.dir.z + (z - f.a.z) * f.dir.x) < f.hw - 0.3) return true; } return false; };
+        const hit = (ss) => { const y = edgeY(e, ss); for (const l of [-0.05, 0.3, 0.65]) { const q = EP(e, ss, sg * (e.hw + l)); if (onAnyRoad(q.x, q.z, e, 1.1, true, y, 4.5)) return true; } const q2 = EP(e, ss, sg * (e.hw + 0.3)); return mergeLane(q2.x, q2.z); };
         const runs = []; let st = null;
         for (let ss = b0; ss <= b1 + 0.01; ss += 2) { const s2 = Math.min(ss, b1), h = hit(s2); if (!h && st === null) st = s2; if (h && st !== null) { runs.push([st, s2 - 2]); st = null; } }
         if (st !== null) runs.push([st, b1]);
