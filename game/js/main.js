@@ -709,7 +709,7 @@ function unstick(dt, P, sim) {
 }
 function placePlayer(x, z, h, level = 'surface') {
   const P = G.P;
-  buildBuildingsNear(x, z, 700);
+  buildBuildingsNear(x, z, 700); try { landOf(mapTh(S.settings.mapTh, env ? env.nightF : 0), W.zoneOf, terrainH); mapBase.warm = 1; } catch (e) { /* 무시 */ } // 지도 땅 색은 미리 (달리다가 멈칫하지 않게)
   buildCorridorNear(x, z); buildRegionNear(x, z);
   P.sim.reset(x, z, h);
   P.sim.level = level;
@@ -2678,7 +2678,7 @@ function syncPlayerModel(dt, blinkOn = false) {
   for (const w of o.wipers) w.rotation.z = P.wiper ? -1.45 + (0.5 - 0.5 * Math.cos(P.wiperPh)) * 1.35 : lerp(w.rotation.z, -1.45, 0.2);
   const dashHiOn = dashHi.style.display === 'block';
   const dashDrv = CAMS[G.camMode][0] === 'driver'; // 운전석 시점: 바늘이 부드럽게 움직이게 자주 그림 (다른 시점은 가끔)
-  if (o.dash && G.frame % (dashHiOn ? 2 : dashDrv ? (Q === 'low' ? 4 : 2) : Q === 'low' ? 10 : 5) === 0) {
+  if (o.dash && G.frame % (dashHiOn ? 2 : dashDrv ? (Q === 'low' ? 3 : 2) : Q === 'low' ? 12 : 5) === (dashDrv && Q === 'low' && !dashHiOn ? 1 : 0)) {
     o.dash.draw({ cam: G.dashCam, kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
     if (G.sweepT > 0) G.sweepT -= dt;
   }
@@ -2862,7 +2862,7 @@ function lodTick() {
 function render() {
   // 그림자: 고화질은 매 프레임, 그 밖에는 2프레임마다 (느리면 3프레임마다)
   const every = Q === 'high' && PERF.slow < 2 ? 1 : PERF.slow >= 2 || Q !== 'high' ? 3 : 2;
-  if (G.frame % every === 0) renderer.shadowMap.needsUpdate = true;
+  if (G.frame % every === (every === 3 ? 2 : 0)) renderer.shadowMap.needsUpdate = true;
   if (G.frame % 10 === 0 && G.state !== 'menu') lodTick();
   if (env && env.stars) { const k = PERF.pr / NPR; env.stars.material.size = 2.2 * k; env.snow.material.size = 0.18 * k; } // 점은 화소 크기라 풍경 해상도에 맞춰요
   const P = G.P;
@@ -3193,8 +3193,8 @@ function updateHud(dt) {
     const bn = busNavOn(), hb = document.body.classList;
     if (hb.contains('tabnav') !== bn || G.lmAd !== autod.on || G.lmBt !== busTab()) { G.lmAd = autod.on; G.lmBt = busTab(); hb.toggle('tabnav', bn); G.scRect = null; layoutMirrors(); }
     const tb = P.obj && P.obj.tablet; if (tb && tb.mmat && G.frame % 30 === 1) { const v = 1 - 0.3 * env.nightF; tb.mmat.color.setScalar(v); tb.mat.color.setScalar(1 - 0.12 * env.nightF); } // 밤에는 눈부시지 않게
-    if (bn) { if (G.frame % (Q === 'low' ? 6 : 3) === 1) drawBusNav(); } // 화면 위 지도는 안 그려요 (그만큼 가벼움)
-    else { if (G.frame % 2 === 0) drawMinimap(); if (tb && tb.mg && !P.onFoot && G.frame % 40 === 21) drawBusNav(); }
+    if (bn) { if (G.frame % (Q === 'low' ? 6 : 3) === (Q === 'low' ? 3 : 1)) drawBusNav(); } // 화면 위 지도는 안 그려요 (그만큼 가벼움)
+    else { if (G.frame % (LITE ? 3 : 2) === 0) drawMinimap(); if (tb && tb.mg && !P.onFoot && G.frame % 40 === 21) drawBusNav(); }
   }
   if (G.bigMap && (G.bigMapNow || G.frame % 10 === 0)) {
     G.bigMapNow = false;
@@ -3396,6 +3396,31 @@ function drawBusNav() {
   const lim = G.road && G.road.limit, ca = nav.camAhead;
   T.navOver(n, { limit: lim || 0, over: lim && Math.abs(P.sim.kmh) > lim + 3, cam: ca ? { d: fmtDist(ca.d) } : null, road: (G.road && G.road.name) || '', ex: T.lay.full && G.td ? { clock: G.td.clock, no: G.td.no, color: G.td.color, stop: G.td.stop, dist: G.td.dist } : null });
 }
+// 🗺️ 안 움직이는 바탕(땅 · 물 · 건물 · 길)은 넉넉한 크기로 한 장 그려 두고 돌려서만 써요. 60m쯤 가면 뒤에서 네 번에 나눠 새로 그려서 바꿔치기 (버벅임 없게)
+const MB = {};
+function mapBase(id, TM, px, pz, need, q0) {
+  const m = MB[id] || (MB[id] = { f: null, b: null, st: 0 }), pad = 75, r = need + pad, q = Math.min(q0, 1400 / (2 * r)), k = TM.id + q.toFixed(3) + r.toFixed(0) + W.edges.length, F = m.f;
+  const bad = !F || F.k !== k || Math.max(Math.abs(F.x - px), Math.abs(F.z - pz)) > pad - 4;
+  const begin = () => { const S = Math.ceil(2 * r * q), B = m.b && m.b.cv.width === S ? m.b : { cv: Object.assign(document.createElement('canvas'), { width: S, height: S }) }; m.b = B; Object.assign(B, { k, x: px, z: pz, r, q, near: [] }); m.st = 1; };
+  if (bad) { begin(); while (m.st) mapStep(m, TM); } else if (m.st) mapStep(m, TM); else if (Math.max(Math.abs(F.x - px), Math.abs(F.z - pz)) > 42) begin();
+  return m.f;
+}
+function mapStep(m, TM) {
+  const B = m.b, g = B.cv.getContext('2d'), { x, z, r, q, near } = B, S = B.cv.width; g.setTransform(q, 0, 0, q, S / 2 - x * q, S / 2 - z * q); g.lineCap = g.lineJoin = 'round';
+  if (m.st === 1) { g.fillStyle = TM.land; g.fillRect(x - r - 2, z - r - 2, r * 2 + 4, r * 2 + 4); const lc = landOf(TM, W.zoneOf, terrainH); g.imageSmoothingEnabled = true; if (lc) g.drawImage(lc.cv, lc.x, lc.z, lc.w, lc.h); drawWater(g, TM, x, z, r); m.st = 2; return; }
+  if (m.st >= 2 && m.st < 3) { const pt = Math.round((m.st - 2) * 8); drawBlds(g, TM, x, z, r, 0.7 / q, pt, 4); m.st = pt < 3 ? 2 + (pt + 1) / 8 : 3; return; }
+  if (m.st === 3) for (const e of W.edges) { if (Math.min(e.a.x, e.b.x) > x + r || Math.max(e.a.x, e.b.x) < x - r || Math.min(e.a.z, e.b.z) > z + r || Math.max(e.a.z, e.b.z) < z - r) continue; near.push(e); }
+  // 같은 색 · 같은 굵기끼리 한 번에 (테두리 → 속), 고가는 나중에
+  const grp = new Map();
+  for (const pass of m.st === 3 ? [0, 1] : [2, 3]) {
+    grp.clear();
+    for (const e of near) { const up = !!(e.elevated || e.ramp); if ((pass >= 2) !== up) continue; const wd = Math.max(5, e.hw * 2), key = pass % 2 ? rCol(TM, e, up) + '|' + wd.toFixed(1) : rCase(TM, e, up) + '|' + (wd + 2.6).toFixed(1); let a = grp.get(key); if (!a) grp.set(key, (a = [])); a.push(e); }
+    for (const [key, a] of grp) { const i = key.indexOf('|'); g.strokeStyle = key.slice(0, i); g.lineWidth = +key.slice(i + 1); g.beginPath(); for (const e of a) { g.moveTo(e.a.x, e.a.z); g.lineTo(e.b.x, e.b.z); } g.stroke(); }
+  }
+  if (m.st === 3) { m.st = 4; return; }
+  if (W.rail) { g.strokeStyle = TM.rail; g.lineWidth = 5; g.beginPath(); W.rail.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke(); g.strokeStyle = TM.land; g.lineWidth = 2.4; g.setLineDash([9, 9]); g.stroke(); g.setLineDash([]); }
+  const o = m.f; m.f = B; m.b = o; m.st = 0;
+}
 function drawMinimap() { paintMap(mg0, mini.width, mini.height, 1); }
 // 지도 한 장: mg(그릴 곳), w · h(칸), K(칸당 화소), Z(멀리 보기 배율)
 function paintMap(mg, w, h, K = 1, Z = 1) {
@@ -3414,33 +3439,8 @@ function paintMap(mg, w, h, K = 1, Z = 1) {
   mg.save();
   mg.setTransform(a * K, b * K, cc * K, d * K, (cx - (a * px + cc * pz)) * K, (cy - (b * px + d * pz)) * K);
   mg.lineCap = 'round'; mg.lineJoin = 'round';
-  const near = drawMinimap.near || (drawMinimap.near = []), R0 = 380 / s * (w / 520);
-  {
-    const lc = landOf(TM, W.zoneOf, terrainH); if (lc) { mg.imageSmoothingEnabled = true; mg.drawImage(lc.cv, lc.x, lc.z, lc.w, lc.h); }
-    drawWater(mg, TM, px, pz, R0); drawBlds(mg, TM, px, pz, R0 * 0.86, 0.7 / s);
-    // 가까운 길 (테두리 → 속)
-    near.length = 0;
-    for (const e of W.edges) {
-      if (Math.min(e.a.x, e.b.x) > px + R0 || Math.max(e.a.x, e.b.x) < px - R0 || Math.min(e.a.z, e.b.z) > pz + R0 || Math.max(e.a.z, e.b.z) < pz - R0) continue;
-      near.push(e);
-    }
-    // 같은 색 · 같은 굵기끼리 한 번에 그려요 (길 조각마다 따로 그리면 느린 기기에서 버벅임)
-    const grp = drawMinimap.grp || (drawMinimap.grp = new Map()); if (drawMinimap.th !== TM.id) { drawMinimap.th = TM.id; grp.clear(); }
-    for (const pass of [0, 1, 2, 3]) {
-      for (const a2 of grp.values()) a2.length = 0;
-      for (const e of near) {
-        const up = !!(e.elevated || e.ramp); if ((pass >= 2) !== up) continue;
-        const q = e._mk && e._mk.t === TM.id ? e._mk : (e._mk = { t: TM.id, a: rCase(TM, e, up) + '|' + (Math.max(5, e.hw * 2) + 2.6).toFixed(1), b: rCol(TM, e, up) + '|' + Math.max(5, e.hw * 2).toFixed(1) }), key = pass % 2 ? q.b : q.a;
-        let a2 = grp.get(key); if (!a2) grp.set(key, (a2 = [])); a2.push(e);
-      }
-      for (const [key, a2] of grp) {
-        if (!a2.length) continue;
-        const i = key.indexOf('|'); mg.strokeStyle = key.slice(0, i); mg.lineWidth = +key.slice(i + 1);
-        mg.beginPath(); for (const e of a2) { mg.moveTo(e.a.x, e.a.z); mg.lineTo(e.b.x, e.b.z); } mg.stroke();
-      }
-    }
-    if (W.rail) { mg.strokeStyle = TM.rail; mg.lineWidth = 5; mg.beginPath(); W.rail.pts.forEach((p, i) => (i ? mg.lineTo(p.x, p.z) : mg.moveTo(p.x, p.z))); mg.stroke(); mg.strokeStyle = TM.land; mg.lineWidth = 2.4; mg.setLineDash([9, 9]); mg.stroke(); mg.setLineDash([]); }
-  }
+  const R0 = 380 / s * (w / 520), BL = mapBase(K > 1 ? 'tab' : 'mini', TM, px, pz, Math.hypot(w / 2, Math.max(cy, h - cy)) / s, s * K), near = BL.near;
+  mg.imageSmoothingEnabled = true; mg.drawImage(BL.cv, BL.x - BL.r, BL.z - BL.r, BL.r * 2, BL.r * 2);
   const mm = G.mission?.minimap?.() || {};
   if (mm.path) {
     let MP = drawMinimap.mp; // 노선 줄: 길 조각이 만나는 곳은 가운데로 이어서 매끈하게 (한 번만 계산)

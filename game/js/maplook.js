@@ -28,11 +28,11 @@ function prep(x, z) {
   if (!tiles || tilesOf !== n) { tiles = new Map(); regDone = new Set(); tilesOf = n; if (BG && W.footSrc) for (const c of BG.cells) for (let q = 0; q < c.items.length; q += 4) index(W.footSrc(), c.items[q]); }
   for (const R of REGS) if (!regDone.has(R.id) && R.D && R.D.blds && x > R.B.x0 - 400 && x < R.B.x1 + 400 && z > R.B.z0 - 400 && z < R.B.z1 + 400) { regDone.add(R.id); const b = R.D.blds; for (let i = 0; i < b.length; i++) index(b, i); }
 }
-export function drawBlds(g, T, x, z, r, line) {
+export function drawBlds(g, T, x, z, r, line, part = 0, parts = 1) { // part/parts: 여러 번에 나눠 그릴 때
   prep(x, z); const i0 = Math.floor((x - r) / TL), i1 = Math.floor((x + r) / TL), j0 = Math.floor((z - r) / TL), j1 = Math.floor((z + r) / TL);
   g.fillStyle = T.bld; g.strokeStyle = T.bldL; g.lineWidth = line; g.lineJoin = 'miter';
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-    const t = tiles.get(key(i, j)); if (!t) continue;
+    if (parts > 1 && ((i - i0) * (j1 - j0 + 1) + j - j0) % parts !== part) continue; const t = tiles.get(key(i, j)); if (!t) continue;
     if (!t.p) { t.p = new Path2D(); for (let q = 0; q < t.l.length; q += 2) { const b = t.l[q][t.l[q + 1]]; t.p.moveTo(b[1], b[2]); for (let k = 3; k + 1 < b.length; k += 2) t.p.lineTo(b[k], b[k + 1]); t.p.closePath(); } t.l = null; }
     g.fill(t.p); if (line) g.stroke(t.p);
   }
