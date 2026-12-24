@@ -771,3 +771,23 @@ HP_I18N.add({
     '돈': 'money', '필요해요': 'needed', '도착': 'arrive', '출발': 'depart', '열차': 'train', '항공': 'flight', '고속': 'express', '요금': 'fare', '예약': 'book',
   },
 });
+// 🚇 지하철
+HP_I18N.add({
+  exact: {
+    '지하철': 'Subway', '🚇 지하철': '🚇 Subway', '직접 운전 · 역에서 타기': 'Drive it · or ride it', '지하철 운전': 'Drive the subway', '지하철 타기': 'Ride the subway', '🚆 직접 운전하기': '🚆 Drive the train', '🚶 역에 들어가 타기': '🚶 Walk in and ride',
+    '진짜 노선 그대로! 힘(P)과 제동(B) 손잡이로 달리고, 정지선에 딱 맞춰 세운 뒤 문을 열어 주세요.': 'The real line! Use the lever for power (P) and brake (B), stop right on the mark, then open the doors.',
+    '역에 걸어 들어가 표를 찍고, 승강장에서 열차를 기다렸다가 타요.': 'Walk into the station, tap your card, wait on the platform and get on.', '어느 역에서 출발할까요?': 'Which station do you start from?', '어느 역으로 들어갈까요?': 'Which station do you enter?',
+    '← 돌아가기': '← Back', '← 나가기': '← Leave', '운전 시작': 'Start driving', '역으로 들어가기': 'Enter the station', '🤖 자동운전': '🤖 Auto', '🎥 시점': '🎥 View', '기적': 'Horn', '안내방송': 'Announce', '뒤로 살짝': 'Back a little', '왼쪽 문 열기': 'Open left', '오른쪽 문 열기': 'Open right', '문 닫기': 'Close doors',
+    '지금 역': 'This station', '다음 역': 'Next station', '⏩ 빨리': '⏩ Faster', '✕ 나가기': '✕ Leave', '✅ 다 탔어요 · 문을 닫아요': '✅ All aboard · close the doors', '종착역 · 수고했어요!': 'Last stop · well done!', '내리려면 문으로 걸어 나가요': 'Walk out of the door to get off',
+    '💺 앉기': '💺 Sit', '🧍 일어나기': '🧍 Stand up', '💳 찍고 나가기': '💳 Tap out', '그만할까요?': 'Stop here?', '지하철에서 나갈까요?': 'Leave the subway?', '계속하기': 'Keep going', '그만하기': 'Stop', '한 번 더 운전': 'Drive again',
+    '정차한 역': 'stations', '평균 정차 오차': 'average stop error', '태워다 준 손님': 'passengers carried', '점수': 'points', '월급': 'Pay', '받는 중…': 'Loading…', '타는 중': 'boarding', '곧 도착': 'arriving',
+    '출입문 닫습니다.': 'The doors are closing.', '승차입니다': 'Welcome aboard', '승객이 다 타면': 'When everyone is aboard press', '를 누르고 손잡이를': ', then push the lever to', '로 올려 출발해요': 'to depart', '🟢 출발! 손잡이를': '🟢 Go! Push the lever to', '로 올려요': '',
+    '🚫 열차가 멈춰야 문이 열려요': '🚫 Stop the train first', '🚫 그쪽엔 승강장이 없어요! 반대쪽 문이에요': '🚫 No platform on that side! Use the other doors', '🚪 문을 닫아야 출발할 수 있어요': '🚪 Close the doors before leaving', '아직 타는 손님이 있어요! 잠깐만요': 'People are still boarding! One moment',
+    '🤖 자동운전: 달리기와 정차를 맡겨요. 문은 직접!': '🤖 Auto: it drives and stops. You do the doors!', '✋ 손으로 운전해요': '✋ Manual driving',
+  },
+  patterns: [
+    ['^(.+) 방면$', 'toward $1'], ['^타는 중 (\\d+)명$', '$1 boarding'], ['^내리는 중 (\\d+)명$', '$1 getting off'], ['^정지 위치까지 (.+)$', '$1 to the stop mark'], ['^🎯 멈추세요! (.+)$', '🎯 Stop now! $1'], ['^(.+)m 지나쳤어요$', '$1 m past the mark'], ['^(.+) · 도착까지 (\\d+)초$', '$1 · due in $2 s'],
+    ['^이번 역 (.+)$', 'Next: $1'], ['^(.+) — 문 열림$', '$1 — doors open'], ['^💳 카드 찍기 \\((.+)\\)$', '💳 Tap card ($1)'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 왼쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the left.'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 오른쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the right.'],
+    ['^E: 🚇 지하철 (.+) (.+)역으로 들어가기$', 'E: 🚇 Enter $2 station ($1)'],
+  ],
+});

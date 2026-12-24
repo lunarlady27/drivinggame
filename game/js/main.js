@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { streamCorridor, buildCorridorNear } from './corridor.js';
 import { streamRegion, buildRegionNear, updateRegionSignals } from './region.js';
-import { instLodTick, detailTick, terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
+import { clearAlong, trimBld, instLodTick, detailTick, terrainH, buildWorld, streamBuildings, pruneBuildings, buildBuildingsNear, W, roadInfoAt, zoneAt, onBump, groundY, stepY, levelAt, updateSignals, signalState, queryColliders, blocked, UG, obNearest, linkY, railDist, edgesNear, lanePos , updateLabels, linksFromPts, routeDir } from './world.js';
 import { Train } from './train.js';
 import { buildVehicle, buildPed, animPed, randomPlate, applyEnv, setEnvIntensity, MAT, buildAvatar, swapBusCluster, BUS_CLUSTERS, CL_OPTS, CLU_LAY, cluLay } from './models.js';
 const MAT_CABIN = MAT.cabinLight;
@@ -41,7 +41,7 @@ import { SUBWAY } from './subway.js';
 import { Transit } from './transit.js';
 import { Metro3D } from './metro3d.js';
 import { Hazards } from './hazards.js';
-import { AutoDrive, manualPath, planPath } from './autodrive.js';
+import { busTurns, AutoDrive, manualPath, planPath } from './autodrive.js';
 import { layOf, isCam, setSkin } from './tabviews.js';
 import { openPick, closePick, pickOpen, styleName } from './picker.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
@@ -1665,7 +1665,7 @@ function loadRegionThen(id, fn) {
 let metro3 = null, metroPrev = 'menu';
 function metro3d() {
   if (metro3) return metro3;
-  metro3 = window.__metro3 = new Metro3D({ renderer, audio, S, lite: LITE, save: () => save(), quest: (id, n) => quest(id, n), hour: () => env.hour,
+  metro3 = window.__metro3 = new Metro3D({ renderer, audio, S, lite: LITE, save: () => save(), quest: (id, n) => quest(id, n), hour: () => env.hour, loadCity: (id) => W.ensureRegion(id).catch(() => false),
     onClose: () => { document.body.classList.remove('metro3'); if (metroPrev === 'play' && G.P) { G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); } else toMenu(); },
     onExit: (L, i) => { // 그 역 입구로 나와서 걸어 다녀요
       if (!G.mission) startMode('free'); G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); const q = L.st[i], reg = L.city === 'gwangju' ? null : L.city; let b = null, bd = 1e9; for (const s of transit.stations) { if ((s.line.region || null) !== reg) continue; const d = Math.hypot(s.x - q.x, s.z - q.z) + (s.name === q.name ? 0 : 60); if (d < bd) { bd = d; b = s; } }
@@ -2258,7 +2258,7 @@ function updatePlay(dt) {
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;
       const k = Math.max(2, Math.round(a.len / a.wid)), still = Math.abs(sim.vl) < 0.4; // 내가 서 있으면 다가온 차가 서야지, 내 차가 옆으로 밀려나면 안 돼요
-      if (a.ghost > 0 && Math.abs(sim.vl) < 3) continue; // 막혀서 비켜 지나가는 차 (서로 꼼짝 못 하지 않게)
+      if (a.om || (a.ghost > 0 && Math.abs(sim.vl) < 3)) continue; // 막혀서 비켜 지나가는 차 (서로 꼼짝 못 하지 않게)
       for (let i = 0; i < k; i++) {
         const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1);
         if (still) { if (sim.touches(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)) a.v = 0; continue; }
@@ -3288,6 +3288,7 @@ function missionNav() {
   const pose = app.playerPose();
   const r = routeFn ? routeFn(pose) : null;
   nav.start(dest, pose, 'fast', { auto: true, silent: true, route: r || undefined });
+  if (key === 'bus:home') try { const T = busTurns(nav.route && nav.route.links); clearAlong(T, 2.7, 2.1); trimBld(T); } catch (e) { /* 무시 */ } // 차고지 가는 길 모퉁이도 노선처럼 치워요
 }
 // ---- 내비 HUD ----
 let lastNavHtml = '';

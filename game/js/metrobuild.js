@@ -27,6 +27,9 @@ const mats = {};
 const M = (k, f) => mats[k] || (mats[k] = f());
 export const matV = () => M('v', () => patch(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 export const matMap = (k, tex) => M('m' + k, () => patch(new THREE.MeshBasicMaterial({ vertexColors: true, map: tex(), side: THREE.DoubleSide })));
+// 땅 위 구간 재질: 낮밤에 따라 어두워져요
+const OUTM = []; const outM = (m) => { const k = m.uuid, f = OUTM.find((q) => q.k === k); if (f) return f.m; const c = patch(m.clone()); if (m.map) c.map = m.map; OUTM.push({ k, m: c }); return c; };
+export function outLight(r, g, b) { for (const q of OUTM) q.m.color.setRGB(r, g, b); }
 const matGlass = () => M('g', () => { const m = new THREE.MeshBasicMaterial({ color: 0xa8c8d0, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }); m.userData.noWarp = true; return m; });
 export const signMat = (tex) => { const m = new THREE.MeshBasicMaterial({ map: tex }); m.userData.noWarp = true; return m; };
 const noise = (g, w, h, a, n = 1400) => { for (let i = 0; i < n; i++) { const v = Math.random(); g.fillStyle = `rgba(${v < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 2); } };
@@ -95,7 +98,7 @@ export function buildTrack(ML, s0, s1, scene) {
       strip(V, a, b, [sd * T, 4.42], [sd * T, 4.52], tun ? '#8f9498' : '#3a3f44', lit, lit);
     }
     strip(V, a, b, [-(T - 1.75), -0.32], [T - 1.75, -0.32], '#5c5a56', lit, lit);
-    if (st) continue; // 역 안의 벽 · 천장은 역 모형이 그려요
+    if (st) { if (!tun && i % 2 === 0) for (const sd of [1, -1]) { const e2 = Math.min(s1, a + ds * 2), y = -ML.y(m) - 0.62; Gr.quad(P(a, sd * 8.7, y), P(e2, sd * 8.7, y), P(e2, sd * 140, y), P(a, sd * 140, y), '#ffffff', 1, [[1.4, a / 6], [1.4, e2 / 6], [22, e2 / 6], [22, a / 6]]); } continue; } // 역 안의 벽 · 천장은 역 모형이 그려요
     const W = T + WT;
     if (tun) {
       const wl = (sd) => (s) => 0.13 + 0.62 * lamp(s, sd) , lo = (sd) => (s) => 0.1 + 0.22 * lamp(s, sd), hi = (sd) => (s) => 0.12 + 0.42 * lamp(s, sd);
@@ -117,7 +120,7 @@ export function buildTrack(ML, s0, s1, scene) {
         for (const sd of [1, -1]) { strip(V, a, b, [sd * (T + 1.75), -0.32], [sd * W, -0.32], '#6f6c66', lit, lit); const top = Math.max(0.6, gy + 0.62); strip(C, a, b, [sd * W, -0.32], [sd * W, top], '#e6e3da', () => 0.62, () => 0.98, 0, 1); strip(V, a, b, [sd * W, top], [sd * (W + 0.35), top], '#d8d5cc', lit, lit); }
       } else for (const sd of [1, -1]) { strip(Gr, a, b, [sd * (T + 1.75), -0.34], [sd * (W + 1.2), -0.55], '#e8e2d4', lit, lit); strip(V, a, b, [sd * (W + 0.9), -0.5], [sd * (W + 0.9), 1.3], '#9fb0a8', () => 0.75, () => 0.9); }
       const gin = kd === 'el' ? 0 : W + (kd === 'cut' ? 0.35 : 0.9); // 둘레 땅
-      if (i % 2 === 0) for (const sd of [1, -1]) { const e2 = Math.min(s1, a + ds * 2); Gr.quad(P(a, sd * gin, gy + (kd === 'cut' ? 0.6 : 0)), P(e2, sd * gin, gy + (kd === 'cut' ? 0.6 : 0)), P(e2, sd * 95, gy), P(a, sd * 95, gy), '#ffffff', [1, 1, 0.94, 0.94], [[0, a / 6], [0, e2 / 6], [14, e2 / 6], [14, a / 6]]); }
+      if (i % 2 === 0) for (const sd of [1, -1]) { const e2 = Math.min(s1, a + ds * 2), G0 = (q, h) => -ML.y(q) - 0.62 + h, up = kd === 'cut' ? 0.6 : 0; Gr.quad(P(a, sd * gin, G0(a, up)), P(e2, sd * gin, G0(e2, up)), P(e2, sd * 140, G0(e2, 0)), P(a, sd * 140, G0(a, 0)), '#ffffff', [1, 1, 0.94, 0.94], [[0, a / 6], [0, e2 / 6], [22, e2 / 6], [22, a / 6]]); }
       if (i % 5 === 1) for (const sd of [1, -1]) if (rnd() < 0.75) { // 집 · 아파트 · 나무
         const r = sd * (W + 16 + rnd() * 46), q = P(m, r, gy); if (kd !== 'gnd' && kd !== 'cut' || rnd() < 0.5) { const bh = kd === 'el' ? 12 + rnd() * 34 : 5 + rnd() * 9, w = 9 + rnd() * 9, t = ['#f3ece0', '#e6ddd2', '#dfe6ea', '#f6f1ea', '#d9c9b8'][(rnd() * 5) | 0]; for (const [x0, z0, x1, z1, k] of [[-w, -w * 0.7, w, -w * 0.7, 0.82], [w, -w * 0.7, w, w * 0.7, 0.95], [w, w * 0.7, -w, w * 0.7, 0.82], [-w, w * 0.7, -w, -w * 0.7, 0.95]]) Bl.wall(q[0] + x0 / 2, q[2] + z0 / 2, q[0] + x1 / 2, q[2] + z1 / 2, q[1], q[1] + bh, t, k, 9); V.box(q[0], q[1] + bh + 0.15, q[2], w + 0.4, 0.3, w * 0.7 + 0.4, '#8d8a86', 1); }
         else { V.box(q[0], q[1] + 1, q[2], 0.35, 2, 0.35, '#6d5238', 0.8); for (const [y, w] of [[3, 3.4], [4.6, 2.5], [5.9, 1.4]]) V.box(q[0], q[1] + y, q[2], w, 1.5, w, '#5e7f45', 0.95 - y * 0.02); } }
@@ -129,8 +132,8 @@ export function buildTrack(ML, s0, s1, scene) {
   for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const k = ML.kind(s); if (k === 'tun' || inSt(s)) continue; const W = ML.off(s) + WT; for (const sd of [1, -1]) { const q = P(s, sd * (W + 0.3), 2.6); V.box(q[0], q[1], q[2], 0.26, 6.4, 0.26, '#8a9096', 0.9, 60); const u = P(s, sd * (W + 0.3), 5.5), v = P(s, 0, 5.5); V.quad([u[0], u[1], u[2]], [v[0], v[1], v[2]], [v[0], v[1] + 0.22, v[2]], [u[0], u[1] + 0.22, u[2]], '#8a9096', 0.9); } }
   // 터널 입구 벽
   for (let i = 0; i < n; i++) { const a = s0 + i * ds, b = a + ds, ka = ML.kind(a + 0.1), kb = ML.kind(b + 0.1); if ((ka === 'tun') === (kb === 'tun') || inSt(b)) continue; const W = ML.off(b) + WT, top = -ML.y(b) + 1.2; for (const [r0, r1, y0, y1] of [[-W - 9, -W, -0.3, top], [W, W + 9, -0.3, top], [-W, W, 4.9, top]]) C.quad(P(b, r0, y0), P(b, r1, y0), P(b, r1, y1), P(b, r0, y1), '#e4e0d6', 0.86, [[r0 / 4, y0 / 4], [r1 / 4, y0 / 4], [r1 / 4, y1 / 4], [r0 / 4, y1 / 4]]); }
-  V.mesh(matV(), g); C.mesh(matMap('conc', () => tx('conc')), g); Gr.mesh(matMap('grass', () => tx('grass')), g); Bl.mesh(matMap('bld', () => tx('bld')), g);
-  const tn = ML.kind((s0 + s1) / 2) === 'tun'; B.mesh(tn ? matMap('bed', () => tx('bed')) : matMap('ballast', () => tx('ballast')), g);
+  const tn = ML.kind((s0 + s1) / 2) === 'tun', O = tn ? (m) => m : outM; V.mesh(O(matV()), g); C.mesh(O(matMap('conc', () => tx('conc'))), g); Gr.mesh(outM(matMap('grass', () => tx('grass'))), g); Bl.mesh(outM(matMap('bld', () => tx('bld'))), g);
+  B.mesh(tn ? matMap('bed', () => tx('bed')) : outM(matMap('ballast', () => tx('ballast'))), g);
   scene.add(g); return g;
 }
 

@@ -1351,7 +1351,11 @@ export function trimBld(lines, need = 1.55, cap = 1.4) {
     for (let j = 0; j < m; j++) {
       const x = a.x + (b.x - a.x) * j / m, z = a.z + (b.z - a.z) * j / m; buf.length = 0; queryColliders(x, z, 3, buf);
       for (const k of buf) {
-        if (k.tag !== 'bld' || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (d >= need || (eu < -0.3 && ev < -0.3)) continue;
+        if ((k.tag !== 'bld' && k.tag !== 'barrier') || k.t !== 2) continue; const dx = x - k.cx, dz = z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn, eu = Math.abs(u) - k.hz, ev = Math.abs(v) - k.hx, d = Math.hypot(Math.max(0, eu), Math.max(0, ev)); if (k.tag === 'barrier') { // 모퉁이에 튀어나온 난간 끝: 길이만 4m까지 줄여요
+          if (ev > eu && eu < 0.5) { const us = o0.get(k) || 0, c = Math.min(2.5 - ev, 1.1 - us); if (c > 0.03 && ev > 0) { o0.set(k, us + c); n++; const s = Math.sign(v) * c; k.cx -= k.cs * s; k.cz += k.sn * s; } continue; } // 옆으로 바짝 붙은 난간은 조금 바깥으로
+          if (d >= 2.5 || ev > 1.25 || k.hz < 2) continue; const us = o0.get(k) || 0, c = Math.min(Math.max(0, 2.2 - eu), 7 - us); if (c <= 0.05) continue; o0.set(k, us + c); n++; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; continue;
+        }
+        if (d >= need || (eu < -0.3 && ev < -0.3)) continue;
         const used = o0.get(k) || 0, c = Math.min(need - Math.max(0, Math.max(eu, ev)), cap - used); if (c <= 0.02) continue; o0.set(k, used + c); n++;
         if (ev > eu) { if (k.hx < c) continue; const s = Math.sign(v) * c / 2; k.hx -= c / 2; k.cx -= k.cs * s; k.cz += k.sn * s; } else { if (k.hz < c) continue; const s = Math.sign(u) * c / 2; k.hz -= c / 2; k.cx -= k.sn * s; k.cz -= k.cs * s; }
       }

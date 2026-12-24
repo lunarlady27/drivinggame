@@ -423,7 +423,7 @@ export class Traffic {
     let meB = false, atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
     a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
     // 내 차 옆을 비켜 지나가던 차는 다 지나갈 때까지 (빨간불이라고 내 버스와 겹친 채 멈추지 않게)
-    const P0 = this.pl; let overMe = false; if ((a.ghost > 0 || a.pass > 0) && P0) { const dx = a.x - P0.x, dz = a.z - P0.z, h = P0.heading ?? Math.atan2(P0.fx || 0, P0.fz || 1), s0 = Math.sin(h), c0 = Math.cos(h); if (Math.abs(dx * s0 + dz * c0) < (P0.len + a.len) / 2 + 0.6 && Math.abs(dx * c0 - dz * s0) < ((P0.wid || 2.4) + a.wid) / 2) { overMe = true; a.ghost = Math.max(a.ghost, 0.6); } }
+    const P0 = this.pl; let overMe = false; if ((a.ghost > 0 || a.pass > 0) && P0) { const dx = a.x - P0.x, dz = a.z - P0.z, h = P0.heading ?? Math.atan2(P0.fx || 0, P0.fz || 1), s0 = Math.sin(h), c0 = Math.cos(h); if (Math.abs(dx * s0 + dz * c0) < (P0.len + a.len) / 2 + 0.6 && Math.abs(dx * c0 - dz * s0) < ((P0.wid || 2.4) + a.wid) / 2) { overMe = true; a.ghost = Math.max(a.ghost, 0.6); if ((P0.v || 0) < 3) a.om = true; } } if (!overMe) a.om = false; // om: 겹쳐 비켜 지나가는 중 → 내가 다시 달려도 떨어질 때까지 안 부딪힌 것으로
 
     if (a.state === 'road') {
       const toEnd = L.s1 - a.s;

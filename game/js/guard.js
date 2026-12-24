@@ -59,7 +59,7 @@ export function scanPath(pts, i0, sim, P, objs, peds, opt = {}) {
   };
   const i1 = Math.max(0, Math.ceil(sMin / 1.5)), va = Math.max(v, 3);
   for (const o of objs) {
-    if (!o || o.active === false || o.pass > 0 || (o.ghost > 0 && v < 3) || o.x === undefined || o === P || o === sim) continue;
+    if (!o || o.active === false || o.pass > 0 || o.om || (o.ghost > 0 && v < 3) || o.x === undefined || o === P || o === sim) continue;
     const ddx = o.x - sim.x, ddz = o.z - sim.z;
     if (ddx * ddx + ddz * ddz > (maxS + 45) ** 2) continue;
     const hd = o.heading, fx = o.fx !== undefined ? o.fx : hd !== undefined ? Math.sin(hd) : 0, fz = o.fz !== undefined ? o.fz : hd !== undefined ? Math.cos(hd) : 1;
