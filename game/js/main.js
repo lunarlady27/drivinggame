@@ -1749,7 +1749,8 @@ async function exitHsr(st) {
   try { if (hub.reg) await W.ensureRegion(hub.reg); } catch (e) { /* 지도를 못 받아도 역 앞에는 세워 줌 */ }
   const q = hubCurb(hub) || { x: hub.x, z: hub.z, heading: 0 }, P = G.P;
   if (P.onFoot) exitFoot(true); placePlayer(q.x, q.z, q.heading); G.state = 'play'; $('#hud').classList.remove('hidden'); enterFoot(); snapCamera();
-  toast(`🚄 <b>${hub.name}</b>에서 밖으로 나왔어요 · 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000); save();
+  const sn = /역$/.test(st.name) ? st.name : st.name + '역', same = hub.kind === 'rail' && hub.name.replace(/역$/, '').includes(st.name.replace(/\(.*\)/, ''));
+  toast(`🚄 <b>${same ? hub.name : sn}</b>에서 밖으로 나왔어요${same ? '' : ` (${hub.name} 앞)`} · 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000); save();
 }
 function openMetro(kind, L, i) {
   metroPrev = G.state === 'play' ? 'play' : 'menu'; const m = metro3d(); if (metroPrev === 'menu') { audio.init(); endMission(); }
