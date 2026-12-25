@@ -16,6 +16,7 @@ import { Traffic, jamOf } from './traffic.js';
 import { Env } from './env.js';
 import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
+import { hsrLines } from './railnet.js';
 import { S, load, save, ownedBy, hasOpt, initCloud, flushCloud } from './state.js';
 import { BY_ID, ROUTES, ROUTE_COLORS, DISTRICTS, BUS_TYPES, trimKind, dongAt, designSpec } from './data.js';
 import { shopInfo, buildShopRoom, buildHomeRoom, roomMove, KIMBAP } from './shopint.js';
@@ -1453,6 +1454,7 @@ function laneNear(x, z, R = 160) {
   const q = lanePos(L, L.n - 1, sOf(L));
   return { x: q.x, z: q.z, heading: L.heading, link: L, s: sOf(L) };
 }
+const hsrAt = (hub) => { const o = []; for (const L of hsrLines()) { const i = L.st.findIndex((q) => q.hub === hub); if (i >= 0) o.push({ L, i }); } return o; }; // 이 기차역에 서는 KTX · SRT 노선
 function hubCurb(h) { if (!h.curb) h.curb = laneNear(h.x, h.z, 160) || laneNear(h.x, h.z, 650); return h.curb; }
 function openTickets(hub) {
   const P = G.P;
@@ -1462,11 +1464,12 @@ function openTickets(hub) {
   const m = $('#modal');
   m.innerHTML = `<div class="modal-card wide tix"><h3>${icon(hub.kind)} ${hub.name} <small class="muted">${hub.kind === 'air' ? '항공권' : '승차권'} · 가진 돈 ${won(S.money)}</small></h3>
     <p class="muted">내 차는 도착지 ${hub.kind === 'air' ? '공항' : '역'} 앞으로 옮겨 드려요 (탁송). 도착하면 걸어서 내려요.</p>
+    ${hsrAt(hub).length ? `<div class="tix-list" style="margin-bottom:8px">${hsrAt(hub).map((q, k) => `<button class="tix-row ktx" data-h="${k}"><span class="tx-svc">🚄 ${q.L.svc}</span><b>${q.L.name.replace(/^(KTX|SRT) /, '')} 타는 곳으로</b><small>역 안으로 걸어 들어가 열차를 직접 타요 (갈아타기 · 길 안내)</small><span class="tx-time">3D</span><span class="tx-fare">내릴 때 계산</span></button>`).join('')}</div>` : ''}
     <div class="tix-list">${trips.map((t, i) => `<button class="tix-row ${t.svc === 'SRT' ? 'srt' : t.svc === 'KTX' ? 'ktx' : t.kind}" data-i="${i}"><span class="tx-svc">${icon(t.kind)} ${t.svc}</span><b>${t.to.name}</b><small>${t.to.city}</small><span class="tx-time">${Math.floor(t.min / 60) ? Math.floor(t.min / 60) + '시간 ' : ''}${t.min % 60}분</span><span class="tx-fare">${t.fare.toLocaleString()}원</span></button>`).join('') || '<p>여기서 갈 수 있는 곳이 없어요</p>'}</div>
     <div class="modal-btns"><button data-x="0">닫기</button></div></div>`;
   m.classList.remove('hidden');
   $('[data-x="0"]', m).onclick = () => m.classList.add('hidden');
-  m.querySelectorAll('.tix-row').forEach((b) => b.onclick = () => { m.classList.add('hidden'); doTrip(hub, trips[+b.dataset.i]); });
+  m.querySelectorAll('.tix-row').forEach((b) => b.onclick = () => { m.classList.add('hidden'); if (b.dataset.h !== undefined) { const q = hsrAt(hub)[+b.dataset.h]; openMetro('walk', q.L, q.i); } else doTrip(hub, trips[+b.dataset.i]); });
 }
 async function doTrip(hub, trip) {
   const P = G.P;
@@ -1733,10 +1736,20 @@ function metro3d() {
   metro3 = window.__metro3 = new Metro3D({ renderer, audio, S, lite: LITE, save: () => save(), quest: (id, n) => quest(id, n), hour: () => env.hour, loadCity: (id) => W.ensureRegion(id).catch(() => false),
     onClose: () => { document.body.classList.remove('metro3'); if (metroPrev === 'play' && G.P) { G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); } else toMenu(); },
     onExit: (L, i) => { // 그 역 입구로 나와서 걸어 다녀요
+      if (L.ktx) return exitHsr(L.st[i]); // 🚄 KTX · SRT 역: 그 도시의 기차역 앞으로
       if (!G.mission) startMode('free'); G.state = 'play'; hideAll(); $('#hud').classList.remove('hidden'); const q = L.st[i], reg = L.city === 'gwangju' ? null : L.city; let b = null, bd = 1e9; for (const s of transit.stations) { if ((s.line.region || null) !== reg) continue; const d = Math.hypot(s.x - q.x, s.z - q.z) + (s.name === q.name ? 0 : 60); if (d < bd) { bd = d; b = s; } }
       const at = b && bd < 700 ? b : { x: q.x, z: q.z, h: 0, name: q.name }, l = laneNear(at.x, at.z, 200); if (!G.P.onFoot) { if (l) placePlayer(l.x, l.z, l.heading); enterFoot(); }
       const P = G.P; P.px = at.x - Math.sin(at.h || 0) * 3.5; P.pz = at.z - Math.cos(at.h || 0) * 3.5; P.ph = at.h || 0; P.plevel = 'surface'; G.camHeading = at.h || 0; G.lookYaw = 0; snapCamera(); toast(`🚉 <b>${q.name}역</b>에서 땅 위로 나왔어요`, 'good', 2600); } });
   return metro3;
+}
+// 🚄 고속열차에서 내려 역 밖으로: 그 도시 지도를 불러오고 기차역 앞에 걸어서 나와요
+async function exitHsr(st) {
+  const hub = st.hub; if (!G.mission) startMode('free'); hideAll(); G.state = 'trip'; toast(`🗺️ <b>${hub.name}</b> 둘레 지도를 불러오는 중…`, 'info', 6000);
+  try { if (nav) nav.stop(true); } catch (e) { /* 무시 */ } refreshMoneyHud();
+  try { if (hub.reg) await W.ensureRegion(hub.reg); } catch (e) { /* 지도를 못 받아도 역 앞에는 세워 줌 */ }
+  const q = hubCurb(hub) || { x: hub.x, z: hub.z, heading: 0 }, P = G.P;
+  if (P.onFoot) exitFoot(true); placePlayer(q.x, q.z, q.heading); G.state = 'play'; $('#hud').classList.remove('hidden'); enterFoot(); snapCamera();
+  toast(`🚄 <b>${hub.name}</b>에서 밖으로 나왔어요 · 내 차는 바로 옆에 세워 뒀어요 (E: 타기)`, 'good', 4000); save();
 }
 function openMetro(kind, L, i) {
   metroPrev = G.state === 'play' ? 'play' : 'menu'; const m = metro3d(); if (metroPrev === 'menu') { audio.init(); endMission(); }

@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { clamp, canvasTex, won, mulberry } from './util.js';
 import { SUBWAY } from './subway.js';
+import { railLines, transfersAt, planTrip, stationList, expressSet, expressName, lineLabel, lineNo, hsrFare, CITY_KO, isLoop, dirName, dirLabel, stn } from './railnet.js';
 import { metroLine, T0, TI, PLAT } from './metroline.js';
-import { buildTrack, buildStation, TrainModel, disposeGroup, pedMesh, pedPose, person, signMat, outLight, HL, FLOOR, CEIL, CONC, TRAIN_DOORS } from './metrobuild.js';
+import { buildTrack, buildStation, TrainModel, disposeGroup, pedMesh, pedPose, person, signMat, outLight, HL, FLOOR, CEIL, CONC, TRAIN_DOORS, trainDoors, carDoors, GB, matV, lodGeo, setPedQ } from './metrobuild.js';
 
 const F = '"Noto Sans KR", "Apple SD Gothic Neo", sans-serif', KMH = 3.6, FARE = 1250;
 const AMAX = 0.83, BMAX = 0.97, EBK = 1.25;        // 가속 3.0 · 상용제동 3.5 · 비상제동 4.5 km/h/s
@@ -38,21 +39,27 @@ const CSS = `
 #mt3 .m3-joy{position:absolute;left:34px;bottom:30px;width:142px;height:142px;border-radius:50%;background:rgba(14,22,31,.5);border:2px solid rgba(255,255,255,.2);touch-action:none} #mt3 .m3-joy i{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:linear-gradient(180deg,#f4f7f9,#9aa6b2);box-shadow:0 5px 14px rgba(0,0,0,.5);pointer-events:none}
 #mt3 .m3-act{position:absolute;right:26px;bottom:34px;min-width:150px;height:76px;padding:0 24px;border-radius:22px;font-size:19px;background:linear-gradient(180deg,#38d08a,#178a56);border:1px solid rgba(255,255,255,.2)} 
 #mt3 .m3-side{position:absolute;right:26px;bottom:122px;display:flex;gap:9px}
-#mt3 .m3-menu{position:absolute;inset:0;background:linear-gradient(160deg,#0d1722,#0a1f1c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;box-sizing:border-box;overflow:auto} #mt3 .m3-menu h2{margin:0;font-size:30px;font-weight:900} #mt3 .m3-menu p{margin:0;color:#a9bccd;font-size:15px;font-weight:600;text-align:center;max-width:680px;line-height:1.55}
+#mt3 .m3-menu{position:absolute;inset:0;background:linear-gradient(160deg,#0d1722,#0a1f1c);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;padding:20px;box-sizing:border-box;overflow:auto} #mt3 .m3-menu>:first-child{margin-top:auto} #mt3 .m3-menu>:last-child{margin-bottom:auto} #mt3 .m3-menu h2{margin:0;font-size:30px;font-weight:900} #mt3 .m3-menu p{margin:0;color:#a9bccd;font-size:15px;font-weight:600;text-align:center;max-width:680px;line-height:1.55}
 #mt3 .m3-menu .m3-row{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;max-width:920px;flex-shrink:0} #mt3 .m3-chip{padding:10px 15px;border-radius:13px;background:rgba(255,255,255,.08);border:2px solid transparent;font-size:15px} #mt3 .m3-chip.on{border-color:var(--lc,#2fbf9f);background:rgba(255,255,255,.17)}
 #mt3 .m3-big{padding:15px 38px;border-radius:17px;font-size:20px;background:linear-gradient(180deg,#38d08a,#178a56)} #mt3 .m3-stat{display:grid;grid-template-columns:repeat(4,auto);gap:10px 26px;font-size:15px;color:#a9bccd;text-align:center} #mt3 .m3-stat b{display:block;font-size:26px;color:#fff}
 #mt3 .m3-fade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .35s}
+#mt3 .m3-nav{left:14px;top:118px;padding:9px 14px 10px;max-width:min(430px,44vw);border-color:rgba(88,199,255,.35)} #mt3 .m3-nav small{display:block;font-size:12px;color:#8fd0ff;font-weight:800} #mt3 .m3-nav b{display:block;font-size:17px;line-height:1.3;font-weight:900} #mt3 .m3-nav em{display:block;font-style:normal;font-size:12.5px;color:#c6d6e4;font-weight:700;margin-top:3px;line-height:1.45}
+#mt3 .m3-nav.alert{border-color:#ffb33a;box-shadow:0 0 0 2px rgba(255,179,58,.35),0 8px 26px rgba(0,0,0,.35)} #mt3 .m3-nav i.dot{display:inline-block;min-width:19px;height:19px;padding:0 5px;box-sizing:border-box;border-radius:10px;font-style:normal;font-size:11px;font-weight:900;line-height:19px;text-align:center;color:#fff;margin-right:4px;vertical-align:1px}
+#mt3 .m3-in{font-family:${F};font-size:16px;font-weight:700;padding:10px 14px;border-radius:13px;border:2px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;min-width:210px;outline:none} #mt3 .m3-in::placeholder{color:#8ea2b5}
+#mt3 .m3-chip i.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:3px;vertical-align:0} #mt3 .m3-chip small{font-size:11px;color:#9fb2c4;margin-left:4px;font-weight:700}
+#mt3 .m3-plan{max-width:760px;text-align:left;font-size:15px;line-height:1.7;background:rgba(255,255,255,.06);border-radius:14px;padding:10px 16px;font-weight:700} #mt3 .m3-plan b{color:#ffd84a}
 @media (max-height:520px){#mt3 .m3-joy{width:118px;height:118px;left:22px;bottom:18px}#mt3 .m3-bb{height:56px;min-width:90px;font-size:13.5px}#mt3 .m3-gauge{top:78px}#mt3 .m3-next b{font-size:21px}#mt3 .m3-spd b{font-size:38px;min-width:58px}#mt3 .m3-menu{justify-content:flex-start}}
 `;
 const $ = (s, p) => (p || document).querySelector(s);
 
 export class Metro3D {
+  get lab() { return { lodGeo, person, pedMesh, matV, THREE }; } // 살펴보기용
   constructor(app) { // app: { renderer, audio, S, save, view, onExit(line, stIdx), onClose(), quest, lite }
     this.app = app; this.on = false; this.keys = {}; this.t = 0;
   }
   // ---------- 켜고 끄기 ----------
   boot() {
-    if (this.scene) return;
+    if (this.scene) return; setPedQ(this.app.lite ? 0.045 : 0.03);
     this.scene = new THREE.Scene(); this.scene.userData.noWarp = true; this.scene.fog = new THREE.Fog(0x05070a, 25, 430); this.scene.background = new THREE.Color(0x05070a);
     this.cam = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.06, 900); this.cam.rotation.order = 'YXZ';
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -73,28 +80,56 @@ export class Metro3D {
   dyn(w, h) { const tex = canvasTex(w, h, () => {}); tex.generateMipmaps = true; return { tex, g: tex.image.getContext('2d'), w, h, k: '' }; }
   // 시간표: 자동운전이 달리는 시간을 미리 계산 (역마다 도착 시각)
   plan() { const M = this.ML, n = M.st.length; this.runT = []; for (let i = 0; i + 1 < n; i++) { let s = M.st[i].s, v = 0, t = 0; const e = M.st[i + 1].s; while (e - s > 0.3 && t < 600) { v = Math.max(0.2, v + clamp((this.vAim(s, e, 1, v) - v) / 0.8, -0.9, this.aMax(v)) * 0.25); s += v * 0.25; t += 0.25; } this.runT.push(Math.round(t + 4)); } }
-  aMax(v) { return v < 10 ? AMAX : AMAX * 10 / v; }
+  aMax(v) { return this.ML && this.ML.ktx ? (v < 45 ? 1.25 : 1.25 * 45 / v) : v < 10 ? AMAX : AMAX * 10 / v; } // 고속열차는 힘이 훨씬 세요
   vAim(s, e, dir, v) { // 자동운전 목표 속도: 제한속도 · 앞쪽 느린 곳 · 멈출 자리
-    const M = this.ML; let a = M.limit(s) - 2.5; for (let d = 40; d <= 280; d += 40) { const l = (M.limit(s + dir * d) - 2.5) / KMH; a = Math.min(a, Math.sqrt(l * l + 2 * 0.7 * Math.max(0, d - 12)) * KMH); }
-    const r = Math.max(0, (e - s) * dir); void v; return Math.min(a / KMH, r > 6 ? Math.sqrt(2 * 0.72 * Math.max(0, r - 0.6)) + 0.25 : Math.max(0.12, Math.sqrt(2 * 0.45 * r)));
+    const M = this.ML, hs = M.ktx, D1 = hs ? 2600 : 280, dd = hs ? 200 : 40, bk = hs ? 0.98 : 0.72; let a = M.limit(s) - 2.5; for (let d = dd; d <= D1; d += dd) { const l = (M.limit(s + dir * d) - 2.5) / KMH; a = Math.min(a, Math.sqrt(l * l + 2 * (hs ? 0.85 : 0.7) * Math.max(0, d - 12)) * KMH); }
+    const r = Math.max(0, (e - s) * dir); void v; return Math.min(a / KMH, r > 6 ? Math.sqrt(2 * bk * Math.max(0, r - 0.6)) + 0.25 : Math.max(0.12, Math.sqrt(2 * 0.45 * r)));
   }
 
   // ---------- 첫 화면: 노선 고르기 ----------
   menu(kind = 'drive') {
-    this.open(); this.mode = 'menu'; const LS = SUBWAY.lines, el = this.el; let sel = this.selL && LS.includes(this.selL) ? this.selL : LS.find((l) => l.city === 'gwangju') || LS[0], dir = 1, from = 0, len = 0;
+    this.open(); this.mode = 'menu'; const el = this.el; let LS = railLines(), sel = this.selL && LS.includes(this.selL) ? this.selL : LS.find((l) => l.city === 'gwangju') || LS[0], dir = 1, from = 0;
+    let city = this.selCity || (sel.ktx ? 'ktx' : sel.city), pick = null, flt = null, find = ''; // 타기: 도시 → 역 (노선은 보기 좋게 거르는 용도일 뿐, 어느 노선이든 갈아탈 수 있어요)
+    const more = () => [['seoul', '서울'], ['busan', '부산'], ['daegu', '대구'], ['daejeon', '대전'], ['incheon', '인천']].filter(([c]) => this.app.loadCity && !LS.some((l) => l.city === c)).map(([c, k]) => `<button class="m3-chip" data-c="${c}" style="opacity:.75">＋ ${k}</button>`).join('');
+    const head = () => `<h2>🚇 지하철 · 🚄 KTX</h2><div class="m3-row"><button class="m3-chip ${kind === 'drive' ? 'on' : ''}" data-k="drive">🚆 직접 운전하기</button><button class="m3-chip ${kind !== 'drive' ? 'on' : ''}" data-k="ride">🚶 역에 들어가 타기</button></div>`;
+    const bind = () => {
+      el.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const c = b.dataset.c; b.textContent = '받는 중…'; b.disabled = true; this.app.loadCity(c).then(() => { const l = SUBWAY.lines.find((q) => q.city === c); if (!this.on || this.mode !== 'menu') return; if (l) { sel = this.selL = l; city = this.selCity = c; from = 0; pick = null; flt = null; } draw(); }); }));
+      el.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { kind = b.dataset.k; from = 0; draw(); }));
+      $('[data-x]', el).onclick = () => { this.close(); this.app.onClose(); };
+    };
     const draw = () => {
-      const M = metroLine(sel), n = M.st.length, seq = M.st.map((s, i) => i); if (dir < 0) seq.reverse(); from = clamp(from, 0, n - 2);
-      el.style.setProperty('--lc', sel.color);
-      el.innerHTML = `<div class="m3-menu"><h2>🚇 지하철</h2><div class="m3-row"><button class="m3-chip ${kind === 'drive' ? 'on' : ''}" data-k="drive">🚆 직접 운전하기</button><button class="m3-chip ${kind !== 'drive' ? 'on' : ''}" data-k="ride">🚶 역에 들어가 타기</button></div><p>${kind === 'drive' ? '진짜 노선 그대로! 힘(P)과 제동(B) 손잡이로 달리고, 정지선에 딱 맞춰 세운 뒤 문을 열어 주세요.' : '역에 걸어 들어가 표를 찍고, 승강장에서 열차를 기다렸다가 타요.'}</p>
-      <div class="m3-row">${LS.map((l, i) => `<button class="m3-chip ${l === sel ? 'on' : ''}" data-l="${i}" style="--lc:${l.color}"><span style="color:${l.color}">●</span> ${l.cityKo} ${l.name.replace(l.cityKo + ' ', '')}</button>`).join('')}${[['seoul', '서울'], ['busan', '부산'], ['daegu', '대구'], ['daejeon', '대전'], ['incheon', '인천']].filter(([c]) => this.app.loadCity && !LS.some((l) => l.city === c)).map(([c, k]) => `<button class="m3-chip" data-c="${c}" style="opacity:.75">＋ ${k}</button>`).join('')}</div>
-      ${kind === 'drive' ? `<div class="m3-row"><button class="m3-chip ${dir > 0 ? 'on' : ''}" data-d="1">${M.st[n - 1].name} 방면</button><button class="m3-chip ${dir < 0 ? 'on' : ''}" data-d="-1">${M.st[0].name} 방면</button></div>` : ''}
-      <p>${kind === 'drive' ? '어느 역에서 출발할까요?' : '어느 역으로 들어갈까요?'}</p><div class="m3-row" style="max-height:max(31vh,150px);overflow:auto">${seq.slice(0, kind === 'drive' ? n - 1 : n).map((i, k) => `<button class="m3-chip ${k === from ? 'on' : ''}" data-s="${k}">${M.st[i].name}</button>`).join('')}</div>
-      <div class="m3-row"><button class="m3-chip" data-x>← 돌아가기</button><button class="m3-big" data-go>${kind === 'drive' ? '운전 시작' : '역으로 들어가기'}</button></div></div>`;
-      el.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const c = b.dataset.c; b.textContent = '받는 중…'; b.disabled = true; this.app.loadCity(c).then(() => { const l = SUBWAY.lines.find((q) => q.city === c); if (!this.on || this.mode !== 'menu') return; if (l) { sel = this.selL = l; from = 0; } draw(); }); }));
-      el.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { kind = b.dataset.k; from = 0; draw(); })); el.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { sel = this.selL = LS[+b.dataset.l]; from = 0; draw(); })); el.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { dir = +b.dataset.d; from = 0; draw(); }));
-      el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { from = +b.dataset.s; el.querySelectorAll('[data-s]').forEach((q) => q.classList.toggle('on', q === b)); }));
-      $('[data-x]', el).onclick = () => { this.close(); this.app.onClose(); }; $('[data-go]', el).onclick = () => { if (kind === 'drive') this.startDrive(sel, dir, seq[from]); else this.startWalk(sel, seq[from]); };
-    }; void len; draw();
+      LS = railLines(); if (!LS.includes(sel)) sel = LS[0];
+      if (kind === 'drive') {
+        const M = metroLine(sel), n = M.st.length, seq = M.st.map((s, i) => i); if (dir < 0) seq.reverse(); from = clamp(from, 0, n - 2); el.style.setProperty('--lc', sel.color);
+        el.innerHTML = `<div class="m3-menu">${head()}<p>진짜 노선 그대로! 힘(P)과 제동(B) 손잡이로 달리고, 정지선에 딱 맞춰 세운 뒤 문을 열어 주세요.${sel.ktx ? ' <b style="color:#ffd84a">고속열차는 시속 300km까지 달려요.</b>' : ''}</p>
+        <div class="m3-row">${LS.map((l, i) => `<button class="m3-chip ${l === sel ? 'on' : ''}" data-l="${i}" style="--lc:${l.color}"><span style="color:${l.color}">●</span> ${lineLabel(l)}</button>`).join('')}${more()}</div>
+        <div class="m3-row"><button class="m3-chip ${dir > 0 ? 'on' : ''}" data-d="1">${M.st[n - 1].name} 방면</button><button class="m3-chip ${dir < 0 ? 'on' : ''}" data-d="-1">${M.st[0].name} 방면</button></div>
+        <p>어느 역에서 출발할까요?</p><div class="m3-row" style="max-height:max(31vh,150px);overflow:auto">${seq.slice(0, n - 1).map((i, k) => `<button class="m3-chip ${k === from ? 'on' : ''}" data-s="${k}">${M.st[i].name}</button>`).join('')}</div>
+        <div class="m3-row"><button class="m3-chip" data-x>← 돌아가기</button><button class="m3-big" data-go>운전 시작</button></div></div>`;
+        bind(); el.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { sel = this.selL = LS[+b.dataset.l]; from = 0; draw(); })); el.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { dir = +b.dataset.d; from = 0; draw(); }));
+        el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { from = +b.dataset.s; el.querySelectorAll('[data-s]').forEach((q) => q.classList.toggle('on', q === b)); }));
+        $('[data-go]', el).onclick = () => this.startDrive(sel, dir, seq[from]); return;
+      }
+      // 🚶 타기: 도시를 고르고 역을 골라요. 들어간 뒤에는 어느 노선이든 타고 갈아탈 수 있어요
+      const cities = [...new Set(LS.map((l) => (l.ktx ? 'ktx' : l.city)))]; if (!cities.includes(city)) city = cities[0];
+      const CL = LS.filter((l) => (l.ktx ? 'ktx' : l.city) === city); if (flt && !CL.includes(flt)) flt = null;
+      const all = stationList().filter((o) => o.city === city), list = all.filter((o) => (!flt || o.nodes.some((q) => q.L === flt)) && (!find || o.name.includes(find)));
+      if (!pick || !all.includes(pick)) pick = all.find((o) => pick && o.name === pick.name) || (flt ? list[0] : all[Math.min(3, all.length - 1)]) || all[0];
+      const dots = (o) => o.nodes.map((q) => `<i class="dot" style="background:${q.L.color}"></i>`).join(''), dst = this.navTo;
+      el.style.setProperty('--lc', (pick && pick.nodes[0].L.color) || '#58c7ff');
+      el.innerHTML = `<div class="m3-menu">${head()}<p>역에 걸어 들어가 표를 찍고 열차를 타요. <b style="color:#ffd84a">어느 노선이든 타고, 갈아타는 역에서는 다른 노선 · KTX로 갈아탈 수 있어요.</b></p>
+      <div class="m3-row">${cities.map((c) => `<button class="m3-chip ${c === city ? 'on' : ''}" data-ct="${c}" style="--lc:#58c7ff">${c === 'ktx' ? '🚄 KTX · SRT' : CITY_KO[c] || c}</button>`).join('')}${more()}</div>
+      <div class="m3-row"><button class="m3-chip ${!flt ? 'on' : ''}" data-f="-1" style="--lc:#9fb2c4">모든 노선</button>${CL.map((l, i) => `<button class="m3-chip ${l === flt ? 'on' : ''}" data-f="${i}" style="--lc:${l.color}"><span style="color:${l.color}">●</span> ${l.ktx ? l.name : l.name.replace((l.cityKo || '') + ' ', '')}</button>`).join('')}<input class="m3-in" placeholder="🔎 역 이름 찾기" value="${find.replace(/"/g, '')}"></div>
+      <p>어느 역으로 들어갈까요? <small style="color:#9fb2c4">(색 점 = 그 역에 서는 노선)</small></p><div class="m3-row" data-list style="max-height:max(27vh,130px);overflow:auto">${list.map((o) => `<button class="m3-chip ${o === pick ? 'on' : ''}" data-s="${all.indexOf(o)}">${dots(o)}${o.name}</button>`).join('') || '<span style="color:#9fb2c4">그런 역이 없어요</span>'}</div>
+      <div class="m3-row"><button class="m3-chip" data-nav style="--lc:#58c7ff;border-color:rgba(88,199,255,.5)">🧭 어디까지 갈까요? ${dst ? `<b style="color:#8fd0ff">${stn(dst.name)}</b> (길 안내)` : '<small>정하면 길을 알려 드려요</small>'}</button>${dst ? '<button class="m3-chip" data-nonav>안내 끄기</button>' : ''}</div>
+      <div class="m3-row"><button class="m3-chip" data-x>← 돌아가기</button><button class="m3-big" data-go>역으로 들어가기</button></div></div>`;
+      bind(); el.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { city = this.selCity = b.dataset.ct; pick = null; flt = null; find = ''; draw(); }));
+      el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { flt = +b.dataset.f < 0 ? null : CL[+b.dataset.f]; draw(); }));
+      el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { pick = all[+b.dataset.s]; el.querySelectorAll('[data-s]').forEach((q) => q.classList.toggle('on', q === b)); el.style.setProperty('--lc', pick.nodes[0].L.color); }));
+      { const inp = $('.m3-in', el); inp.oninput = () => { find = inp.value.trim(); const L2 = all.filter((o) => (!flt || o.nodes.some((q) => q.L === flt)) && (!find || o.name.includes(find))); $('[data-list]', el).innerHTML = L2.map((o) => `<button class="m3-chip ${o === pick ? 'on' : ''}" data-s="${all.indexOf(o)}">${dots(o)}${o.name}</button>`).join('') || '<span style="color:#9fb2c4">그런 역이 없어요</span>'; el.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { pick = all[+b.dataset.s]; el.querySelectorAll('[data-s]').forEach((q) => q.classList.toggle('on', q === b)); })); }; inp.onkeydown = (e) => e.stopPropagation(); }
+      $('[data-nav]', el).onclick = () => this.pickDest(() => draw()); const nn = $('[data-nonav]', el); if (nn) nn.onclick = () => { this.navTo = null; draw(); };
+      $('[data-go]', el).onclick = () => { if (!pick) return; let nd = pick.nodes.find((q) => q.L === flt) || pick.nodes[0]; if (this.navTo) { let bs = 1e18; for (const q of pick.nodes) { const pl = planTrip(q, this.navTo); if (pl && pl.secs < bs) { bs = pl.secs; nd = q; } } } this.selL = nd.L; this.startWalk(nd.L, nd.i); };
+    }; draw();
   }
 
   // ---------- 🚆 운전 ----------
@@ -102,10 +137,12 @@ export class Metro3D {
     if (!this.on) this.open(); this.setLine(L); const M = this.ML; this.mode = 'drive'; this.dir = dir; this.view = 0; this.notch = 11; this.ato = false; this.score = { stop: [], over: 0, eb: 0, jerk: 0, pax: 0, pts: 0 }; this.endT = 0;
     const tr = this.me = this.addTrain(dir, M.st[i0].s, true); tr.st = i0; tr.state = 'open'; tr.door = 1; tr.load = 24 + (this.rnd() * 30 | 0); tr.dwell = 0; tr.side = M.st[i0].island ? 1 : -1; this.boardN = 6 + (this.rnd() * 8 | 0); this.clock = 0; this.due = 22; this.look = { y: 0, p: 0 };
     this.addTrain(-dir, clamp(M.st[clamp(i0 + dir * 2, 0, M.st.length - 1)].s, 0, M.len), false);
-    this.uiDrive(); this.stream(true); this.cabin(); this.sign(); this.app.audio.speak(`이 열차는 ${this.endName(dir)}행 열차입니다.`, true); this.say('승객이 다 타면 <b>문 닫기</b>를 누르고 손잡이를 <b>P</b>로 올려 출발해요', 5200);
+    this.uiDrive(); this.stream(true); this.cabin(); this.sign(); this.app.audio.speak(`이 열차는 ${this.hang(dir)} 열차입니다.`, true); this.say('승객이 다 타면 <b>문 닫기</b>를 누르고 손잡이를 <b>P</b>로 올려 출발해요', 5200);
   }
-  endName(d) { const S = this.ML.st; return d > 0 ? S[S.length - 1].name : S[0].name; }
-  addTrain(dir, s, me) { const m = new TrainModel(this.ML.color, this.scene, { lcd: me ? this.lcdM : this.lcdM, sign: this.signM }), t = { dir, s, v: 0, a: 0, model: m, state: 'run', door: 0, st: -1, me, dwell: 0, load: 30 }; this.trains.push(t); if (!me) { t.st = this.nextSt(t); } m.place(this.ML, s, dir); return t; }
+  endName(d) { return dirName(this.ML.L, d); } // 끝 역 이름 (한 바퀴 도는 노선은 내선순환 · 외선순환)
+  hang(d) { const n = this.endName(d); return isLoop(this.ML.L) ? n : n + '행'; }
+  bang(d) { const n = this.endName(d); return isLoop(this.ML.L) ? n : n + ' 방면'; }
+  addTrain(dir, s, me, exp) { const m = new TrainModel(this.ML.color, this.scene, { lcd: me ? this.lcdM : this.lcdM, sign: this.signM, ktx: this.ML.ktx ? this.ML.L.svc : null }), t = { dir, s, v: 0, a: 0, model: m, state: 'run', door: 0, st: -1, me, dwell: 0, load: 30, exp: !!exp, stops: exp ? expressSet(this.ML.L) : null }; this.trains.push(t); if (!me) { t.st = this.nextSt(t); } m.place(this.ML, s, dir); this.fillCar(t); return t; }
   nextSt(t) { const S = this.ML.st; if (t.dir > 0) { const i = S.findIndex((q) => q.s > t.s + 2); return i < 0 ? S.length : i; } for (let i = S.length - 1; i >= 0; i--) if (S[i].s < t.s - 2) return i; return -1; }
   uiDrive() {
     const el = this.el; el.innerHTML = `<div class="m3-pad"></div><div class="m3-card m3-next"><small></small><b></b><em></em><div class="m3-bar"><i></i></div></div>
@@ -127,7 +164,7 @@ export class Metro3D {
     if (a === 'quit') { this.ask('그만할까요?', () => this.finish(true)); return; }
     if (a === 'horn') { A.trainHorn(0.9); return; } if (a === 'view') { this.view = (this.view + 1) % 5; this.look = { y: 0, p: 0 }; this.say(['🧑‍✈️ 운전실', '🎥 열차 앞모습', '💺 객실', '📹 승강장 쪽 문', '🎥 위에서'][this.view], 1100); return; }
     if (a === 'ato') { this.ato = !this.ato; if (this.ato) this.say('🤖 자동운전: 달리기와 정차를 맡겨요. 문은 직접!', 2200); return; }
-    if (a === 'say') { const n = M.st[t.st + (t.state === 'open' ? t.dir : 0)]; if (n) A.speak(t.state === 'open' ? `${this.endName(t.dir)}행 열차가 곧 출발합니다. 안전하게 자리를 잡아 주시기 바랍니다.` : `이번 역은 ${n.name}, ${n.name}역입니다. 내리실 문은 ${n.island ? '왼쪽' : '오른쪽'}입니다.`); return; }
+    if (a === 'say') { const n = M.st[t.st + (t.state === 'open' ? t.dir : 0)]; if (n) A.speak(t.state === 'open' ? `${this.hang(t.dir)} 열차가 곧 출발합니다. 안전하게 자리를 잡아 주시기 바랍니다.` : `이번 역은 ${n.name}, ${stn(n.name)}입니다. 내리실 문은 ${n.island ? '왼쪽' : '오른쪽'}입니다.`); return; }
     if (a === 'rev') { if (t.state !== 'stop' && !(t.v < 0.1 && this.over > 0.35)) return this.say('정지 위치를 지나쳤을 때만 뒤로 갈 수 있어요', 1800); this.revT = Math.min(14, this.over / 0.7 + 1.5); this.setNotch(4, true); this.say('↩ 천천히 뒤로 가요', 1500); return; }
     if (a === 'dc') { if (t.state !== 'open') return; if (this.boardN > 0) { this.say('아직 타는 손님이 있어요! 잠깐만요', 1500); return; } t.state = 'closing'; A.speak('출입문 닫습니다.', false); A.chime(); return; }
     if (a === 'dl' || a === 'dr') {
@@ -158,7 +195,7 @@ export class Metro3D {
     const g = -9.81 * M.grade(t.s) * t.dir * 0.85, rs = t.v > 0.02 ? 0.012 + 0.00016 * t.v * t.v : 0; let v = t.v + (t.a + (t.v > 0.05 || t.a > 0.05 ? g : 0) - rs) * dt; if (v <= 0) { v = 0; if (t.a < 0 && t.v > 0 && t.a < -0.55) { this.shake = 1; } if (cmd <= 0) t.a = Math.min(0, t.a * 0.9); }
     if (Math.abs(t.a - (this.pa || 0)) / dt > 1.4) this.score.jerk += dt; this.pa = t.a; t.v = v; t.s = clamp(t.s + v * t.dir * dt, 40, M.len - 40);
     if (t.state === 'ready' && v > 0.5) t.state = 'run'; if (t.state === 'run' && v === 0 && q && Math.abs(rem) < 25) { t.state = 'stop'; this.app.audio.airBrake(); } if (t.state === 'stop' && v > 0.2) t.state = 'run';
-    if (q && t.state === 'run') { const D = Math.abs(q.s - S[clamp(t.st - t.dir, 0, S.length - 1)].s); if (!t.said && D - rem > Math.min(180, D * 0.3)) { t.said = 1; const nn = S[t.st + t.dir]; this.app.audio.speak(`이번 역은 ${q.name}, ${q.name}역입니다. 내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다.${nn ? '' : ' 이 역은 종착역입니다.'}`, true); } if (rem < -26) { t.said = 0; const n2 = S[t.st + t.dir]; this.say(`😮 ${q.name}역을 지나쳤어요`, 2600); this.score.pts = Math.max(0, this.score.pts - 60); if (n2) t.st += t.dir; else return this.finish(false); } }
+    if (q && t.state === 'run') { const D = Math.abs(q.s - S[clamp(t.st - t.dir, 0, S.length - 1)].s); if (!t.said && D - rem > Math.min(180, D * 0.3)) { t.said = 1; const nn = S[t.st + t.dir]; this.app.audio.speak(`이번 역은 ${q.name}, ${stn(q.name)}입니다. 내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다.${nn ? '' : ' 이 역은 종착역입니다.'}`, true); } if (rem < -26) { t.said = 0; const n2 = S[t.st + t.dir]; this.say(`😮 ${stn(q.name)}을 지나쳤어요`, 2600); this.score.pts = Math.max(0, this.score.pts - 60); if (n2) t.st += t.dir; else return this.finish(false); } }
   }
   finish(quit) {
     const s = this.score || { stop: [], pts: 0, pax: 0, eb: 0 }, n = s.stop.length, avg = n ? s.stop.reduce((a, b) => a + b, 0) / n : 0, pay = n ? Math.round((20000 * n + s.pts * 120) / 100) * 100 : 0; if (this.mode !== 'drive' || !n) { this.close(); this.app.onClose(); return; }
@@ -172,20 +209,20 @@ export class Metro3D {
   startWalk(L, i) {
     if (!this.on) this.open(); this.setLine(L); this.mode = 'walk'; this.sti = i; this.me = null; this.look = { y: 0, p: 0 }; this.stream(true);
     const st = this.stations.get(i), e = st.exits[0]; this.p = { in: 'st', x: e.x - e.sd * 2.1, z: e.z, y: CONC + 5.4 * (1 - 2.1 / 9), paid: false }; this.look.y = e.sd > 0 ? -Math.PI / 2 : Math.PI / 2; this.fast = false; this.sit = null; // 왼쪽(+x)에서 들어와 안쪽을 봄
-    this.next = { 1: 16 + this.rnd() * 14, [-1]: 26 + this.rnd() * 20 }; this.uiWalk(); this.sign(); this.say(`🚇 <b>${this.ML.st[i].name}역</b> · 내려가서 <b>카드</b>를 찍고 타는 곳으로 가요`, 5200);
+    this.next = { 1: 16 + this.rnd() * 14, [-1]: 26 + this.rnd() * 20 }; this.expCool = {}; this.navK = null; this.xfBusy = false; this.uiWalk(); this.sign(); this.say(this.ML.ktx ? `🚄 <b>${stn(this.ML.st[i].name)}</b> · ${this.ML.name} · 표를 확인하고 타는 곳으로 내려가요` : `🚇 <b>${stn(this.ML.st[i].name)}</b> · 내려가서 <b>카드</b>를 찍고 타는 곳으로 가요`, 5200);
   }
   uiWalk() {
-    const el = this.el; el.innerHTML = `<div class="m3-pad"></div><div class="m3-card m3-next"><small></small><b></b><em></em></div><div class="m3-top"><button class="m3-rb" data-a="fast">⏩ 빨리</button><button class="m3-rb" data-a="quit2">✕ 나가기</button></div><div class="m3-joy"><i></i></div><div class="m3-side"></div><button class="m3-act hidden"></button><div class="m3-msg" style="opacity:0"></div>`; el.appendChild(this.fadeEl);
-    const q = (s) => $(s, el); this.u = { nx: q('.m3-next small'), nb: q('.m3-next b'), ne: q('.m3-next em'), msg: q('.m3-msg'), act: q('.m3-act'), fast: q('[data-a=fast]') }; this.onSize = null; this.dragLook(q('.m3-pad'));
+    const el = this.el; el.innerHTML = `<div class="m3-pad"></div><div class="m3-card m3-next"><small></small><b></b><em></em></div><div class="m3-card m3-nav hidden"><small></small><b></b><em></em></div><div class="m3-top"><button class="m3-rb" data-a="nav">🧭 길 안내</button><button class="m3-rb" data-a="fast">⏩ 빨리</button><button class="m3-rb" data-a="quit2">✕ 나가기</button></div><div class="m3-joy"><i></i></div><div class="m3-side"></div><button class="m3-act hidden"></button><div class="m3-msg" style="opacity:0"></div>`; el.appendChild(this.fadeEl);
+    const q = (s) => $(s, el); this.u = { nx: q('.m3-next small'), nb: q('.m3-next b'), ne: q('.m3-next em'), msg: q('.m3-msg'), act: q('.m3-act'), fast: q('[data-a=fast]'), nav: q('.m3-nav'), nvs: q('.m3-nav small'), nvb: q('.m3-nav b'), nve: q('.m3-nav em') }; this.onSize = null; this.dragLook(q('.m3-pad'));
     const J = q('.m3-joy'), K = q('.m3-joy i'); this.joy = { x: 0, y: 0 }; const mv = (e) => { const r = J.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } this.joy = { x, y }; K.style.transform = `translate(${x * R * 0.62}px,${y * R * 0.62}px)`; };
     J.onpointerdown = (e) => { J.setPointerCapture(e.pointerId); J._d = 1; mv(e); }; J.onpointermove = (e) => { if (J._d) mv(e); }; J.onpointerup = J.onpointercancel = () => { J._d = 0; this.joy = { x: 0, y: 0 }; K.style.transform = ''; };
-    this.u.act.onclick = () => this.use(); el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { if (b.dataset.a === 'fast') { this.fast = !this.fast; b.classList.toggle('on', this.fast); } else this.ask('지하철에서 나갈까요?', () => { const i = this.sti; this.close(); this.app.onExit(this.ML.L, i); }); }));
+    this.u.act.onclick = () => this.use(); el.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { if (b.dataset.a === 'fast') { this.fast = !this.fast; b.classList.toggle('on', this.fast); } else if (b.dataset.a === 'nav') this.pickDest(); else this.ask(this.ML.ktx ? '기차역에서 나갈까요?' : '지하철에서 나갈까요?', () => { const i = this.sti, L = this.ML.L; this.close(); if (L.ktx && !L.st[i].hub) this.app.onClose(); else this.app.onExit(L, i); }); }));
   }
   use() { const a = this.ctx; if (a && a.fn) a.fn(); }
   floor(st, x, z, y) { let b = null, bd = 0.62; for (const n of st.nav) { if (x < n.x0 - 0.02 || x > n.x1 + 0.02 || z < n.z0 - 0.02 || z > n.z1 + 0.02) continue; const u = n.ya === n.yb ? 0 : n.ax === 'x' ? (x - n.x0) / (n.x1 - n.x0) : (z - n.z0) / (n.z1 - n.z0), fy = n.ya + (n.yb - n.ya) * clamp(u, 0, 1), d = Math.abs(fy - y) - (n.ya !== n.yb ? 0.1 : 0); if (d < bd) { bd = d; b = { y: fy, n }; } } return b; }
-  blockedAt(st, x, z, y) { const R = 0.24; for (const s of st.solid) { if (x < s[0] - R || x > s[1] + R || z < s[2] - R || z > s[3] + R || y < s[4] || y > s[5]) continue; if (s[6] === 'gate') { if (this.gateOk > 0) continue; return 'gate'; } if (s[6] && s[6].startsWith('psd')) { const d = +s[6].slice(3), t = this.trains.find((q) => q.dir === d && q.state === 'open' && q.at === st.i); if (t && t.door > 0.7 && TRAIN_DOORS.some((k) => Math.abs(k - z) < 0.72)) continue; } return s[6] || 'x'; } return null; }
+  blockedAt(st, x, z, y) { const R = 0.24; for (const s of st.solid) { if (x < s[0] - R || x > s[1] + R || z < s[2] - R || z > s[3] + R || y < s[4] || y > s[5]) continue; if (s[6] === 'gate') { if (this.gateOk > 0) continue; return 'gate'; } if (s[6] && s[6].startsWith('psd')) { const d = +s[6].slice(3), t = this.trains.find((q) => q.dir === d && q.state === 'open' && q.at === st.i); if (t && t.door > 0.7 && trainDoors(this.ML.ktx).some((k) => Math.abs(k - z) < 0.72)) continue; } return s[6] || 'x'; } return null; }
   walk(dt) {
-    const p = this.p, k = this.keys, st = this.stations.get(this.sti); if (!st && p.in === 'st') return; let mx = this.joy.x, my = this.joy.y; if (k.KeyA || k.ArrowLeft) mx = -1; if (k.KeyD || k.ArrowRight) mx = 1; if (k.KeyW || k.ArrowUp) my = -1; if (k.KeyS || k.ArrowDown) my = 1; if (k.KeyQ) this.look.y += dt * 1.8; if (k.KeyR) this.look.y -= dt * 1.8;
+    const p = this.p, k = this.keys, st = this.stations.get(this.sti); if ((!st && p.in === 'st') || this.xfBusy) return; let mx = this.joy.x, my = this.joy.y; if (k.KeyA || k.ArrowLeft) mx = -1; if (k.KeyD || k.ArrowRight) mx = 1; if (k.KeyW || k.ArrowUp) my = -1; if (k.KeyS || k.ArrowDown) my = 1; if (k.KeyQ) this.look.y += dt * 1.8; if (k.KeyR) this.look.y -= dt * 1.8;
     const sp = 2.6 * Math.min(1, Math.hypot(mx, my)), a = this.look.y, fx = Math.sin(a), fz = Math.cos(a), rx = -Math.cos(a), rz = Math.sin(a), l = Math.hypot(mx, my) || 1, vx = (fx * -my + rx * mx) / l * sp * dt, vz = (fz * -my + rz * mx) / l * sp * dt; this.gateOk = Math.max(0, (this.gateOk || 0) - dt); this.stepT = (this.stepT || 0) + (sp > 0.3 && !this.sit ? dt : 0); if (this.stepT > 0.46) { this.stepT = 0; this.app.audio.burst(0.05, 420, 'lowpass', 0.05); }
     this.ctx = null;
     if (p.in === 'st') {
@@ -195,33 +232,129 @@ export class Metro3D {
       const f = this.floor(st, p.x, p.z, p.y); if (f) { p.y = f.y; if (f.n.esc) { const z = p.z + f.n.esc * 0.62 * dt * (p.x > 0 === (f.n.esc > 0) ? 1 : 1) * (this.escDir(p, f.n)); const q = this.floor(st, p.x, z, p.y); if (q) { p.z = z; p.y = q.y; } } }
       // 할 수 있는 일
       const g = st.gates.find((q) => Math.abs(p.z - q.z) < 2.6 && Math.abs(p.x) < 3 && p.y > CONC - 0.5); if (g) this.ctx = p.paid ? { t: '💳 찍고 나가기', fn: () => this.tag(g, false) } : { t: `💳 카드 찍기 (${won(FARE)})`, fn: () => this.tag(g, true) }; if (g && this.gateOk > 0) this.ctx = null;
-      for (const e of st.exits) if ((p.x - e.x) * e.sd > -1.0 && Math.abs(p.z - e.z) < 1.8 && p.y > CONC + 3) { this.leaving = this.leaving || 0; this.leaving += dt; if (this.leaving > 0.25) { const i = this.sti, L = this.ML.L; this.close(); this.app.onExit(L, i, e.n); return; } }
+      for (const e of st.exits) if ((p.x - e.x) * e.sd > -1.0 && Math.abs(p.z - e.z) < 1.8 && p.y > CONC + 3) { this.leaving = this.leaving || 0; this.leaving += dt; if (this.leaving > 0.25) { const i = this.sti, L = this.ML.L; if (L.ktx && !L.st[i].hub) { this.leaving = 0; p.x -= e.sd * 1.6; const f2 = this.floor(st, p.x, p.z, p.y); if (f2) p.y = f2.y; this.say('🚧 이 역 바깥은 아직 지도가 없어요 — 다른 역에서 나가 주세요', 3200); break; } this.close(); this.app.onExit(L, i, e.n); return; } }
+      // 🔁 갈아타는 곳 통로
+      if (p.n && p.n.xf && p.y > CONC - 0.5) { const q = p.n.xf; this.ctx = { t: '🔁 ' + q.ts.map((t) => t.label).join(' · ') + ' 갈아타기', fn: () => this.xfer(q) }; if (Math.abs(p.x) > st.WW + 2.2) { p.x = Math.sign(p.x) * (st.WW + 1.5); this.xfer(q); return; } }
       if (!this.ctx) { const b = st.solid.find((s) => !s[6] && s[5] < 2 && p.x > s[0] - 0.8 && p.x < s[1] + 0.8 && p.z > s[2] - 0.5 && p.z < s[3] + 0.5); void b; }
     } else { // 열차 안: x = 왼쪽(+), z = 열차 가운데 기준 앞(+)
-      const t = p.tr; if (!this.sit && sp > 0) { const ok = (x, z) => { if (Math.abs(z) > 34.6) return false; const c = ((z + 36) % 18 + 18) % 18 - 9, dz = Math.min(...[-6.75, -2.25, 2.25, 6.75].map((q) => Math.abs(q - c))); if (Math.abs(c) > 8.6) return Math.abs(x) < 0.38; const dr = dz < 0.5, side = x > 0 ? 1 : -1; if (dr && t.state === 'open' && t.door > 0.7 && side === t.side) return Math.abs(x) < 3; return Math.abs(x) < (dr ? 1.12 : 0.66); };
+      const t = p.tr, CD = carDoors(t.model.hs); if (!this.sit && sp > 0) { const ok = (x, z) => { if (Math.abs(z) > 34.6) return false; const c = ((z + 36) % 18 + 18) % 18 - 9, dz = Math.min(...CD.map((q) => Math.abs(q - c))); if (Math.abs(c) > 8.6) return Math.abs(x) < 0.38; const dr = dz < 0.5, side = x > 0 ? 1 : -1; if (dr && t.state === 'open' && t.door > 0.7 && side === t.side) return Math.abs(x) < 3; return Math.abs(x) < (dr ? 1.12 : t.model.hs ? 0.4 : 0.66); };
         if (!ok(p.x, p.z)) p.x *= 1 - Math.min(1, dt * 6); // 문이 닫히면 안쪽으로
         if (ok(p.x + vx, p.z + vz)) { p.x += vx; p.z += vz; } else if (ok(p.x + vx, p.z)) p.x += vx; else if (ok(p.x, p.z + vz)) p.z += vz; }
       if (!this.sit && t.state !== 'open' && Math.abs(p.x) > 1.12) p.x = Math.sign(p.x) * 1.12; p.y = FLOOR; if (Math.abs(p.x) > 1.45 && t.state === 'open') this.alight1(t, p);
-      if (p.in === 'tr') { const c = ((p.z + 36) % 18 + 18) % 18 - 9, near = Math.min(...[-6.75, -2.25, 2.25, 6.75].map((q) => Math.abs(q - c))); if (this.sit) this.ctx = { t: '🧍 일어나기', fn: () => { this.sit = null; p.x = 0.4 * Math.sign(p.x); } }; else if (near > 0.9 && Math.abs(c) < 6.4) this.ctx = { t: '💺 앉기', fn: () => { const s = p.x >= 0 ? 1 : -1; this.sit = { s }; p.x = s * 0.95; this.look.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; this.look.p = 0; } }; }
+      if (p.in === 'tr') { const c = ((p.z + 36) % 18 + 18) % 18 - 9, near = Math.min(...CD.map((q) => Math.abs(q - c))); if (this.sit) this.ctx = { t: '🧍 일어나기', fn: () => { this.sit = null; p.x = (t.model.hs ? 0.2 : 0.4) * Math.sign(p.x); } }; else if (near > 0.9 && Math.abs(c) < (t.model.hs ? 5.9 : 6.4)) this.ctx = { t: '💺 앉기', fn: () => this.sitDown(t) }; }
     }
     const A = this.u.act; if (this.ctx) { A.classList.remove('hidden'); if (A.textContent !== this.ctx.t) A.textContent = this.ctx.t; } else A.classList.add('hidden');
   }
+  sitDown(t) { // 가까운 빈자리에 앉기 (칸마다 손님이 앉은 자리를 알고 있어요)
+    const p = this.p, hs = t.model.hs, ci = clamp(Math.round((27 - p.z) / 18), 0, 3), zc = 27 - 18 * ci, c = p.z - zc, U = (t.paxU && t.paxU[ci]) || new Set(), s = p.x >= 0 ? 1 : -1; let b = null;
+    if (hs) { const rev = ci === 3 ? -1 : 1, r0 = clamp(Math.round((rev * c + 5.55) / 0.98), 0, 11);
+      for (let d = 0; d < 12 && !b; d++) for (const r of d ? [r0 - d, r0 + d] : [r0]) { if (r < 0 || r > 11 || b) continue; for (const [sd, w] of [[s * rev, 0.575], [s * rev, 1.035], [-s * rev, 0.575], [-s * rev, 1.035]]) if (!U.has(r + ':' + sd + ':' + w)) { b = { r, sd, w }; break; } }
+      if (!b) return this.say('빈자리가 없어요 — 다른 칸으로 가 봐요', 1800);
+      p.x = rev * b.sd * b.w; p.z = zc + rev * (-5.55 + b.r * 0.98 + 0.06); this.look.y = rev > 0 ? 0 : Math.PI; this.sit = { s: p.x >= 0 ? 1 : -1 };
+    } else { let bd = 1e9; for (const sd of [s, -s]) { for (const q of [-4.5, 0, 4.5]) for (let k = 0; k < 6; k++) { const z = q + (k - 2.5) * 0.46; if (U.has(sd + ':' + z.toFixed(1))) continue; const d = Math.abs(z - c) + (sd === s ? 0 : 1.2); if (d < bd) { bd = d; b = { sd, z }; } } }
+      if (!b) return this.say('빈자리가 없어요 — 다른 칸으로 가 봐요', 1800);
+      p.x = b.sd * 0.95; p.z = zc + b.z; this.look.y = b.sd > 0 ? -Math.PI / 2 : Math.PI / 2; this.sit = { s: b.sd }; }
+    this.look.p = 0;
+  }
   escDir(p, n) { // 에스컬레이터: 들어선 쪽에서 반대쪽으로 데려다 줘요
     if (p.escN !== n || this.t - (p.escT || 0) > 0.4) { p.escN = n; const mid = (n.z0 + n.z1) / 2; p.escD = p.z < mid ? 1 : -1; } p.escT = this.t; return p.escD * n.esc; }
-  tag(g, inn) { const S = this.app.S; if (inn) { if (S.money < FARE) return this.say('교통비가 모자라요', 1600); S.money -= FARE; this.app.audio.tag(false); this.app.audio.speak('승차입니다', true); } else { this.app.audio.tag(true); } this.p.paid = inn; this.gateOk = 5; g.want = 5; this.say(inn ? '💳 삑! 문이 열렸어요. 타는 곳으로 내려가요' : '💳 삑! 안녕히 가세요', 2200); }
+  tag(g, inn) { const S = this.app.S, hs = this.ML.ktx; if (inn) { if (!hs) { if (S.money < FARE) return this.say('교통비가 모자라요', 1600); S.money -= FARE; this.app.audio.speak('승차입니다', true); } this.app.audio.tag(false); } else { this.app.audio.tag(true); } this.p.paid = inn; this.gateOk = 5; g.want = 5; this.say(inn ? (hs ? '🎫 승차권 확인! 요금은 내릴 때 <b>간 거리만큼</b> 내요 · 타는 곳으로 내려가요' : '💳 삑! 문이 열렸어요. 타는 곳으로 내려가요') : '💳 삑! 안녕히 가세요', hs && inn ? 3400 : 2200); }
   // 역 ↔ 열차 옮겨 타기
-  board1(st, p, vx, vz) { if (p.y > 2) return false; for (const t of this.trains) { if (t.state !== 'open' || t.at !== st.i || t.door < 0.7) continue; const T = (st.isl ? TI : T0), px = -t.dir * T, dx = (p.x + vx) - px, near = Math.abs(dx) < 2.1 && Math.abs(dx) < Math.abs(p.x - px); if (!near || !TRAIN_DOORS.some((k) => Math.abs(k - (p.z + vz)) < 0.62)) continue; p.in = 'tr'; p.tr = t; p.x = t.dir > 0 ? dx : -dx; p.z = ((p.z + vz) - (t.s - st.st.s)) * t.dir; p.x = clamp(p.x, -1.1, 1.1); if (t.dir < 0) this.look.y += Math.PI; this.ride(t); return true; } return false; }
-  alight1(t, p) { const st = this.stations.get(t.at); if (!st) return; const T = st.isl ? TI : T0; p.in = 'st'; const x = p.x + Math.sign(p.x) * 0.75; p.x = -t.dir * T + (t.dir > 0 ? x : -x); p.z = p.z * t.dir + (t.s - st.st.s); p.y = FLOOR; if (t.dir < 0) this.look.y -= Math.PI; p.tr = null; this.me = null; this.sti = t.at; this.fast = false; this.u.fast.classList.remove('on'); this.next = { 1: 60 + this.rnd() * 40, [-1]: 50 + this.rnd() * 40 }; this.say(`🚉 <b>${st.st.name}역</b>에 내렸어요`, 2400); this.app.quest && this.app.quest('metro', 1); }
-  ride(t) { this.me = t; t.stay = Math.max(t.stay || 0, 5); this.sign(); this.say(`🚇 <b>${this.endName(t.dir)}행</b> 열차에 탔어요 · 내릴 역에서 문이 열리면 걸어 나가요`, 4200); this.fillCar(t); }
+  board1(st, p, vx, vz) { if (p.y > 2) return false; for (const t of this.trains) { if (t.state !== 'open' || t.at !== st.i || t.door < 0.7) continue; const T = (st.isl ? TI : T0), px = -t.dir * T, dx = (p.x + vx) - px, near = Math.abs(dx) < 2.1 && Math.abs(dx) < Math.abs(p.x - px); if (!near || !trainDoors(this.ML.ktx).some((k) => Math.abs(k - (p.z + vz)) < 0.62)) continue; p.in = 'tr'; p.tr = t; p.x = t.dir > 0 ? dx : -dx; p.z = ((p.z + vz) - (t.s - st.st.s)) * t.dir; p.x = clamp(p.x, -1.1, 1.1); if (t.dir < 0) this.look.y += Math.PI; this.ride(t); return true; } return false; }
+  alight1(t, p) { const st = this.stations.get(t.at); if (!st) return; const T = st.isl ? TI : T0; p.in = 'st'; const x = p.x + Math.sign(p.x) * 0.75; p.x = -t.dir * T + (t.dir > 0 ? x : -x); p.z = p.z * t.dir + (t.s - st.st.s); p.y = FLOOR; if (t.dir < 0) this.look.y -= Math.PI; p.tr = null; this.me = null; this.sti = t.at; this.fast = false; this.u.fast.classList.remove('on'); this.next = { 1: 60 + this.rnd() * 40, [-1]: 50 + this.rnd() * 40 }; let msg = `🚉 <b>${stn(st.st.name)}</b>에 내렸어요`; if (this.ML.ktx && p.hsrFrom != null && p.hsrFrom !== t.at) { const L = this.ML.L, f = hsrFare(L, p.hsrFrom, t.at); this.app.S.money -= f; this.app.save && this.app.save(); msg = `🚄 <b>${stn(st.st.name)}</b> 도착 · ${L.svc} ${L.st[p.hsrFrom].name} → ${st.st.name} <b>${won(f)}</b>`; } p.hsrFrom = null; this.navK = null; this.say(msg, 3200); this.app.quest && this.app.quest('metro', 1); }
+  ride(t) { this.me = t; t.stay = Math.max(t.stay || 0, 5); if (this.ML.ktx && this.p.hsrFrom == null) this.p.hsrFrom = t.at; this.navK = null; this.sign(); const X = t.stops, nx = (() => { let k = t.at + t.dir; while (X && this.ML.st[k] && !X.has(k)) k += t.dir; return this.ML.st[k]; })(); this.say(`${this.ML.ktx ? '🚄' : '🚇'} <b>${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''}</b> 열차에 탔어요${t.exp && nx ? ` · 다음 서는 역 <b>${nx.name}</b>` : ''} · 내릴 역에서 문이 열리면 걸어 나가요`, 4600); this.fillCar(t); }
+
+  // ---------- 🔁 갈아타기 · 🧭 길 안내 ----------
+  xfList(i) { // 이 역의 갈아타는 곳: 지하철 노선은 하나씩, KTX · SRT 는 묶어서 (통로는 많아야 네 곳)
+    const out = [], grp = {};
+    for (const t of transfersAt(this.ML.L, i)) {
+      if (t.need) { out.push({ ts: [{ color: '#6f8194', no: '＋', label: (CITY_KO[t.need] || '') + ' 지하철', t }] }); continue; }
+      const L2 = t.L, it = { color: L2.color, no: lineNo(L2).slice(0, 3), label: t.seam ? `${L2.name} ${dirName(L2, t.i ? -1 : 1)}` : L2.ktx ? L2.name.replace(/^(KTX|SRT) /, '') : L2.name.replace((L2.cityKo || '') + ' ', ''), t };
+      if (L2.ktx) { if (!grp[L2.svc]) out.push(grp[L2.svc] = { ts: [] }); grp[L2.svc].ts.push(it); } else out.push({ ts: [it] });
+    }
+    while (out.length > 4) { const x = out.pop(); out[3].ts.push(...x.ts); }
+    return out;
+  }
+  xfer(q) { // 갈아타는 곳 통로로 들어섰어요
+    if (this.xfBusy) return; const ts = q.ts;
+    const go = (t) => {
+      if (t.need) { this.xfBusy = true; this.say(`🗺️ ${CITY_KO[t.need] || ''} 지하철 노선을 받는 중…`, 9000); Promise.resolve(this.app.loadCity ? this.app.loadCity(t.need) : false).then(() => { this.xfBusy = false; if (!this.on || this.mode !== 'walk') return; const ok = SUBWAY.lines.some((l) => l.city === t.need); if (!ok) return this.say('노선을 받지 못했어요 — 인터넷을 확인해 주세요', 2800); const st = this.stations.get(this.sti); if (st) { disposeGroup(st.g); this.stations.delete(this.sti); } this.navK = null; this.stream(true); this.say(`✅ ${CITY_KO[t.need] || ''} 지하철 노선을 받았어요 — 갈아타는 곳으로 다시 들어가요`, 3600); }); return; }
+      this.goLine(t.L, t.i);
+    };
+    if (ts.length === 1) return go(ts[0].t);
+    const d = document.createElement('div'); d.className = 'm3-menu'; d.style.background = 'rgba(5,9,14,.86)'; d.innerHTML = `<h2>🔁 어느 노선으로 갈아탈까요?</h2><div class="m3-row">${ts.map((t, k) => `<button class="m3-chip" data-k="${k}" style="--lc:${t.color};font-size:17px;padding:13px 18px"><i class="dot" style="background:${t.color}"></i>${t.no} ${t.label}</button>`).join('')}</div><div class="m3-row"><button class="m3-chip" data-n>← 그만두기</button></div>`;
+    this.el.appendChild(d); this.paused = true; const end = () => { d.remove(); this.paused = false; }; $('[data-n]', d).onclick = end; d.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { end(); go(ts[+b.dataset.k].t); }));
+  }
+  goLine(L2, j) { // 다른 노선의 같은 역 대합실로 (요금: 지하철끼리는 그대로, 고속철에서 지하철로 갈 땐 지하철 요금)
+    const from = this.ML.L; this.xfBusy = true; this.fadeEl.style.opacity = 1; this.joy = { x: 0, y: 0 };
+    setTimeout(() => {
+      if (!this.on) return; if (from.ktx && !L2.ktx) { this.app.S.money -= FARE; this.app.audio.tag(false); }
+      this.setLine(L2); this.selL = L2; this.sti = j; this.me = null; this.stream(true);
+      const st = this.stations.get(j), pt = st && (st.xfer.find((x) => x.ts.some((t) => t.t.L === from)) || st.xfer.find((x) => x.ts.some((t) => t.t.L && !!t.t.L.ktx === !!from.ktx)) || st.xfer[0]);
+      this.p = { in: 'st', x: pt ? pt.sd * (st.WW - 1.4) : 0, z: pt ? pt.z : 0, y: CONC, paid: true }; this.look = { y: pt ? (pt.sd > 0 ? -Math.PI / 2 : Math.PI / 2) : 0, p: 0 }; this.sit = null; this.fast = false; if (this.u.fast) this.u.fast.classList.remove('on');
+      this.next = { 1: 14 + this.rnd() * 16, [-1]: 22 + this.rnd() * 22 }; this.expCool = {}; this.sign(); this.navK = null; this.fadeEl.style.opacity = 0; this.xfBusy = false; this.el.style.setProperty('--lc', L2.color);
+      this.say(`🔁 <b>${lineLabel(L2)}</b> · ${stn(L2.st[j].name)} 갈아타는 곳${from.ktx && !L2.ktx ? ` · 지하철 요금 ${won(FARE)}` : L2.ktx ? ' · 요금은 내릴 때 간 거리만큼' : ''}`, 4200);
+    }, 420);
+  }
+  curNode() { // 지금 있는 역 (달리는 열차 안이면 다음에 서는 역)
+    const L = this.ML.L, p = this.p; if (p && p.in === 'tr' && p.tr) { const t = p.tr; return { L, i: clamp(t.state === 'run' ? t.st : t.at >= 0 ? t.at : t.st, 0, L.st.length - 1) }; } return { L, i: this.sti };
+  }
+  navPlan() { const to = this.navTo; if (!to) { this.navP = null; return; } const c = this.curNode(), k = c.L.id + ':' + c.i + '>' + to.city + to.name + railLines().length; if (this.navK === k) return; this.navK = k; this.navP = planTrip(c, to); }
+  guide() { // 지금 할 일 한마디 → { t, s, alert }
+    const to = this.navTo, p = this.p; if (!to || !p || this.mode !== 'walk') return null; this.navPlan();
+    const P = this.navP, L = this.ML.L, tr = p.in === 'tr' ? p.tr : null, run = tr && tr.state === 'run', c = this.curNode(), Y = (x) => `<b style="display:inline;font-size:inherit;color:#ffd84a">${x}</b>`;
+    const nm = (q) => (q.ktx || q.city === L.city ? q.name : lineLabel(q)), dot = (q) => `<i class="dot" style="background:${q.color}">${lineNo(q)}</i>`;
+    if (!P) return { t: `${stn(to.name)}까지 가는 길을 못 찾았어요`, s: '다른 도시 노선은 🧭 길 안내에서 먼저 받아 주세요' };
+    if (!P.legs.length) return tr ? (run ? { t: `🚪 다음 역 ${Y(stn(to.name))}에서 내려요`, s: '목적지예요', alert: 1 } : { t: `🎉 ${stn(to.name)} 도착! 지금 내려요`, s: '열린 문으로 걸어 나가요', alert: 1 }) : { t: `🎉 ${stn(to.name)}에 도착했어요`, s: p.y > 3 ? '나가는 곳(노란 표지)으로 올라가면 밖이에요' : '계단으로 올라가 나가는 곳으로' };
+    const g = P.legs[0], way = dirLabel(g.L, g.dir, g.a), tgt = g.L.st[g.b].name, nx = P.legs[1], after = nx ? `${tgt}에서 내려 ${dot(nx.L)}${nm(nx.L)} 갈아타기` : `${tgt}에서 내리면 도착`;
+    if (g.L !== L || g.a !== c.i) { // 갈아타야 해요 (다른 노선, 또는 순환선이 끝나는 역)
+      const lab = `${dot(g.L)}${nm(g.L)}${g.L === L ? ' ' + dirName(g.L, g.dir) : ''}`;
+      return tr ? { t: `🔁 ${run ? '다음 역에서' : '지금'} 내려서 ${lab}`, s: `대합실의 ${Y('갈아타는 곳')}으로 가요`, alert: 1 } : { t: `🔁 ${lab} 갈아타는 곳으로`, s: p.y > 3 ? `대합실 벽의 ${Y('갈아타는 곳')} 통로로 들어가요` : `계단으로 대합실에 올라가 ${Y('갈아타는 곳')}으로` };
+    }
+    const skip = (t) => !!(t.stops && !t.stops.has(g.b)); // 이 열차는 내릴 역에 서지 않아요
+    if (tr) {
+      if (tr.dir !== g.dir) return { t: '⚠️ 반대 방향 열차예요', s: `${run ? '다음 역에서' : '여기서'} 내려 ${Y(way)} 열차로 갈아타요`, alert: 1 };
+      if (!run && tr.at === g.b) return { t: `🚪 ${stn(tgt)}! 지금 내려요`, s: nx ? `${dot(nx.L)}${nm(nx.L)}으로 갈아타요` : '목적지예요', alert: 1 };
+      if (skip(tr)) return { t: `⚠️ 이 ${expressName(L)} 열차는 ${tgt}에 서지 않아요`, s: `${run ? '다음에 서는 역' : '여기'}에서 내려 일반 열차로 갈아타요`, alert: 1 };
+      let left = 0; for (let k = run ? tr.st : tr.at + tr.dir; g.L.st[k]; k += tr.dir) { if (!tr.stops || tr.stops.has(k)) left++; if (k === g.b) break; }
+      return { t: `${dot(g.L)}${tgt}까지 ${left}정거장${tr.exp ? ` · ${expressName(L)}` : ''}`, s: after, alert: 0 };
+    }
+    const st = this.stations.get(c.i), down = p.y < 3;
+    if (down && st && !st.isl && Math.sign(p.x) === g.dir) return { t: '⚠️ 반대편 타는 곳이에요', s: `계단으로 올라가 ${Y(way)} 표지가 있는 계단으로 내려가요`, alert: 1 };
+    const cm = down ? this.trains.find((t) => t.dir === g.dir && ((t.at === c.i && t.state !== 'run') || (t.state === 'run' && t.st === c.i))) : null; // 지금 들어오는 · 서 있는 열차
+    if (cm && cm.exp && skip(cm)) return { t: `⚠️ 이번 ${expressName(L)} 열차는 타지 마요`, s: `${tgt}에 서지 않아요 · 다음 열차를 기다려요`, alert: 1 };
+    return { t: `${dot(g.L)}${Y(way)} 열차 타기`, s: `${cm && cm.exp ? `⚡ 이번 열차는 ${expressName(L)} — 더 빨리 가요 · ` : `${g.stops}정거장 · `}${after}${down ? '' : p.paid ? ` · ${st && !st.isl ? '‘' + dirName(g.L, g.dir) + '’ 쪽 ' : ''}계단으로 타는 곳에 내려가요` : L.ktx ? ' · 표를 확인하고 들어가요' : ' · 먼저 카드를 찍고 들어가요'}` };
+  }
+  pickDest(done) { // 🧭 목적지 고르기 (받아 둔 도시의 모든 역 + KTX · SRT 역)
+    const d = document.createElement('div'); d.className = 'm3-menu'; d.style.background = 'rgba(5,9,14,.94)'; d.style.zIndex = 6; this.el.appendChild(d); const was = this.paused; this.paused = true;
+    let city = this.navTo ? this.navTo.city : this.ML ? (this.ML.ktx ? 'ktx' : this.ML.city) : this.selCity || 'gwangju', find = '', sel = this.navTo || null;
+    const end = () => { d.remove(); this.paused = was; this.navK = null; if (done) done(); };
+    const draw = () => {
+      const LS = railLines(), cities = [...new Set(LS.map((l) => (l.ktx ? 'ktx' : l.city)))]; if (!cities.includes(city)) city = cities[0];
+      const all = stationList().filter((o) => o.city === city), dots = (o) => o.nodes.map((q) => `<i class="dot" style="background:${q.L.color}"></i>`).join(''), chips = () => all.filter((o) => !find || o.name.includes(find)).map((o) => `<button class="m3-chip ${sel && o.name === sel.name && o.city === sel.city ? 'on' : ''}" data-s="${all.indexOf(o)}" style="--lc:#58c7ff">${dots(o)}${o.name}</button>`).join('') || '<span style="color:#9fb2c4">그런 역이 없어요</span>';
+      const more = [['seoul', '서울'], ['busan', '부산'], ['daegu', '대구'], ['daejeon', '대전'], ['incheon', '인천']].filter(([c]) => this.app.loadCity && !LS.some((l) => l.city === c)).map(([c, k]) => `<button class="m3-chip" data-c="${c}" style="opacity:.75">＋ ${k} 받기</button>`).join('');
+      let pv = ''; if (sel && this.mode === 'walk' && this.p) { const pl = planTrip(this.curNode(), sel); pv = pl ? (pl.legs.length ? `<div class="m3-plan">${pl.legs.map((g, n) => `${n ? '🔁 ' : '🚉 '}<span style="color:${g.L.color}">●</span> ${lineLabel(g.L)} <b>${dirLabel(g.L, g.dir, g.a)}</b> · ${g.L.st[g.a].name} → ${g.L.st[g.b].name} (${g.stops}정거장)`).join('<br>')}<br>⏱️ 약 ${Math.max(1, Math.round(pl.secs / 60))}분 · 💳 ${won(pl.fare)}쯤</div>` : '<div class="m3-plan">이미 그 역에 있어요</div>') : '<div class="m3-plan">갈 수 있는 길을 못 찾았어요 (이어진 노선이 없어요)</div>'; }
+      d.innerHTML = `<h2>🧭 어디까지 갈까요?</h2><p>역을 고르면 <b style="color:#ffd84a">몇 호선 어느 방면을 타고 어디서 갈아타는지</b> 알려 드려요.</p><div class="m3-row">${cities.map((c) => `<button class="m3-chip ${c === city ? 'on' : ''}" data-ct="${c}" style="--lc:#58c7ff">${c === 'ktx' ? '🚄 KTX · SRT' : CITY_KO[c] || c}</button>`).join('')}${more}<input class="m3-in" placeholder="🔎 역 이름 찾기" value="${find.replace(/"/g, '')}"></div>
+      <div class="m3-row" data-list style="max-height:max(30vh,130px);overflow:auto">${chips()}</div>${pv}<div class="m3-row"><button class="m3-chip" data-n>← 닫기</button>${this.navTo ? '<button class="m3-chip" data-off>안내 끄기</button>' : ''}<button class="m3-big" data-ok ${sel ? '' : 'disabled style="opacity:.45"'}>${sel ? `${stn(sel.name)}까지 안내 시작` : '역을 골라 주세요'}</button></div>`;
+      const bindS = () => d.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { sel = all[+b.dataset.s]; draw(); }));
+      bindS(); d.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { city = b.dataset.ct; find = ''; draw(); }));
+      d.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const c = b.dataset.c; b.textContent = '받는 중…'; b.disabled = true; this.app.loadCity(c).then(() => { if (!d.parentNode) return; if (SUBWAY.lines.some((l) => l.city === c)) city = c; draw(); }); }));
+      { const inp = $('.m3-in', d); inp.oninput = () => { find = inp.value.trim(); $('[data-list]', d).innerHTML = chips(); bindS(); }; }
+      $('[data-n]', d).onclick = end; const off = $('[data-off]', d); if (off) off.onclick = () => { this.navTo = null; end(); };
+      $('[data-ok]', d).onclick = () => { if (!sel) return; this.navTo = sel; end(); if (this.mode === 'walk') this.say(`🧭 <b>${sel.name}</b>까지 길 안내를 시작해요`, 2600); };
+    }; draw();
+  }
 
   // ---------- 자동으로 다니는 열차 (맞은편 · 기다리는 열차) ----------
   auto(t, dt) {
     const M = this.ML, S = M.st, q = S[t.st];
     if (t.state === 'open') { t.dwell += dt; if (t.dwell > (t.stay || 18)) { t.state = 'closing'; if (this.near(t)) { this.app.audio.speak('출입문 닫습니다.', true); this.app.audio.chime(); } } return; }
-    if (t.state === 'closing') { if (t.door <= 0.001) { t.state = 'run'; t.at = -1; t.st += t.dir; t.said = 0; if (!S[t.st]) { if (t === this.me) { this.say('🏁 종착역이에요. 여기서 내려요!', 4000); t.state = 'open'; t.at = t.st - t.dir; t.st -= t.dir; t.dwell = 0; t.stay = 600; } else t.dead = true; } } return; }
-    if (!q) { t.dead = true; return; } const rem = (q.s - t.s) * t.dir, v0 = this.vAim(t.s, q.s, t.dir, t.v); const c = clamp((v0 - t.v) / 0.7, -BMAX, this.aMax(t.v)); if (!this.landing(t, rem)) t.a += clamp(c - t.a, -1.4 * dt, 0.8 * dt); t.v = Math.max(0, t.v + t.a * dt); t.s += t.v * t.dir * dt;
+    if (t.state === 'closing') { if (t.door <= 0.001) { t.state = 'run'; t.at = -1; do { t.st += t.dir; } while (t.stops && S[t.st] && !t.stops.has(t.st)); t.said = 0; if (!S[t.st]) { if (t === this.me) { this.say('🏁 종착역이에요. 여기서 내려요!', 4000); t.state = 'open'; t.at = t.st - t.dir; t.st -= t.dir; t.dwell = 0; t.stay = 600; } else t.dead = true; } } return; }
+    if (!q) { t.dead = true; return; } const rem = (q.s - t.s) * t.dir; let v0 = this.vAim(t.s, q.s, t.dir, t.v);
+    if (t.stops) { const pv = M.ktx ? 47 : 16.5; for (let k = t.st - t.dir, n = 0; S[k] && n < 14; k -= t.dir, n++) { if (t.stops.has(k)) break; const dz = (S[k].s - t.s) * t.dir; if (dz < -70) break; v0 = Math.min(v0, Math.sqrt(pv * pv + 1.2 * Math.max(0, dz - 60))); } } // 서지 않는 역은 속도를 줄여 지나가요
+    const c = clamp((v0 - t.v) / 0.7, M.ktx ? -1.2 : -BMAX, this.aMax(t.v)); if (!this.landing(t, rem)) t.a += clamp(c - t.a, -1.4 * dt, 0.8 * dt); t.v = Math.max(0, t.v + t.a * dt); t.s += t.v * t.dir * dt;
     if (rem < 0.5 && t.v < 0.05) { t.v = 0; t.a = 0; t.state = 'open'; t.dwell = 0; t.stay = t === this.me ? 16 : 20; t.side = q.island ? 1 : -1; t.at = t.st; if (this.near(t)) { this.app.audio.airBrake(); this.app.audio.chime(); this.crowd(t, 3 + (this.rnd() * 5 | 0), 3 + (this.rnd() * 5 | 0)); } }
-    if (t === this.me && !t.said) { const D = Math.abs(q.s - (S[t.st - t.dir] || q).s); if (D - rem > Math.min(160, D * 0.3)) { t.said = 1; this.app.audio.speak(`이번 역은 ${q.name}, ${q.name}역입니다. 내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다.${S[t.st + t.dir] ? '' : ' 이 역은 종착역입니다.'}`, true); } }
+    if (t === this.me && !t.said) { const D = Math.abs(q.s - (S[t.st - t.dir] || q).s); if (D - rem > Math.min(160, D * 0.3)) { t.said = 1; this.app.audio.speak(`${t.exp ? '이 열차는 ' + expressName(M.L) + ' 열차입니다. ' : ''}이번 역은 ${q.name}, ${stn(q.name)}입니다. 내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다.${S[t.st + t.dir] ? '' : ' 이 역은 종착역입니다.'}`, true); } }
   }
   landing(t, rem) { // 자동운전 마지막 몇 미터: 남은 거리에 딱 맞는 제동으로 사뿐히
     if (rem > 5 || t.v > 3.2) return false; if (rem < 0.04) { t.v = 0; t.a = 0; return true; } t.a = t.v < 0.16 ? 0.05 : -(t.v * t.v) / (2 * Math.max(0.03, rem - 0.02)); return true; }
@@ -229,30 +362,98 @@ export class Metro3D {
   focus() { if (this.me && (this.mode !== 'walk' || (this.p && this.p.in === 'tr'))) return this.me.s; const q = this.ML.st[this.sti]; return q ? q.s : this.me ? this.me.s : 0; }
   sched(dt) { // 걸어 다닐 때: 이 역에 열차가 때맞춰 들어와요
     if (this.p.in === 'tr') { // 맞은편 열차 하나
-      if (!this.trains.some((t) => t !== this.me) && (this.opT = (this.opT || 0) - dt) < 0) { const m = this.me, s = m.s + m.dir * 700; this.opT = 50; if (s > 60 && s < this.ML.len - 60) this.addTrain(-m.dir, s, false); } return; }
-    const st = this.ML.st[this.sti]; for (const d of [1, -1]) { if (!this.ML.st[this.sti + d] ) { this.next[d] = 1e9; continue; } const t = this.trains.find((q) => q.dir === d); if (t) { this.next[d] = t.state === 'run' && t.st === this.sti ? Math.max(1, (st.s - t.s) * d / Math.max(9, t.v * 0.8)) : 0; continue; } this.next[d] -= dt; if (this.next[d] < 34) { const s = st.s - d * 560, s1 = clamp(s, 45, this.ML.len - 45), q = this.addTrain(d, s1, false); q.v = Math.abs(s1 - s) < 1 ? 15 : 3; q.st = this.sti; } }
+      if (!this.trains.some((t) => t !== this.me) && (this.opT = (this.opT || 0) - dt) < 0) { const m = this.me, s = m.s + m.dir * (this.ML.ktx ? 2400 : 700); this.opT = 50; if (s > 60 && s < this.ML.len - 60) { const o = this.addTrain(-m.dir, s, false); if (this.ML.ktx) o.v = 60; } } return; }
+    const M = this.ML, st = M.st[this.sti], X = expressSet(M.L), far = M.ktx ? 1500 : 560; this.expCool = this.expCool || {};
+    for (const d of [1, -1]) {
+      if (!M.st[this.sti + d]) { this.next[d] = 1e9; continue; }
+      const t = this.trains.find((q) => q.dir === d);
+      if (t) { const pass = !!(t.stops && !t.stops.has(this.sti)); this.next[d] = t.state === 'run' && t.st === this.sti ? Math.max(1, (st.s - t.s) * d / Math.max(9, t.v * 0.8)) : pass ? Math.max(20, this.next[d]) : 0; continue; }
+      this.next[d] -= dt;
+      if (this.next[d] < 34) {
+        // 급행이 다니는 노선: 세 번에 한 번쯤은 급행 (이 역에 서지 않는 급행은 그냥 지나가요)
+        const s = st.s - d * far, s1 = clamp(s, 45, M.len - 45), ex = !!X && !this.expCool[d] && this.rnd() < 0.36, q = this.addTrain(d, s1, false, ex);
+        q.v = Math.abs(s1 - s) < 1 ? (M.ktx ? 42 : 15) : 3; q.st = this.sti;
+        if (ex && !X.has(this.sti)) { let k = this.sti + d; while (M.st[k] && !X.has(k)) k += d; q.st = M.st[k] ? k : (d > 0 ? M.st.length - 1 : 0); this.next[d] = 62 + this.rnd() * 30; if (this.p.y < 3) this.app.audio.speak(`지금 ${expressName(M.L)} 열차가 통과합니다. 한 걸음 물러서 주시기 바랍니다.`, true); }
+        this.expCool[d] = ex ? 1 : 0;
+      }
+    }
   }
 
   // ---------- 승객 ----------
-  crowd(t, off, on) { const st = this.stations.get(t.st >= 0 && t.at === undefined ? t.st : t.at ?? t.st) || this.stations.get(t.st); if (!st) return; const P = st.peds.filter((p) => p.dir === t.dir && p.m === 'wait'), T = st.isl ? TI : T0, ex = -t.dir * T; let k = 0; for (const p of P) if (k < on) { k++; p.m = 'in'; p.w = 2.2 + this.rnd() * 3.5; p.tx = ex; }
-    const lite = this.app.lite ? 7 : 12; for (let i = 0; i < Math.min(off, lite); i++) { const zd = TRAIN_DOORS[(this.rnd() * 16) | 0], m = pedMesh((this.rnd() * 12) | 0); const sd = st.stairs[(this.rnd() * st.stairs.length) | 0], good = st.stairs.filter((q) => st.isl || Math.sign(q.x) === -t.dir), s = good[(this.rnd() * good.length) | 0] || sd; m.position.set(ex, FLOOR, zd + (this.rnd() - 0.5) * 0.5); st.g.add(m); const e = st.isl ? -t.dir * (TI - 1.5) : -t.dir * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e); st.peds.push({ o: m, dir: 0, m: 'out', w: 0.7 + i * 0.35 + this.rnd(), path: [[e + inn * (0.7 + this.rnd() * 0.8), zd], [st.isl ? Math.sign(e) * 2.6 : e + inn * 1.7, s.z - s.zd * 1.6], [s.x + (this.rnd() - 0.5) * 0.6, s.z], [s.x + (this.rnd() - 0.5) * 0.6, s.zt]], sp: 1.25 + this.rnd() * 0.35, ph: this.rnd() * 9 }); }
+  // 문 앞 줄: 문 양옆에 한 줄씩 (가운데는 내리는 길). q = 이미 걸어온 사람(있으면 그 사람이 줄에 서요)
+  addWait(st, d, q) {
+    const DL = trainDoors(this.ML.ktx), e = st.isl ? -d * (TI - 1.5) : -d * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e); st.q = st.q || {};
+    let b = null; for (let k = 0; k < 5; k++) { const zd = DL[(this.rnd() * DL.length) | 0], sz = this.rnd() < 0.5 ? 1 : -1, key = d + ':' + zd + ':' + sz, c = st.q[key] || 0; if (!b || c < b.c) b = { zd, sz, key, c }; }
+    if (b.c >= 3) return null; st.q[b.key] = b.c + 1;
+    const x = e + inn * (1.02 + b.c * 0.55 + this.rnd() * 0.08), z = b.zd + b.sz * (0.88 + this.rnd() * 0.14), face = (inn > 0 ? -Math.PI / 2 : Math.PI / 2) + (this.rnd() - 0.5) * 0.5;
+    if (q) { const lane = e + inn * 1.15; q.dir = d; q.zd = b.zd; q.key = b.key; q.m = 'join'; q.face = face; q.path = [[lane, q.o.position.z], [lane, z], [x, z]]; return q; } // 계단 옆 통로로 돌아서 줄로
+    const m = pedMesh((this.rnd() * 12) | 0); m.position.set(x, FLOOR, z); m.rotation.y = face; st.g.add(m); const o = { o: m, dir: d, m: 'wait', zd: b.zd, key: b.key, face, sp: 1.15 + this.rnd() * 0.4, ph: this.rnd() * 9 }; st.peds.push(o); return o;
   }
-  fillPeds(st) { st.peds = []; const n = this.app.lite ? 7 : 12; for (const d of [1, -1]) { if (!this.ML.st[st.i + d]) continue; for (let i = 0; i < n; i++) { const zd = TRAIN_DOORS[(this.rnd() * 16) | 0], e = st.isl ? -d * (TI - 1.5) : -d * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e), m = pedMesh((this.rnd() * 12) | 0), side = (i & 1 ? 1 : -1) * (0.75 + this.rnd() * 0.5); m.position.set(e + inn * (1.0 + (this.rnd() < 0.3 ? 0.9 : 0.15)), FLOOR, zd + side); m.rotation.y = inn > 0 ? -Math.PI / 2 : Math.PI / 2; m.rotation.y += (this.rnd() - 0.5) * 0.7; st.g.add(m); st.peds.push({ o: m, dir: d, m: 'wait', zd, sp: 1.15 + this.rnd() * 0.4, ph: this.rnd() * 9 }); } } }
+  // 열차가 문을 열면: 기다리던 사람이 타고, 내린 사람은 계단 → 개찰구 → 나가는 곳(또는 갈아타는 곳)으로 걸어가요
+  crowd(t, off, on) {
+    const st = this.stations.get(t.st >= 0 && t.at === undefined ? t.st : t.at ?? t.st) || this.stations.get(t.st); if (!st) return; const P = st.peds.filter((p) => p.dir === t.dir && p.m === 'wait'), T = st.isl ? TI : T0, ex = -t.dir * T, DL = trainDoors(this.ML.ktx); let k = 0;
+    for (const p of P) if (k < on) { k++; p.m = 'in'; p.w = 2.2 + this.rnd() * 3.5; p.tx = ex; if (st.q && p.key) st.q[p.key] = Math.max(0, (st.q[p.key] || 1) - 1); }
+    const cap = this.app.lite ? 7 : 13, e = st.isl ? -t.dir * (TI - 1.5) : -t.dir * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e), full = st.i === this.sti && this.mode === 'walk';
+    for (let i = 0; i < Math.min(off, cap); i++) {
+      const zd = DL[(this.rnd() * DL.length) | 0], m = pedMesh((this.rnd() * 12) | 0), good = st.stairs.filter((q) => st.isl || Math.sign(q.x) === -t.dir), s = good[(this.rnd() * good.length) | 0] || st.stairs[0]; m.position.set(ex, FLOOR, zd + (this.rnd() - 0.5) * 0.5); st.g.add(m);
+      const sx = s.x + (this.rnd() - 0.5) * 0.6, path = [[e + inn * (0.7 + this.rnd() * 0.8), zd], [e + inn * (st.isl ? 1.35 : 1.25), s.z - s.zd * 1.6], [sx, s.z], [sx, s.zt]];
+      if (full) this.wayOut(st, s.zd, path); // 대합실까지 이어서
+      st.peds.push({ o: m, dir: 0, m: 'out', w: 0.7 + i * 0.35 + this.rnd(), path, sp: 1.25 + this.rnd() * 0.35, ph: this.rnd() * 9 });
+    }
+  }
+  wayOut(st, zd, path) { // 계단 위 → 갈아타는 곳, 또는 개찰구 → 나가는 곳
+    const X = st.xfer; if (X.length && this.rnd() < Math.min(0.6, 0.22 * X.length)) { const q = X[(this.rnd() * X.length) | 0]; path.push([q.sd * (st.WW - 2.2), q.z + (this.rnd() - 0.5) * 0.8], [q.sd * (st.WW + 4.0), q.z + (this.rnd() - 0.5) * 0.8]); return; }
+    const gx = [-2.08, -1.04, 0, 1.04, 2.08][(this.rnd() * 5) | 0], E = st.exits.filter((q) => Math.sign(q.z) === zd), ex = E[(this.rnd() * E.length) | 0]; if (!ex) return; const ez = ex.z + (this.rnd() - 0.5) * 1.4;
+    path.push([gx, zd * 19.8], [gx, zd * 22.8], [ex.sd * (st.WW - 1.4), ez], [ex.x - ex.sd * 0.5, ez]);
+  }
+  walkIn(st) { // 나가는 곳에서 들어오는 사람: 개찰구 → 계단 → 타는 곳 줄
+    const ex = st.exits[(this.rnd() * st.exits.length) | 0]; if (!ex) return; let d = this.rnd() < 0.5 ? 1 : -1; if (!this.ML.st[st.i + d]) d = -d; const zd = Math.sign(ex.z), s = st.stairs.find((q) => q.zd === zd && (st.isl || Math.sign(q.x) === -d)); if (!s) return;
+    const gx = [-2.08, -1.04, 0, 1.04, 2.08][(this.rnd() * 5) | 0], ez = ex.z + (this.rnd() - 0.5) * 1.4, sx = s.x + (this.rnd() - 0.5) * 0.5, m = pedMesh((this.rnd() * 12) | 0, 'walk'); m.position.set(ex.x - ex.sd * 0.5, ex.y - 0.3, ez); st.g.add(m);
+    st.peds.push({ o: m, dir: d, m: 'walkin', w: 0, path: [[ex.sd * (st.WW - 1.4), ez], [gx, zd * 22.8], [gx, zd * 19.8], [sx, s.zt], [sx, s.z], [sx + (st.isl ? 0 : Math.sign(s.x) * -0.9), s.z - zd * 1.4]], sp: 1.2 + this.rnd() * 0.4, ph: this.rnd() * 9 });
+  }
+  fillPeds(st) {
+    st.peds = []; st.q = {}; const busy = Math.min(1.6, 1 + st.xfer.length * 0.2), n = Math.round((this.app.lite ? 11 : 17) * busy * (this.ML.ktx ? 0.75 : 1));
+    for (const d of [1, -1]) { if (!this.ML.st[st.i + d]) continue; const k = Math.round(n * (0.55 + this.rnd() * 0.45)); for (let i = 0; i < k; i++) this.addWait(st, d); }
+    // 승강장을 오가는 사람 (서성이기)
+    for (let i = 0, k = this.app.lite ? 2 : 4; i < k; i++) { const d = i & 1 ? 1 : -1, e = st.isl ? -d * (TI - 1.5) : -d * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e), x = e + inn * (st.isl ? 1.9 + this.rnd() * 0.35 : 2.7 + this.rnd() * 0.5), zn = [[-37, -20], [-7, 7], [20, 37]][(this.rnd() * 3) | 0], z = zn[0] + this.rnd() * (zn[1] - zn[0]), m = pedMesh((this.rnd() * 12) | 0, 'walk'); m.position.set(x, FLOOR, z); st.g.add(m); st.peds.push({ o: m, dir: 0, m: 'roam', w: this.rnd() * 5, lane: x, zn, path: [], sp: 0.9 + this.rnd() * 0.35, ph: this.rnd() * 9 }); }
+  }
   peds(dt) {
-    for (const st of this.stations.values()) { if (!st.peds) continue; for (let i = st.peds.length - 1; i >= 0; i--) { const p = st.peds[i], o = p.o; if (p.m === 'wait') continue; if (p.w > 0) { p.w -= dt; continue; } let tx, tz; if (p.m === 'in') { if (!p.a) { tx = o.position.x; tz = p.zd; if (Math.abs(o.position.z - p.zd) < 0.12) p.a = 1; } if (p.a) { tx = p.tx; tz = p.zd; } } else { const q = p.path[0]; if (!q) { st.g.remove(o); st.peds.splice(i, 1); continue; } [tx, tz] = q; }
-        const dx = tx - o.position.x, dz = tz - o.position.z, d = Math.hypot(dx, dz), s = p.sp * dt; if (d <= s + 0.03) { if (p.m === 'out') p.path.shift(); else if (p.a) { st.g.remove(o); st.peds.splice(i, 1); } continue; } o.position.x += dx / d * s; o.position.z += dz / d * s; o.rotation.y = Math.atan2(dx, dz); p.ph += dt; pedPose(o, 'walk', p.ph); if (p.m === 'out') { const f = this.floor(st, o.position.x, o.position.z, o.position.y); if (f) o.position.y = f.y; } } }
+    for (const st of this.stations.values()) { if (!st.peds) continue;
+      if (st.i === this.sti && this.mode === 'walk' && this.p && this.p.in === 'st') { // 이 역에 있을 때: 사람들이 조금씩 들어와요
+        st.fl = (st.fl ?? 1.5) - dt; if (st.fl < 0) { st.fl = (this.app.lite ? 6.5 : 3.6) * (0.5 + this.rnd()); let n = 0; for (const p of st.peds) if (p.m === 'walkin' || p.m === 'join') n++; if (n < (this.app.lite ? 5 : 9)) this.walkIn(st); } }
+      for (let i = st.peds.length - 1; i >= 0; i--) {
+        const p = st.peds[i], o = p.o; if (p.m === 'wait') continue; if (p.w > 0) { p.w -= dt; continue; } let tx, tz;
+        if (p.m === 'in') { if (!p.a) { tx = o.position.x; tz = p.zd; if (Math.abs(o.position.z - p.zd) < 0.12) p.a = 1; } if (p.a) { tx = p.tx; tz = p.zd; } }
+        else { const q = p.path[0]; if (!q) { // 길 끝
+            if (p.m === 'join') { p.m = 'wait'; o.rotation.y = p.face; pedPose(o, 'stand'); }
+            else if (p.m === 'walkin') { if (!this.addWait(st, p.dir, p)) { p.m = 'roam'; p.lane = o.position.x; p.zn = [-6.5, 6.5]; } }
+            else if (p.m === 'roam') { pedPose(o, 'stand'); p.w = 2 + this.rnd() * 7; p.path = [[p.lane, p.zn[0] + this.rnd() * (p.zn[1] - p.zn[0])]]; }
+            else { st.g.remove(o); st.peds.splice(i, 1); }
+            continue; } [tx, tz] = q; }
+        const dx = tx - o.position.x, dz = tz - o.position.z, d = Math.hypot(dx, dz), sp = p.sp * dt;
+        if (d <= sp + 0.03) { if (p.m === 'in') { if (p.a) { st.g.remove(o); st.peds.splice(i, 1); } } else p.path.shift(); continue; }
+        o.position.x += dx / d * sp; o.position.z += dz / d * sp; o.rotation.y = Math.atan2(dx, dz); p.ph += dt; pedPose(o, 'walk', p.ph);
+        if (p.m === 'out' || p.m === 'walkin') { const f = this.floor(st, o.position.x, o.position.z, o.position.y); if (f) o.position.y = f.y; if (o.position.y > CONC - 0.5) for (const g of st.gates) if (Math.abs(o.position.z - g.z) < 0.9 && Math.abs(o.position.x) < 2.7) g.want = Math.max(g.want || 0, 0.7); }
+      }
+    }
   }
-  fillCar(t) { // 타고 있는 칸 · 옆 칸에 앉아 있는 사람들
-    for (const m of this.inPeds || []) if (m.parent) m.parent.remove(m); this.inPeds = []; const cars = this.mode === 'drive' ? [1, 2] : [0, 1, 2, 3], n = this.app.lite ? 4 : 8;
-    for (const c of cars) { const used = new Set(); for (let i = 0; i < n; i++) { const st = this.rnd() < 0.24, m = pedMesh((this.rnd() * 12) | 0, st ? 'hold' : 'sit'); const sd = this.rnd() < 0.5 ? 1 : -1, b = [-4.5, 0, 4.5][(this.rnd() * 3) | 0], z = b + ((this.rnd() * 6 | 0) - 2.5) * 0.46, k = sd + ':' + z.toFixed(1); if (used.has(k)) { continue; } used.add(k); if (st) { m.position.set(sd * 0.42, FLOOR, z); m.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2; } else { m.position.set(sd * 0.98, FLOOR + 0.46 - 0.88 * person(m.userData.k).scale + 0.06, z); m.rotation.y = sd > 0 ? -Math.PI / 2 : Math.PI / 2; } t.model.cars[c].add(m); this.inPeds.push(m); } }
+  // 열차 안 승객: 한 칸을 한 덩어리로 (그림 한 번). 몇 가지 꼴을 만들어 두고 돌려 써요
+  paxGeo(hs, rev, v) {
+    const C = this._pax || (this._pax = {}), key = (hs || 'm') + rev + v; if (C[key]) return C[key];
+    const R = mulberry(v * 7717 + (hs ? 131 : 17) + (rev < 0 ? 5 : 0)), B = new GB(), lite = this.app.lite, used = new Set(), busy = 0.45 + 0.55 * R(), put = (pose, x, y, z, ry) => { const q = person((R() * 12) | 0); B.put(lodGeo(q[pose], lite ? 0.085 : 0.06), x * rev, pose === 'sit' ? y + 0.07 - 0.88 * q.scale : y, z * rev, ry + (rev < 0 ? Math.PI : 0)); };
+    if (hs) { for (let i = 0, n = Math.round((lite ? 15 : 26) * busy); i < n; i++) { const r = (R() * 12) | 0, sd = R() < 0.5 ? 1 : -1, w = R() < 0.6 ? 1.035 : 0.575, k = r + ':' + sd + ':' + w; if (used.has(k)) continue; used.add(k); put('sit', sd * w, FLOOR + 0.48, -5.55 + r * 0.98 + 0.02, 0); } }
+    else { for (let i = 0, n = Math.round((lite ? 11 : 18) * busy); i < n; i++) { const sd = R() < 0.5 ? 1 : -1, b = [-4.5, 0, 4.5][(R() * 3) | 0], z = b + ((R() * 6 | 0) - 2.5) * 0.46, k = sd + ':' + z.toFixed(1); if (used.has(k)) continue; used.add(k); put('sit', sd * 0.98, FLOOR + 0.45, z, sd > 0 ? -Math.PI / 2 : Math.PI / 2); }
+      for (let i = 0, n = Math.round((lite ? 3 : 6) * busy); i < n; i++) { const sd = R() < 0.5 ? 1 : -1, z = [-4.5, 0, 4.5][(R() * 3) | 0] + (R() - 0.5) * 2.6; put('hold', sd * 0.42, FLOOR, z, sd > 0 ? Math.PI / 2 : -Math.PI / 2); } }
+    const g = B.geo(); g.userData.keep = true; g.userData.used = used; return (C[key] = g);
   }
+  fillCar(t) { if (t.pax) return; t.pax = []; t.paxU = []; const hs = t.model.hs; for (let c = 0; c < 4; c++) { const g = this.paxGeo(hs, c === 3 && hs ? -1 : 1, (this.rnd() * 4) | 0), m = new THREE.Mesh(g, matV()); m.matrixAutoUpdate = false; m.updateMatrix(); t.model.cars[c].add(m); t.pax.push(m); t.paxU.push(g.userData.used); } }
 
   // ---------- 길 · 역 불러오기 ----------
   stream(all) {
     const M = this.ML, f = this.focus(), dr = this.mode === 'drive' ? this.dir : this.p && this.p.in === 'tr' ? this.me.dir : 0, a = f - (dr >= 0 ? 170 : 520), b = f + (dr <= 0 ? 170 : 520), C = 100; let n = 0; const far = this.mode !== 'drive' && !(this.p && this.p.in === 'tr') ? 200 : 0;
     const k0 = Math.floor(Math.max(0, far ? f - far : a) / C), k1 = Math.floor(Math.min(M.len - 1, far ? f + far : b) / C);
     for (const [k, g] of this.chunks) if (k < k0 - 1 || k > k1 + 1) { disposeGroup(g); this.chunks.delete(k); }
-    M.st.forEach((s, i) => { const near = Math.abs(s.s - f) < 60 || (s.s > (far ? f - far : a) - 40 && s.s < (far ? f + far : b) + 60), q = this.stations.get(i); if (near && !q && (all || !n)) { const o = buildStation(M, i, this.scene, (d) => this.boards[d].mat); this.fillPeds(o); this.stations.set(i, o); n++; } else if (q && !near && Math.abs(s.s - f) > 260) { disposeGroup(q.g); this.stations.delete(i); } });
+    M.st.forEach((s, i) => { const near = Math.abs(s.s - f) < 60 || (s.s > (far ? f - far : a) - 40 && s.s < (far ? f + far : b) + 60), q = this.stations.get(i); if (near && !q && (all || !n)) { const o = buildStation(M, i, this.scene, (d) => this.boards[d].mat, this.xfList(i), { lite: this.app.lite, hour: this.app.hour ? this.app.hour() : 10 }); this.fillPeds(o); this.stations.set(i, o); n++; } else if (q && !near && Math.abs(s.s - f) > 260) { disposeGroup(q.g); this.stations.delete(i); } });
     const order = []; for (let k = k0; k <= k1; k++) if (!this.chunks.has(k)) order.push(k); order.sort((p, q) => Math.abs(p * C + 50 - f) - Math.abs(q * C + 50 - f)); for (const k of order) { if (!all && n) break; this.chunks.set(k, buildTrack(M, k * C, Math.min(M.len, (k + 1) * C), this.scene)); n++; }
   }
   // 운전실 화면 (속도계 · 문 상태)
@@ -263,14 +464,17 @@ export class Metro3D {
     { const { g, w, h } = this.adu; g.fillStyle = '#05080c'; g.fillRect(0, 0, w, h); const cx = 190, cy = 178, R = 138, A0 = Math.PI * 0.8, SW = Math.PI * 1.4, a = (x) => A0 + SW * clamp(x / 100, 0, 1); g.lineWidth = 16; g.strokeStyle = '#1b2631'; g.beginPath(); g.arc(cx, cy, R, A0, A0 + SW); g.stroke(); g.strokeStyle = v > lim ? '#ff4438' : '#35d9a0'; g.beginPath(); g.arc(cx, cy, R, A0, a(v)); g.stroke(); for (let i = 0; i <= 10; i++) { const u = a(i * 10); g.strokeStyle = '#cfdbe6'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx + Math.cos(u) * 118, cy + Math.sin(u) * 118); g.lineTo(cx + Math.cos(u) * 104, cy + Math.sin(u) * 104); g.stroke(); if (i % 2 === 0) { g.fillStyle = '#9fb2c4'; g.font = `700 19px ${F}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i * 10, cx + Math.cos(u) * 82, cy + Math.sin(u) * 82); } }
       const u = a(lim); g.fillStyle = '#ff4438'; g.beginPath(); g.moveTo(cx + Math.cos(u) * 148, cy + Math.sin(u) * 148); g.lineTo(cx + Math.cos(u - 0.06) * 170, cy + Math.sin(u - 0.06) * 170); g.lineTo(cx + Math.cos(u + 0.06) * 170, cy + Math.sin(u + 0.06) * 170); g.fill(); g.fillStyle = '#fff'; g.font = `900 78px ${F}`; g.fillText(v, cx, cy + 4); g.font = `700 20px ${F}`; g.fillStyle = '#8fa3b6'; g.fillText('km/h', cx, cy + 56);
       g.textAlign = 'left'; g.fillStyle = '#8fa3b6'; g.font = `700 20px ${F}`; g.fillText('ATC 신호', 368, 52); g.fillStyle = '#ff5a4d'; g.font = `900 58px ${F}`; g.fillText(lim, 368, 98); g.fillStyle = '#8fa3b6'; g.font = `700 20px ${F}`; g.fillText('제어기', 368, 154); g.fillStyle = this.notch < 4 ? '#58c7ff' : this.notch > 4 ? '#ffb357' : '#fff'; g.font = `900 46px ${F}`; g.fillText(NOTCH[this.notch], 368, 194); g.fillStyle = this.atc ? '#ff4438' : this.ato ? '#35d9a0' : '#2a3947'; g.fillRect(366, 236, 128, 46); g.fillStyle = '#fff'; g.font = `800 22px ${F}`; g.fillText(this.atc ? '자동제동' : this.ato ? '자동운전' : '수동운전', 384, 260); this.adu.tex.needsUpdate = true; }
-    { const { g, w, h } = this.tcm; g.fillStyle = '#0b1420'; g.fillRect(0, 0, w, h); g.fillStyle = this.ML.color; g.fillRect(0, 0, w, 48); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = `800 25px ${F}`; g.fillText(`${this.endName(t.dir)}행`, 16, 25); g.textAlign = 'right'; g.fillText(`승객 ${t.load}`, w - 16, 25); g.textAlign = 'left'; g.fillStyle = '#8fa3b6'; g.font = `700 21px ${F}`; g.fillText(t.state === 'open' ? '정차 중' : '다음 역', 18, 80); g.fillStyle = '#fff'; g.font = `900 44px ${F}`; g.fillText(q ? q.name.slice(0, 9) : '', 18, 124); if (t.state !== 'open') { g.fillStyle = '#ffd84a'; g.font = `800 30px ${F}`; g.textAlign = 'right'; g.fillText(`${Math.max(0, Math.round(rem / 5) * 5)} m`, w - 18, 80); g.textAlign = 'left'; } const op = t.door > 0.5; for (let c = 0; c < 4; c++) { const x = 18 + c * 121; g.fillStyle = '#1d2c3c'; g.fillRect(x, 190, 112, 56); g.fillStyle = '#c9d6e2'; g.font = `700 20px ${F}`; g.textAlign = 'center'; g.fillText(4 - c, x + 56, 218); for (let d = 0; d < 4; d++) { g.fillStyle = op ? '#ffb33a' : '#35d977'; g.fillRect(x + 8 + d * 26, t.side > 0 ? 180 : 248, 18, 8); } } g.fillStyle = op ? '#ffb33a' : '#35d977'; g.font = `800 24px ${F}`; g.textAlign = 'left'; g.fillText(op ? '출입문 열림' : '출입문 닫힘 · 출발 가능', 18, 288); this.tcm.tex.needsUpdate = true; }
+    { const { g, w, h } = this.tcm; g.fillStyle = '#0b1420'; g.fillRect(0, 0, w, h); g.fillStyle = this.ML.color; g.fillRect(0, 0, w, 48); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = `800 25px ${F}`; g.fillText(`${this.hang(t.dir)}`, 16, 25); g.textAlign = 'right'; g.fillText(`승객 ${t.load}`, w - 16, 25); g.textAlign = 'left'; g.fillStyle = '#8fa3b6'; g.font = `700 21px ${F}`; g.fillText(t.state === 'open' ? '정차 중' : '다음 역', 18, 80); g.fillStyle = '#fff'; g.font = `900 44px ${F}`; g.fillText(q ? q.name.slice(0, 9) : '', 18, 124); if (t.state !== 'open') { g.fillStyle = '#ffd84a'; g.font = `800 30px ${F}`; g.textAlign = 'right'; g.fillText(`${Math.max(0, Math.round(rem / 5) * 5)} m`, w - 18, 80); g.textAlign = 'left'; } const op = t.door > 0.5; for (let c = 0; c < 4; c++) { const x = 18 + c * 121; g.fillStyle = '#1d2c3c'; g.fillRect(x, 190, 112, 56); g.fillStyle = '#c9d6e2'; g.font = `700 20px ${F}`; g.textAlign = 'center'; g.fillText(4 - c, x + 56, 218); for (let d = 0; d < 4; d++) { g.fillStyle = op ? '#ffb33a' : '#35d977'; g.fillRect(x + 8 + d * 26, t.side > 0 ? 180 : 248, 18, 8); } } g.fillStyle = op ? '#ffb33a' : '#35d977'; g.font = `800 24px ${F}`; g.textAlign = 'left'; g.fillText(op ? '출입문 열림' : '출입문 닫힘 · 출발 가능', 18, 288); this.tcm.tex.needsUpdate = true; }
     if (this.levM) this.levM.rotation.x = -(this.notch - 4) * 0.075;
   }
   board(d) { // 승강장 도착 안내판
-    const b = this.boards[d], M = this.ML, i = this.mode === 'drive' ? -1 : this.sti, n = this.next ? this.next[d] : 60, t = this.trains.find((q) => q.dir === d), here = t && t.at === i && (t.state === 'open' || t.state === 'closing'), m = !M.st[(i < 0 ? 0 : i) + d] && i >= 0 ? '여기는 종착역이에요' : here ? '열차가 도착했습니다' : n < 26 && t ? '열차가 들어오고 있습니다' : i < 0 ? `${this.endName(d)} 방면` : `${Math.max(1, Math.ceil(n / 60))}분 뒤 도착`, k = m + this.endName(d); if (b.k === k) return; b.k = k; const { g, w, h } = b; g.fillStyle = '#07090b'; g.fillRect(0, 0, w, h); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#4fe08a'; g.font = `800 34px ${F}`; g.fillText(`${this.endName(d)}행`, 18, 31); g.fillStyle = '#ffb33a'; const z = g.measureText(m).width > 400 ? 30 : 38; g.font = `900 ${z}px ${F}`; g.fillText(m, 18, 82); b.tex.needsUpdate = true;
+    const b = this.boards[d], M = this.ML, i = this.mode === 'drive' ? -1 : this.sti, n = this.next ? this.next[d] : 60, t = this.trains.find((q) => q.dir === d), here = t && t.at === i && (t.state === 'open' || t.state === 'closing'), ex = t && t.exp ? expressName(M.L) : '', pass = !!(t && t.stops && i >= 0 && !t.stops.has(i) && t.state === 'run');
+    const m = !M.st[(i < 0 ? 0 : i) + d] && i >= 0 ? '여기는 종착역이에요' : pass ? `${ex} 열차가 통과합니다` : here ? '열차가 도착했습니다' : n < 26 && t ? '열차가 들어오고 있습니다' : i < 0 ? `${this.bang(d)}` : `${Math.max(1, Math.ceil(n / 60))}분 뒤 도착`, k = m + this.endName(d) + ex; if (b.k === k) return; b.k = k; const { g, w, h } = b; g.fillStyle = '#07090b'; g.fillRect(0, 0, w, h); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#4fe08a'; g.font = `800 34px ${F}`; g.fillText(`${this.hang(d)}`, 18, 31);
+    if (ex) { const x = 18 + g.measureText(`${this.hang(d)}`).width + 14; g.fillStyle = '#e0352b'; g.fillRect(x, 10, 148, 42); g.fillStyle = '#fff'; g.font = `900 25px ${F}`; g.fillText(`${ex} EXP`, x + 9, 32); }
+    g.fillStyle = pass ? '#ff6a4d' : '#ffb33a'; const z = g.measureText(m).width > 400 ? 30 : 38; g.font = `900 ${z}px ${F}`; g.fillText(m, 18, 82); b.tex.needsUpdate = true;
   }
-  sign() { const d = this.mode === 'drive' ? this.dir : this.me ? this.me.dir : 1, { g, w, h } = this.signD; g.fillStyle = '#0a0c0e'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffae2a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 58px ${F}`; g.fillText(this.endName(d).slice(0, 8), w / 2, h / 2 + 3); this.signD.tex.needsUpdate = true; }
-  drawLcd() { const t = this.me; if (!t) return; const M = this.ML, q = M.st[t.st] || M.st[M.st.length - 1], op = t.state === 'open', k = q.name + op + Math.floor(this.t / 3) % 2; if (this.lcd.k === k) return; this.lcd.k = k; const { g, w, h } = this.lcd; g.fillStyle = '#f7fafb'; g.fillRect(0, 0, w, h); g.fillStyle = M.color; g.fillRect(0, 0, w, 40); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `800 24px ${F}`; g.fillText(op ? '문이 열렸습니다' : '이번 역', 14, 21); g.textAlign = 'right'; g.fillText(this.endName(t.dir) + '행', w - 14, 21); g.fillStyle = '#14202c'; g.textAlign = 'center'; g.font = `900 ${q.name.length > 7 ? 44 : 62}px ${F}`; g.fillText(q.name, w / 2, 84); g.fillStyle = '#e0352b'; g.font = `700 21px ${F}`; g.fillText(op ? '발 빠짐에 주의하세요' : `내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다`, w / 2, 130); this.lcd.tex.needsUpdate = true; }
+  sign() { const d = this.mode === 'drive' ? this.dir : this.me ? this.me.dir : 1, ex = this.me && this.me.exp ? expressName(this.ML.L) + ' ' : '', { g, w, h } = this.signD; g.fillStyle = '#0a0c0e'; g.fillRect(0, 0, w, h); g.fillStyle = ex ? '#ff5a4d' : '#ffae2a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${ex ? 50 : 58}px ${F}`; g.fillText((ex + this.endName(d)).slice(0, 10), w / 2, h / 2 + 3); this.signD.tex.needsUpdate = true; }
+  drawLcd() { const t = this.me; if (!t) return; const M = this.ML, q = M.st[t.st] || M.st[M.st.length - 1], op = t.state === 'open', ex = t.exp ? expressName(M.L) : '', k = q.name + op + ex + Math.floor(this.t / 3) % 2; if (this.lcd.k === k) return; this.lcd.k = k; const { g, w, h } = this.lcd; g.fillStyle = '#f7fafb'; g.fillRect(0, 0, w, h); g.fillStyle = M.color; g.fillRect(0, 0, w, 40); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = `800 24px ${F}`; g.fillText(op ? '문이 열렸습니다' : ex ? `${ex} EXPRESS · 이번 역` : '이번 역', 14, 21); g.textAlign = 'right'; g.fillText(this.hang(t.dir), w - 14, 21); g.fillStyle = '#14202c'; g.textAlign = 'center'; g.font = `900 ${q.name.length > 7 ? 44 : 62}px ${F}`; g.fillText(q.name, w / 2, 84); g.fillStyle = '#e0352b'; g.font = `700 21px ${F}`; g.fillText(op ? '발 빠짐에 주의하세요' : `내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다`, w / 2, 130); this.lcd.tex.needsUpdate = true; }
 
   // ---------- 매 프레임 ----------
   frame(dt) {
@@ -281,7 +485,7 @@ export class Metro3D {
   }
   sim(dt, first) {
     if (this.mode === 'drive') this.drive(dt); if (this.mode === 'end' || !this.on) return;
-    for (let i = this.trains.length - 1; i >= 0; i--) { const t = this.trains[i]; if (!(this.mode === 'drive' && t === this.me)) this.auto(t, dt); const want = t.state === 'open' ? 1 : 0; t.door = clamp(t.door + (want ? 1 : -1) * dt / 2.1, 0, 1); if (t.state === 'closing' && this.mode === 'drive' && t.at === undefined) { /* 문 닫는 중 */ } const f = this.focus(); if (t !== this.me && (t.dead || Math.abs(t.s - f) > 760)) { t.model.remove(); this.trains.splice(i, 1); } }
+    for (let i = this.trains.length - 1; i >= 0; i--) { const t = this.trains[i]; if (!(this.mode === 'drive' && t === this.me)) this.auto(t, dt); const want = t.state === 'open' ? 1 : 0; t.door = clamp(t.door + (want ? 1 : -1) * dt / 2.1, 0, 1); if (t.state === 'closing' && this.mode === 'drive' && t.at === undefined) { /* 문 닫는 중 */ } const f = this.focus(); if (t !== this.me && (t.dead || Math.abs(t.s - f) > (this.ML.ktx ? 3200 : 760))) { t.model.remove(); this.trains.splice(i, 1); } }
     if (this.mode === 'drive') { const m = this.me; if (!this.trains.some((t) => t !== m) && (this.opT = (this.opT || 0) - dt) < 0) { this.opT = 40; const s = m.s + m.dir * 640; if (s > 60 && s < this.ML.len - 60) this.addTrain(-m.dir, s, false); } } else { this.sched(dt); if (first) this.walk(dt); }
     if (this.on) this.peds(dt);
   }
@@ -313,8 +517,9 @@ export class Metro3D {
       const show = q && !op && t.state !== 'closing' && rem < 130 && rem > -26; u.gg.classList.toggle('hidden', !show); if (show) { const e = rem, x = e > 1 ? 72 - 72 * Math.sqrt(Math.min(1, (e - 1) / 129)) : e > -1 ? 76 - e * 4 : 80 + Math.min(20, (-e - 1) * 0.8); u.gi.style.left = clamp(x, 0, 100) + '%'; set(u.gb, e > 1 ? `정지 위치까지 ${e < 20 ? e.toFixed(1) : Math.round(e)}m` : e > -1 ? `🎯 멈추세요! ${Math.round(Math.abs(e) * 100)}cm` : `${(-e).toFixed(1)}m 지나쳤어요`); }
       const okS = t.v < 0.05 && q && Math.abs(rem) <= 1 && !op && t.state !== 'closing' && t.state !== 'ready'; u.dl.classList.toggle('go', !!(okS && q.island)); u.dr.classList.toggle('go', !!(okS && !q.island)); u.dl.disabled = u.dr.disabled = !(t.v < 0.05 && !op); u.dc.disabled = !op; u.dc.classList.toggle('cl', op && this.boardN <= 0 && !(this.offN > 0) && !this.endT); u.rev.disabled = !(t.v < 0.1 && this.over > 0.35 && !op);
     } else {
-      const p = this.p; if (p.in === 'tr') { const t = p.tr, q = M.st[t.st] || M.st[t.at], op = t.state === 'open'; set(u.nx, `${M.name} · ${this.endName(t.dir)}행`); set(u.nb, op ? `${q.name} — 문 열림` : `이번 역 ${q.name}`); set(u.ne, op ? '내리려면 문으로 걸어 나가요' : `${Math.round(t.v * KMH)}km/h · 내리실 문 ${q.island ? '왼쪽' : '오른쪽'}`); }
-      else { const i = this.sti, f = (d) => { if (!M.st[i + d]) return ''; const n = this.next[d], t = this.trains.find((q) => q.dir === d && q.at === i); return `${this.endName(d)}행 ${t ? '<b style="display:inline;font-size:13px;color:#4fe08a">타는 중</b>' : n < 25 ? '곧 도착' : Math.ceil(n / 60) + '분 뒤'}`; }; set(u.nx, `${M.cityKo || ''} ${M.name} · ${p.y > 3 ? '대합실' : '타는 곳'}`); set(u.nb, M.st[i].name + '역'); set(u.ne, [f(1), f(-1)].filter(Boolean).join(' · ')); }
+      const p = this.p; if (p.in === 'tr') { const t = p.tr, q = M.st[t.st] || M.st[t.at], op = t.state === 'open'; set(u.nx, `${M.name} · ${this.hang(t.dir)}${t.exp ? ` <b style="display:inline;font-size:12px;color:#fff;background:#e0352b;border-radius:6px;padding:1px 6px">${expressName(M.L)} EXPRESS</b>` : ''}`); set(u.nb, op ? `${q.name} — 문 열림` : `이번 역 ${q.name}`); set(u.ne, op ? '내리려면 문으로 걸어 나가요' : `${Math.round(t.v * KMH)}km/h · 내리실 문 ${q.island ? '왼쪽' : '오른쪽'}`); }
+      else { const i = this.sti, f = (d) => { if (!M.st[i + d]) return ''; const n = this.next[d], t = this.trains.find((q) => q.dir === d && q.at === i); return `${this.hang(d)} ${t ? '<b style="display:inline;font-size:13px;color:#4fe08a">타는 중</b>' : n < 25 ? '곧 도착' : Math.ceil(n / 60) + '분 뒤'}`; }; set(u.nx, `${lineLabel(M.L)} · ${p.y > 3 ? '대합실' : '타는 곳'}`); set(u.nb, stn(M.st[i].name)); set(u.ne, [f(1), f(-1)].filter(Boolean).join(' · ')); }
+      const gd = this.guide(), nv = u.nav; if (nv) { if (gd) { nv.classList.remove('hidden'); nv.classList.toggle('alert', !!gd.alert); set(u.nvs, `🧭 ${stn(this.navTo.name)}까지 길 안내`); set(u.nvb, gd.t); set(u.nve, gd.s); if (gd.alert && this.navA !== gd.t) { this.navA = gd.t; this.app.audio.chime && this.app.audio.chime(); this.say(gd.t + (gd.s ? ' · ' + gd.s : ''), 4200); } if (!gd.alert) this.navA = null; } else nv.classList.add('hidden'); }
     }
   }
   say(t, ms = 2000) { const m = this.u && this.u.msg; if (!m) return; m.innerHTML = t; m.style.opacity = 1; clearTimeout(this.msgT); this.msgT = setTimeout(() => { m.style.opacity = 0; }, ms); }

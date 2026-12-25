@@ -87,6 +87,11 @@ export function metroLine(L) {
     let a = Math.min(st[i].s, st[j].s), b = Math.max(st[i].s, st[j].s); const o = q.out || 260; if (q.skip) a = Math.min(st[i].s, st[j].s) + 500;
     if (Math.min(i, j) === 0) a = -1e9; else a -= o; if (Math.max(i, j) === st.length - 1) b = 1e9; else b += o; R.push([a, b, q.el]);
   }
+  if (L.ktx) { // 🚄 고속선: 땅 위를 달리다가 역 사이 긴 구간에서는 높은 다리(고가)와 터널을 지나요
+    R.length = 0; const tun = [];
+    for (let i = 0; i + 1 < st.length; i++) { const a = st[i].s, g = st[i + 1].s - a; if (g > 5200) { const c = a + g * 0.58, h = Math.min(1500, g * 0.22) / 2; tun.push([c - h, c + h]); const v = a + g * 0.27, w = Math.min(1300, g * 0.2) / 2; R.push([v - w, v + w, 1]); } else if (g > 3600) { const v = a + g * 0.5; R.push([v - 450, v + 450, 1]); } }
+    let from = -1e9; for (const [a, b] of tun) { R.push([from, a, 0]); from = b; } R.push([from, 1e9, 0]);
+  }
   const base = (s) => { for (const [a, b, el] of R) if (s >= a && s <= b) return el ? 9 : 0; return -17; };
   // 높낮이: 역은 얕게, 역 사이는 조금 깊게 (실제처럼 내리막으로 힘을 얻고 오르막에서 멈추기 쉽게), 터널 입구는 3.3% 비탈
   let Y = new Float64Array(n);
@@ -97,7 +102,7 @@ export function metroLine(L) {
   for (let r = 0; r < 24; r++) { const q = Y.slice(); for (let i = 1; i < n - 1; i++) if (!SY.has(i)) q[i] = (Y[i - 1] + Y[i] * 2 + Y[i + 1]) / 4; Y = q; }
   const f = (A, s) => { const u = clamp(s / STEP, 0, n - 1.0001), i = Math.floor(u), t = u - i; return A[i] + (A[i + 1] - A[i]) * t; };
   const M = {
-    id, city: L.city, cityKo: L.cityKo, name: L.name, color: L.color, org: (L.cityKo || '') + ' 도시철도', st, len, step: STEP, hw: L.hw || 480, L,
+    id, city: L.city, cityKo: L.cityKo, name: L.name, color: L.color, org: L.org || (L.cityKo || '') + ' 도시철도', st, len, step: STEP, hw: L.hw || 480, L, ktx: !!L.ktx, vmax: L.vmax || 80,
     x: (s) => f(X, s), z: (s) => f(Z, s), hd: (s) => f(HD, s), y: (s) => f(Y, s),
     grade: (s) => (f(Y, s + 5) - f(Y, s - 5)) / 10,
     // 터널 · 지상 · 고가: 'tun' | 'gnd' | 'el' | 'cut'(파인 길: 입구 앞 비탈)
@@ -105,7 +110,7 @@ export function metroLine(L) {
     // 선로 가운데까지 거리 (섬식 역 앞뒤 110m에서 벌어짐)
     off: (s) => { let t = T0; for (const q of st) if (q.island) { const d = Math.abs(s - q.s); if (d < 170) { const u = clamp((170 - d) / 118, 0, 1); t = Math.max(t, T0 + (TI - T0) * u * u * (3 - 2 * u)); } } return t; },
     // 신호(ATC)가 알려 주는 최고 속도 km/h: 굽은 길일수록 느리게, 5단위
-    limit: (s) => { let k = 0; for (let d = -10; d <= 80; d += 10) k = Math.max(k, f(K, s + d)); const v = k < 1 / 900 ? 80 : 3.6 * Math.sqrt(0.72 / k); return clamp(Math.floor(v / 5) * 5, 35, 80); },
+    limit: (s) => { const top = L.vmax || 80; let k = 0; for (let d = -10; d <= (top > 100 ? 400 : 80); d += top > 100 ? 40 : 10) k = Math.max(k, f(K, s + d)); const v = k < 0.72 / ((top / 3.6) ** 2) ? top : 3.6 * Math.sqrt(0.72 / k); return clamp(Math.floor(v / 5) * 5, 35, top); },
     curve: (s) => f(K, s),
   };
   cache.set(id, M); return M;
