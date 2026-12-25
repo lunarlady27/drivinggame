@@ -153,6 +153,11 @@ export class BusGap {
     // 앞차가 가까우면 진짜 AI 버스로 세워요 (눈에 보이게)
     if (traffic && F && !F.b.real && F.r < 700) this.materialize(F.b, traffic, x, z);
     if (traffic && Rr && !Rr.b.real && Rr.b.wait <= 0 && -Rr.r < 500) this.materialize(Rr.b, traffic, x, z);
+    // 🚌 같은 노선 진짜 버스끼리 간격 지키기 (기사님들처럼): 뒷차는 내 뒤에 바짝 붙지 않게 조금 천천히 · 정류장에서 조금 더 쉬고,
+    //    앞차는 내가 가까이 따라붙으면 조금 서둘러요 (traffic.js 가 gapK 만큼 빠르기를 바꿔요)
+    for (const b of this.buses) if (b.real) b.real.gapK = 1;
+    if (F && F.b.real && F.r < 320) F.b.real.gapK = 1.1;
+    if (Rr && Rr.b.real && Rr.b.wait <= 0) Rr.b.real.gapK = Math.max(0.65, Math.min(1, (-Rr.r - 40) / 260));
     const H = this.H;
     const st = (min) => (min < H * 0.45 ? 'close' : min > H * 1.6 ? 'far' : 'ok');
     const mk = (o, dir) => {

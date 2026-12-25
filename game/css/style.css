@@ -1287,7 +1287,8 @@ body:not(.pads) #gearsel { display: none; }
 #s-title .t3-admin { top: 122px; background: rgba(120,70,10,.72); }
 @media (max-height: 560px) { #s-title .t3-admin { top: 98px; } }
 #evchip { margin-top: 6px; font-size: 12px; font-weight: 700; color: #ffd34d; }
-#kbchip { margin-top: 6px; font-size: 12px; font-weight: 700; color: #8be28f; white-space: nowrap; } #kbchip b { font-size: 14px; color: #fff; } #kbchip em { font-style: normal; font-size: 10px; padding: 1px 5px; border-radius: 6px; background: rgba(139, 226, 143, 0.2); margin-left: 3px; }
+#kbchip { margin-top: 6px; font-size: 12px; font-weight: 700; color: #8be28f; white-space: nowrap; } #kbchip b { font-size: 15px; color: #fff; margin: 0 1px 0 3px; } #kbchip em { font-style: normal; font-size: 10px; padding: 1px 5px; border-radius: 6px; background: rgba(139, 226, 143, 0.2); margin: 0 4px; }
+#kbchip button { min-width: 22px; height: 22px; padding: 0 6px; margin: 0 2px; border-radius: 7px; border: 1px solid rgba(139, 226, 143, 0.55); background: rgba(139, 226, 143, 0.14); color: #d6f8d8; font-weight: 800; font-size: 12px; line-height: 1; cursor: pointer; } #kbchip button:hover { background: rgba(139, 226, 143, 0.3); }
 .ev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .ev-grid .ev { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .ev-grid .ev.on { border-color: #ffd34d; background: rgba(255,211,77,.1); }

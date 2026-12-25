@@ -603,11 +603,11 @@ export class BusRouteMission {
     scene.remove(pk.obj.group); if (!pk.go) removeCollider(pk.col); this.parked = null; this.obst = null;
   }
   // ---- 📩 배차실 지시 문자 ----
-  dispatch(ctx, text) {
+  dispatch(ctx, text, tip = '') {
     const now = new Date(), hh = String(now.getHours()).padStart(2, '0'), mm = String(now.getMinutes()).padStart(2, '0');
     this.disp = { text, time: `${hh}:${mm}`, t: this.t };
     ctx.audio.msg && ctx.audio.msg();
-    ctx.toast(`📩 배차실: ${text}`, 'info', 4500);
+    ctx.toast(`📩 배차실: ${text}${tip}`, 'info', tip ? 6000 : 4500);
   }
   dispatchTick(dt, ctx) {
     if (this.opts.precision) return;
@@ -617,7 +617,7 @@ export class BusRouteMission {
       if (k && (!this.advT || this.t - this.advT > 45)) {
         this.advT = this.t;
         const fm = I.front && !I.front.none ? Math.max(1, Math.round(I.front.min)) : 0, rm = I.rear && !I.rear.none && !I.rear.depot ? Math.max(1, Math.round(I.rear.min)) : 0;
-        this.dispatch(ctx, k === 'slow' ? `앞차와 ${fm}분 — 간격이 좁습니다. 천천히 운행 바랍니다 (배차 ${Math.round(I.interval)}분)` : `뒷차가 ${rm || '곧'}${rm ? '분' : ''} 뒤에 붙었습니다. 조금 서둘러 운행 바랍니다`);
+        this.dispatch(ctx, k === 'slow' ? `앞차와 ${fm}분 — 간격이 좁습니다. 천천히 운행 바랍니다 (배차 ${Math.round(I.interval)}분)` : `뒷차가 ${rm || '곧'}${rm ? '분' : ''} 뒤에 붙었습니다. 조금 서둘러 운행 바랍니다`, k === 'slow' && ctx.kbTip ? ctx.kbTip() : '');
       }
     }
     // 가끔 오는 지시 · 안내

@@ -330,6 +330,23 @@ export class Traffic {
     const mine = M.link ? M.link.n : 2, minor = L.n < mine || L.edge.kind === 'alley' || (L.n === mine && a.link.id < (M.link ? M.link.id : 0)); // 좁은 길 쪽이 양보 (같으면 한쪽만)
     return a.turn === 'L' || a.turn === 'U' || minor;
   }
+  // 🚗 다른 차 먼저 보내기 (AI끼리 · 내 차는 yieldMe가 따로 봄)
+  //   빨간불 우회전: 내가 들어갈 차로로 3초 남짓 안에 들어올 차가 있으면 기다림
+  //   신호 없는 교차로: 내 길이 더 좁은(낮은) 길일 때, 큰길을 곧게 지나가거나 내가 들어갈 길로 올 차가 있으면 기다림
+  //   (오래 못 나가면 9초 뒤엔 예전처럼 그냥 나가요 — 줄이 끝없이 서지 않게)
+  yieldCars(a, L, rRed) {
+    const n = L.to, N = a.next, myLane = rRed ? this.nextLane(a) : -1;
+    for (const o of this.cars) {
+      if (!o.active || o === a || o.ghost > 0) continue;
+      if (o.state === 'cross') { if (o.next === N && o.link !== L && o.cross && o.cross.d < o.cross.len * 0.85 && (!rRed || o.cross.lane === myLane)) return true; continue; }
+      const K = o.link; if (!K || K === L || K.to !== n || o.v < 2.5 || !o.next) continue;
+      if (K.s1 - o.s > 12 + o.v * 3.2) continue;
+      if (rRed) { if (o.next === N && this.nextLane(o) === myLane) return true; continue; }
+      if (!(L.n < K.n || L.limit < K.limit || (L.edge.kind === 'alley' && K.edge.kind !== 'alley'))) continue; // 내가 큰길(같은 급)이면 그냥 가요
+      if (o.next === N || (a.turn !== 'R' && o.turn === 'S')) return true; // 우회전은 내가 들어갈 길로 오는 차만, 나머지는 큰길을 곧게 지나가는 차도 먼저 보내요
+    }
+    return false;
+  }
   // 📯 빵빵: 내 앞에서 꾸물거리는 차들이 알아듣고 가요 (빨간불에 선 차는 그대로 · 불법 주차는 missions가 처리)
   honk(P, sim) {
     const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading); let n = 0;
@@ -433,6 +450,9 @@ export class Traffic {
     let vDes;
     if (bp) { const ov = lerp(bp.over[0], bp.over[1], clamp((a.pers - 0.88) / 0.22, 0, 1)); vDes = Math.min(L.limit + (L.limit <= 30 ? Math.min(ov, 1) * 0.5 : L.limit < 50 ? ov * 0.6 : ov), bp.top[L.edge.kind === 'highway' ? 1 : 0]) / 3.6; }
     else vDes = (L.limit / 3.6) * a.pers;
+    // 내 노선 앞차 · 뒷차 (busgap.js): 뒷차는 간격을 두려고 조금 천천히, 앞차는 내가 따라붙으면 조금 서둘러요 (제한속도 +10 안에서)
+    const gk = bp && a.gapOwned && a.gapK ? a.gapK : 1;
+    if (gk !== 1) vDes = gk > 1 ? Math.min(vDes * gk, Math.max(vDes, (L.limit + 10) / 3.6)) : vDes * gk;
     // 다음 길의 제한속도가 낮으면 (어린이 보호구역 · 골목 들머리) 미리 살살 줄여서 들어가요
     if (a.state === 'road' && a.next && a.next.limit < L.limit) { const vn = (a.next.limit / 3.6) * 1.05; if (vn < vDes) vDes = Math.min(vDes, Math.sqrt(vn * vn + 3.2 * Math.max(0, L.s1 - a.s - 4))); }
     if (this.hazards && L.edge.bumps && this.hazards.bumpAhead(L, a.s, 22 + a.v * 1.5)) vDes = Math.min(vDes, (L.edge.school ? 15 : 20) / 3.6); // 과속방지턱 앞 감속
@@ -459,11 +479,11 @@ export class Traffic {
       if (a.turn !== 'S') vDes = Math.min(vDes, (a.isBus ? 6.5 : 7.5) + Math.max(0, toEnd - 10) * 0.12);
       // 신호
       if (a.s < L.stopS + 0.3) {
-        let must = false;
+        let must = false, rRed = false;
         if (L.to.signal) {
           const st = signalState(L.to, L.axis, this.t);
           const sig = a.turn === 'L' || a.turn === 'U' ? st.l : st.s;
-          if (a.turn === 'R') must = false;
+          if (a.turn === 'R') { must = false; rRed = st.s === 'R'; }
           else if (sig === 'R') must = red = !overMe;
           else if (sig === 'G') { if (L.stopS - a.s < 90) a.go = 7; } // 🟢 초록불: 막히는 시간이라도 교차로는 빨리빨리 빠져나가요
           else if (sig === 'Y') { // 💨 주황불: 빨간불 전에 닿을 수 있으면 밟고 쌩 지나가고, 안 되면 서요
@@ -480,6 +500,8 @@ export class Traffic {
         }
         // 양보: 신호 없는 교차로 · 비보호로 꺾을 때는 다가오는 내 차(플레이어)를 먼저 보내요 (실제 운전자처럼 끼어들지 않게)
         if (!must && this.me && !(a.pass > 0) && !(a.hk > 0) && !yel && this.yieldMe(a, L)) must = true;
+        // 끼어들기 전에 살핌 (AI끼리): 빨간불 우회전 · 신호 없는 곳에서 큰길로 나갈 때는, 곧 지나갈 차를 정지선에서 먼저 보내요
+        if (!must && a.next && !(a.pass > 0) && !(a.ghost > 0) && !(a.hk > 0) && !yel && L.stopS - a.s < 16 && (rRed || !L.to.signal) && this.yieldCars(a, L, rRed)) must = true;
         if (must) { const g2 = L.stopS - a.s - a.len / 2; a.stopD = g2; if (g2 < gap) { gap = g2; lv = 0; atLight = true; } }
       }
       // 철도 건널목
@@ -487,15 +509,19 @@ export class Traffic {
         const g4 = L.rail.stopS - a.s - a.len / 2;
         if (g4 < gap) { gap = g4; lv = 0; atLight = red = true; }
       }
-      // 버스 정류장 정차
+      // 버스 정류장 정차 (들어갈 때 오른쪽 깜빡이, 손님을 태우고 나올 때 왼쪽 깜빡이 — 실제 기사님처럼)
+      let stopBlink = 0;
+      if (a.leaveT > 0) { a.leaveT -= dt; stopBlink = -1; }
       if (a.isBus && L.stop && a.served !== L.id && (!a.R || a.R.stopLinks.has(L.id))) {
         const stopAt = L.stop.s - (a.len / 2 - 0.8);
         const d = stopAt - a.s;
         if (d > -1.5 && d + 2.2 < gap) { gap = d + 2.2; lv = 0; }
+        if (d < 45 && !L.cbus) stopBlink = 1; // (가운데 버스전용차로 정류장은 차로를 안 바꾸니 깜빡이 없이)
         if (d < 1.2 && a.v < 0.6) {
           a.dwell += dt;
-          for (const dr of a.obj.doors) dr.target = a.dwell > 0.7 && a.dwell < bp.dwell - 0.9 ? 1 : 0;
-          if (a.dwell > bp.dwell) { a.served = L.id; a.dwell = 0; if (a.obj.setRiders) a.obj.setRiders(Math.floor(Math.random() * 15)); }
+          const dw = bp.dwell * (gk > 1 ? 0.8 : 1) + (gk < 1 ? (1 - gk) * 30 : 0); // 뒷차는 정류장에서 조금 더 쉬며 간격을 맞춰요
+          for (const dr of a.obj.doors) dr.target = a.dwell > 0.7 && a.dwell < dw - 0.9 ? 1 : 0;
+          if (a.dwell > dw) { a.served = L.id; a.dwell = 0; a.leaveT = L.cbus ? 0 : 3.5; if (a.obj.setRiders) a.obj.setRiders(Math.floor(Math.random() * 15)); }
         }
         if (d < -1.5) a.served = L.id;
       }
@@ -514,6 +540,7 @@ export class Traffic {
       } else {
         a.blinkDir = a.turn === 'L' || a.turn === 'U' ? -1 : a.turn === 'R' ? 1 : 0;
         if (a.blinkDir && L.s1 - a.s > 60) a.blinkDir = 0;
+        if (stopBlink && !a.blinkDir) a.blinkDir = stopBlink;
         // 추월 차선 변경
         if (!a.isBus && a.turn === 'S' && L.n > 1 && gap < 30 && lv < vDes * 0.6 && L.stopS - a.s > 70 && (a.lcT || 0) < this.t && Math.random() < dt * 0.25) {
           a.lcT = this.t + 14; // 이리저리 자꾸 옮기지 않게
@@ -621,8 +648,10 @@ export class Traffic {
   nextLane(a) { return okLane(a.next, cbLane(a, a.next, this.nextLane0(a))); }
   nextLane0(a) {
     const N = a.next;
-    if (a.turn === 'L' || a.turn === 'U') return 0;
-    if (a.turn === 'R') return a.isBus ? N.n - 1 : (N.bus && N.n > 1 ? N.n - 2 : N.n - 1);
+    // 나란히 꺾는 두 차가 교차로 안에서 한 차로로 겹쳐 들어가지 않게: 안쪽 차로에서 돌면 안쪽 차로로, 그 옆 차로에서 돌면 그 옆 차로로
+    if (a.turn === 'U') return 0;
+    if (a.turn === 'L') return Math.min(a.link ? a.lane : 0, N.n - 1);
+    if (a.turn === 'R') { const k = a.link && !a.isBus ? Math.max(0, a.link.n - 1 - a.lane) : 0, l = Math.max(0, N.n - 1 - k); return a.isBus ? N.n - 1 : (N.bus && l === N.n - 1 && N.n > 1 ? N.n - 2 : l); }
     let l = a.link && !N.cbus && !a.link.cbus && a.turn === 'S' ? laneMap(a.link, N, a.lane) : Math.min(a.lane, N.n - 1);
     // 버스는 길가 차로로 가되, 교차로 안에서는 한 번에 한 차로만 옮겨요
     //  (예전엔 1차로에 있던 버스가 교차로를 건너며 곧장 맨 끝 차로로 대각선으로 넘어와, 옆 차로를 달리던 내 버스 앞을 가로질렀어요 — 세기 4.9 접촉)
