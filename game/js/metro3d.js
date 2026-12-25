@@ -446,8 +446,11 @@ export class Metro3D {
     const gx = [-2.08, -1.04, 0, 1.04, 2.08][(this.rnd() * 5) | 0], ez = ex.z + (this.rnd() - 0.5) * 1.4, sx = s.x + (this.rnd() - 0.5) * 0.5, m = pedMesh((this.rnd() * 12) | 0, 'walk'); m.position.set(ex.x - ex.sd * 0.5, ex.y - 0.3, ez); st.g.add(m);
     st.peds.push({ o: m, dir: d, m: 'walkin', w: 0, path: [[ex.sd * (st.WW - 1.4), ez], [gx, zd * 22.8], [gx, zd * 19.8], [sx, s.zt], [sx, s.z], [sx + (st.isl ? 0 : Math.sign(s.x) * -0.9), s.z - zd * 1.4]], sp: 1.2 + this.rnd() * 0.4, ph: this.rnd() * 9 });
   }
+  thinOut() { // 느린 기기: 걸어 다니는 사람을 절반으로, 새로 들어오는 사람은 멈춤
+    this.thin = 1; for (const st of this.stations.values()) { if (!st.peds) continue; let k = 0; for (let i = st.peds.length - 1; i >= 0; i--) { const p = st.peds[i]; if ((p.m === 'wait' || p.m === 'roam' || p.m === 'walkin') && (k++ & 1)) { if (p.key && st.q) st.q[p.key] = Math.max(0, (st.q[p.key] || 1) - 1); st.g.remove(p.o); st.peds.splice(i, 1); } } }
+  }
   fillPeds(st) {
-    st.peds = []; st.q = {}; const busy = Math.min(1.6, 1 + st.xfer.length * 0.2), n = Math.round((this.app.lite ? 9 : 17) * busy * (this.ML.ktx ? 0.75 : 1));
+    st.peds = []; st.q = {}; const busy = Math.min(1.6, 1 + st.xfer.length * 0.2), n = Math.round((this.app.lite ? 9 : 17) * busy * (this.ML.ktx ? 0.75 : 1) * (this.thin ? 0.5 : 1));
     for (const d of [1, -1]) { if (!this.ML.st[st.i + d]) continue; const k = Math.round(n * (0.55 + this.rnd() * 0.45)); for (let i = 0; i < k; i++) this.addWait(st, d); }
     // 승강장을 오가는 사람 (서성이기)
     for (let i = 0, k = this.app.lite ? 2 : 4; i < k; i++) { const d = i & 1 ? 1 : -1, e = st.isl ? -d * (TI - 1.5) : -d * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e), x = e + inn * (st.isl ? 1.9 + this.rnd() * 0.35 : 2.7 + this.rnd() * 0.5), zn = [[-37, -20], [-7, 7], [20, 37]][(this.rnd() * 3) | 0], z = zn[0] + this.rnd() * (zn[1] - zn[0]), m = pedMesh((this.rnd() * 12) | 0, 'walk'); m.position.set(x, FLOOR, z); st.g.add(m); st.peds.push({ o: m, dir: 0, m: 'roam', w: this.rnd() * 5, lane: x, zn, path: [], sp: 0.9 + this.rnd() * 0.35, ph: this.rnd() * 9 }); }
@@ -455,7 +458,7 @@ export class Metro3D {
   peds(dt) {
     for (const st of this.stations.values()) { if (!st.peds) continue;
       if (st.i === this.sti && this.mode === 'walk' && this.p && this.p.in === 'st') { // 이 역에 있을 때: 사람들이 조금씩 들어와요
-        st.fl = (st.fl ?? 1.5) - dt; if (st.fl < 0) { st.fl = (this.app.lite ? 6.5 : 3.6) * (0.5 + this.rnd()); let n = 0; for (const p of st.peds) if (p.m === 'walkin' || p.m === 'join') n++; if (n < (this.app.lite ? 5 : 9)) this.walkIn(st); } }
+        st.fl = (st.fl ?? 1.5) - dt; if (st.fl < 0) { st.fl = (this.app.lite ? 6.5 : 3.6) * (0.5 + this.rnd()); let n = 0; for (const p of st.peds) if (p.m === 'walkin' || p.m === 'join') n++; if (n < (this.app.lite ? 5 : 9) && !this.thin) this.walkIn(st); } }
       for (let i = st.peds.length - 1; i >= 0; i--) {
         const p = st.peds[i], o = p.o; if (p.m === 'wait') continue; if (p.w > 0) { p.w -= dt; continue; } let tx, tz;
         if (p.m === 'in') { if (!p.a) { tx = o.position.x; tz = p.zd; if (Math.abs(o.position.z - p.zd) < 0.12) p.a = 1; } if (p.a) { tx = p.tx; tz = p.zd; } }
@@ -513,7 +516,7 @@ export class Metro3D {
 
   // ---------- 매 프레임 ----------
   frame(dt) {
-    if (!this.on || this.mode === 'menu' || this.mode === 'end') return false; if (this.paused) return true; const k = this.fast ? 3 : 1; dt = Math.min(0.1, dt); this.t += dt;
+    if (!this.on || this.mode === 'menu' || this.mode === 'end') return false; if (this.paused) return true; const k = this.fast ? 3 : 1; dt = Math.min(0.1, dt); this.t += dt; this.ft = (this.ft ?? 0.02) * 0.985 + dt * 0.015; if (!this.thin && this.ft > 0.055 && (this.thinT = (this.thinT || 0) + dt) > 4) this.thinOut(); else if (this.ft <= 0.055) this.thinT = 0; /* 초당 18장 아래로 4초쯤 이어지면 사람을 줄여요 */
     for (let i = 0; i < k; i++) { if (!this.on) return false; let left = dt; while (left > 1e-5 && this.on && this.mode !== 'end') { const h = Math.min(0.034, left); left -= h; this.sim(h, i === 0); } } if (!this.on || this.mode === 'end') return false;
     if ((this.sT = (this.sT || 0) - 1) < 0) { const tv = this.me ? this.me.v * k : 0; this.sT = tv > 110 ? 1 : 3; this.stream(false); }
     this.visual(dt); this.hud(); return true;

@@ -800,7 +800,7 @@ HP_I18N.add({
 // 🚄 KTX · 갈아타기 · 길 안내
 HP_I18N.add({
   exact: {
-    '🚇 지하철 · 🚄 KTX': '🚇 Subway · 🚄 KTX', '지하철 · KTX': 'Subway · KTX', '운전 · 타기 · 갈아타기': 'Drive · ride · transfer', '역에 걸어 들어가 표를 찍고 열차를 타요.': 'Walk in, tap your card and ride.', '어느 노선이든 타고, 갈아타는 역에서는 다른 노선 · KTX로 갈아탈 수 있어요.': 'Ride any line, and change to other lines or the KTX at transfer stations.',
+    '🚇 지하철 · 🚄 KTX': '🚇 Subway · 🚄 KTX', '지하철 · KTX': 'Subway · KTX', '🗺️ 노선도': '🗺️ Map', '☰ 역 이름': '☰ Names', '역을 고르면 타는 방면 · 갈아타는 곳을 알려 드려요': 'pick a station for directions', '운전 · 타기 · 갈아타기': 'Drive · ride · transfer', '역에 걸어 들어가 표를 찍고 열차를 타요.': 'Walk in, tap your card and ride.', '어느 노선이든 타고, 갈아타는 역에서는 다른 노선 · KTX로 갈아탈 수 있어요.': 'Ride any line, and change to other lines or the KTX at transfer stations.',
     '고속열차는 시속 300km까지 달려요.': 'High-speed trains run at up to 300 km/h.', '모든 노선': 'All lines', '(색 점 = 그 역에 서는 노선)': '(dots = lines at that station)', '🧭 어디까지 갈까요?': '🧭 Where to?', '정하면 길을 알려 드려요': 'pick one for directions', '(길 안내)': '(guide)', '안내 끄기': 'Guide off',
     '🧭 길 안내': '🧭 Guide', '← 닫기': '← Close', '역을 골라 주세요': 'Pick a station', '역을 고르면': 'Pick a station and I will tell you', '몇 호선 어느 방면을 타고 어디서 갈아타는지': 'which line and direction to take and where to change', '알려 드려요.': '.',
     '그런 역이 없어요': 'No such station', '이미 그 역에 있어요': 'You are already there', '갈 수 있는 길을 못 찾았어요 (이어진 노선이 없어요)': 'No route found (the lines do not connect)', '🔁 어느 노선으로 갈아탈까요?': '🔁 Change to which line?', '← 그만두기': '← Cancel',

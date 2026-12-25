@@ -921,6 +921,7 @@ function setupNode(n) {
   n.signal = n.y < 1 && deg >= 3 && main.length >= 3 && !n.noSignal && !n.edges.some((e) => e.osm === 0 || e.kind === 'highway');
   n.dur = [20, 3, 8, 3, 20, 3, 8, 3];
   if (main.some((e) => e.n >= 4)) n.dur = [26, 3, 9, 3, 18, 3, 7, 3];
+  else if (main.length >= 3 && main.every((e) => e.n <= 1)) n.dur = [22, 3, 0, 0, 22, 3, 0, 0]; // 한 차로끼리 만나는 작은 교차로: 좌회전 신호 없이 직진 신호에 비보호 좌회전 (한 줄로 선 차들이 좌회전 차 뒤에서 한참 막히지 않게)
   n.total = n.dur.reduce((a, b) => a + b, 0);
   n.offset = R() * n.total;
   // 신호 그룹: 기준 도로와 비슷한 방향이면 'z', 아니면 'x'

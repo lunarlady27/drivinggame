@@ -2185,6 +2185,7 @@ function prepOsmBuildings(scene, zoneOf, mats, aptColors, shopColors) {
         const R = hrand(seed, 100 + q++); if (R < 0.45) { s += 8 + R * 10; continue; }
         const side = hrand(seed, 200 + q) < 0.5 ? 1 : -1, lat = e.hw - 0.95;
         const x = e.a.x + dx * s + dz * side * lat, z = e.a.z + dz * s - dx * side * lat;
+        { let hit = false; for (const ee of edgesNear(x, z)) { if (ee === e || ee.elevated || ee.tunnel) continue; if (segDist(x, z, ee.a.x, ee.a.z, ee.b.x, ee.b.z) < ee.hw + 1.25) { hit = true; break; } } if (hit) { s += 7 + hrand(seed, 500 + q) * 14; continue; } } // 옆을 지나는 다른 길(큰길 길가 차로)로 삐져나오는 자리에는 안 세워요
         const k = Math.floor(x / 1000) * 100000 + Math.floor(z / 1000);
         let L = PARKC.get(k); if (!L) PARKC.set(k, L = []);
         L.push({ x, z, ang: ang + (hrand(seed, 300 + q) < 0.5 ? Math.PI : 0), t: hrand(seed, 400 + q) });
@@ -4862,7 +4863,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     const built = (i0, j0, n) => { let t = 0, h = 0; for (let j = j0 - 6; j < j0 + n + 6; j += 2) for (let i = i0 - 6; i < i0 + n + 6; i += 2) { if (i < 0 || j < 0 || i >= OG.nx || j >= OG.nz) continue; t++; const v = OG.a[j * OG.nx + i]; if (v === 4 || v === 1) h++; } return h / Math.max(1, t); };
     const ri = Math.ceil(RR / OG.cell), ci0 = Math.floor((FC.x - OG.x0) / OG.cell), cj0 = Math.floor((FC.z - OG.z0) / OG.cell);
     const nearRoad = (x, z, R) => { let e = null, bd = R; for (const ee of edgesNear(x, z)) { if (ee.kind === 'highway' || ee.kind === 'ic' || ee.elevated) continue; const d = segDist(x, z, ee.a.x, ee.a.z, ee.b.x, ee.b.z); if (d < bd) { bd = d; e = ee; } } return e; };
-    const park = (q, th) => { if (PARK_N >= CAR_MAX) return; const kk = Math.floor(q[0] / 1000) * 100000 + Math.floor(q[2] / 1000); let L = PARKC.get(kk); if (!L) PARKC.set(kk, L = []); L.push({ x: q[0], z: q[2], ang: th, t: hrand(Math.round(q[0]), Math.round(q[2])) }); addOBox(q[0], q[2], 0.9, 2.2, th, 'parked'); PARK_N++; cars++; };
+    const park = (q, th) => { if (PARK_N >= CAR_MAX) return; { const e = nearRoad(q[0], q[2], 14); if (e && segDist(q[0], q[2], e.a.x, e.a.z, e.b.x, e.b.z) < e.hw + 1.25) return; } /* 주차장 가장자리 차가 찻길(길가 차로)로 삐져나오지 않게 */ const kk = Math.floor(q[0] / 1000) * 100000 + Math.floor(q[2] / 1000); let L = PARKC.get(kk); if (!L) PARKC.set(kk, L = []); L.push({ x: q[0], z: q[2], ang: th, t: hrand(Math.round(q[0]), Math.round(q[2])) }); addOBox(q[0], q[2], 0.9, 2.2, th, 'parked'); PARK_N++; cars++; };
     // 크기 n칸(5m) 빈 곳을 10m마다 찾아 가까운 순서로 (태블릿은 개수 제한이 내 동네 쪽부터 쓰이게)
     const scan = (n, need) => {
       const out = [];

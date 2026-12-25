@@ -334,10 +334,11 @@ export class Traffic {
   //   빨간불 우회전: 내가 들어갈 차로로 3초 남짓 안에 들어올 차가 있으면 기다림
   //   신호 없는 교차로: 내 길이 더 좁은(낮은) 길일 때, 큰길을 곧게 지나가거나 내가 들어갈 길로 올 차가 있으면 기다림
   //   (오래 못 나가면 9초 뒤엔 예전처럼 그냥 나가요 — 줄이 끝없이 서지 않게)
-  yieldCars(a, L, rRed) {
+  yieldCars(a, L, rRed, perm) {
     const n = L.to, N = a.next, myLane = rRed ? this.nextLane(a) : -1;
     for (const o of this.cars) {
       if (!o.active || o === a || o.ghost > 0) continue;
+      if (perm) { const K = o.link; if (!K || K === L || K.to !== n || o.turn === 'L' || o.turn === 'U' || K.dir.x * L.dir.x + K.dir.z * L.dir.z > -0.55) continue; /* 비보호 좌회전: 맞은편에서 곧게 오는 · 우회전하는 차 먼저 */ if (o.state === 'cross' ? o.cross && o.cross.d < o.cross.len * 0.8 : o.v > 2 && K.s1 - o.s < 10 + o.v * 3.4) return true; continue; }
       if (o.state === 'cross') { if (o.next === N && o.link !== L && o.cross && o.cross.d < o.cross.len * 0.85 && (!rRed || o.cross.lane === myLane)) return true; continue; }
       const K = o.link; if (!K || K === L || K.to !== n || o.v < 2.5 || !o.next) continue;
       if (K.s1 - o.s > 12 + o.v * 3.2) continue;
@@ -507,7 +508,7 @@ export class Traffic {
         // 양보: 신호 없는 교차로 · 비보호로 꺾을 때는 다가오는 내 차(플레이어)를 먼저 보내요 (실제 운전자처럼 끼어들지 않게)
         if (!must && this.me && !(a.pass > 0) && !(a.hk > 0) && !yel && this.yieldMe(a, L)) must = true;
         // 끼어들기 전에 살핌 (AI끼리): 빨간불 우회전 · 신호 없는 곳에서 큰길로 나갈 때는, 곧 지나갈 차를 정지선에서 먼저 보내요
-        if (!must && a.next && !(a.pass > 0) && !(a.ghost > 0) && !(a.hk > 0) && !yel && L.stopS - a.s < 16 && (rRed || !L.to.signal) && this.yieldCars(a, L, rRed)) must = true;
+        if (!must && a.next && !(a.pass > 0) && !(a.ghost > 0) && !(a.hk > 0) && !yel && L.stopS - a.s < 16 && (rRed || !L.to.signal || (a.turn === 'L' && !red && !L.to.dur[L.axis === 'z' ? 2 : 6])) && this.yieldCars(a, L, rRed, !rRed && !!L.to.signal)) must = true;
         if (must) { const g2 = L.stopS - a.s - a.len / 2; a.stopD = g2; if (g2 < gap) { gap = g2; lv = 0; atLight = true; } }
       }
       // 철도 건널목
