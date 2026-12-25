@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Merger, GEO, mx } from './util.js';
 import { crispTex } from './sharp.js';
-import { paint, keyOf, layOf, isCam, skin } from './tabviews.js';
+import { paint, keyOf, layOf, isCam, skin, theme, mascot, deco, card as vcard } from './tabviews.js';
 
 const F = '"Noto Sans KR", sans-serif', W = 960, H = 560;
 export const NAV_W = 560; // 왼쪽 내비 칸 (네모)
@@ -26,20 +26,21 @@ export function makeBusTablet() {
   const X0 = NAV_W + 16, CW = W - X0 - 18; // 오른쪽 칸 시작 · 너비
   const bg = () => {
     const b = g.createLinearGradient(0, 0, W, H); const Q = skin(); b.addColorStop(0, Q[1]); b.addColorStop(0.55, Q[2]); b.addColorStop(1, Q[3]); g.fillStyle = b; g.fillRect(0, 0, W, H);
-    const r = g.createRadialGradient(W * 0.85, -40, 20, W * 0.85, -40, 520); r.addColorStop(0, `rgba(${Q[4]},.30)`); r.addColorStop(1, `rgba(${Q[4]},0)`); g.fillStyle = r; g.fillRect(0, 0, W, H);
+    const r = g.createRadialGradient(W * 0.85, -40, 20, W * 0.85, -40, 520); r.addColorStop(0, `rgba(${Q[4]},.30)`); r.addColorStop(1, `rgba(${Q[4]},0)`); g.fillStyle = r; g.fillRect(0, 0, W, H); deco(g, NAV_W, 0, W - NAV_W, H);
   };
-  const card = (x, y, w, h, c) => { const b = g.createLinearGradient(0, y, 0, y + h); b.addColorStop(0, 'rgba(255,255,255,.1)'); b.addColorStop(1, 'rgba(255,255,255,.04)'); g.fillStyle = b; rr(g, x, y, w, h, 22); g.fill(); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 2; rr(g, x + 1, y + 1, w - 2, h - 2, 21); g.stroke(); if (c) { g.fillStyle = c; rr(g, x + 13, y + 18, 8, h - 36, 4); g.fill(); } };
+  const card = (x, y, w, h, c) => vcard(g, x, y, w, h, c);
   const txt = (t, x, y, size, col, al = 'left', w = 800) => { g.textAlign = al; g.fillStyle = col; g.font = `${w} ${size}px ${F}`; g.fillText(t, x, y); return g.measureText(t).width; };
   // 긴 글을 몇 줄로 나누기
   const wrap = (t, max, size, n) => { g.font = `800 ${size}px ${F}`; const out = []; let l = ''; for (const wd of t.split(' ')) { const q = l ? l + ' ' + wd : wd; if (g.measureText(q).width > max && l) { out.push(l); l = wd; } else l = q; } if (l) out.push(l); if (out.length > n) { out.length = n; out[n - 1] = fit(g, out[n - 1] + '…', max, size); } return out; };
-  // 앞차 · 뒷차 칸 하나
-  const gapCard = (y, lab, o) => {
-    const none = !o || o.none, c = none ? COL.none : o.depot ? COL.depot : o.left ? COL.ok : COL[o.st] || COL.ok, hh = 104; card(X0, y, CW, hh, c);
-    txt(T(lab), X0 + 36, y + 44, 32, '#b4c6d4');
-    const word = none ? '' : o.depot ? '기점 출발' : o.left ? '출발함' : { ok: '정상', close: '간격 좁음', far: '벌어짐' }[o.st] || ''; if (word) txt(T(word), X0 + 36, y + 84, 27, c);
+  // 앞차 · 뒷차 칸 하나: 동그란 화살표 방울 · 이름 · 상태 한마디 · 큰 숫자
+  const gapCard = (y, up, lab, o) => {
+    const TH = theme(), none = !o || o.none, c = none ? TH.none : o.depot ? TH.depot : o.left ? TH.good : { ok: TH.good, close: TH.bad, far: TH.warn }[o.st] || TH.good, hh = 104; card(X0, y, CW, hh, null);
+    const bx = X0 + 46, by = y + hh / 2; g.fillStyle = c; g.beginPath(); g.arc(bx, by, 27, 0, 7); g.fill(); g.fillStyle = '#ffffff'; g.beginPath(); const d = up ? -1 : 1; g.moveTo(bx, by + d * 14); g.lineTo(bx - 13, by - d * 8); g.lineTo(bx + 13, by - d * 8); g.closePath(); g.fill();
+    const word = none ? '' : o.depot ? '기점 출발' : o.left ? '출발함' : { ok: '정상', close: '간격 좁음', far: '벌어짐' }[o.st] || '';
+    txt(T(lab), X0 + 86, y + (word ? 46 : 62), 31, TH.fg, 'left', 900); if (word) txt(T(word), X0 + 86, y + 82, 25, c, 'left', 800);
     const big = none ? '—' : o.depot ? o.at || '-' : o.left ? o.left : o.min < 1 ? T('곧') : String(Math.round(o.min)), num = /^\d+$/.test(big);
-    let x = X0 + CW - 20; if (num) x -= txt(T('분'), x, y + 78, 34, '#cfdde8', 'right') + 6;
-    txt(big, x, y + 80, num ? 76 : 58, '#ffffff', 'right', 900);
+    let x = X0 + CW - 22; if (num) x -= txt(T('분'), x, y + 78, 32, TH.soft, 'right') + 6;
+    txt(big, x, y + 80, num ? 74 : 54, none ? TH.none : TH.fg, 'right', 900);
   };
   // ---- 지도 위 안내 (회전 · 차로 · 제한속도 · 단속) — 단위: 태블릿 칸 560 ----
   const arrow = (t, x, y, s, col = '#fff') => {
@@ -67,27 +68,27 @@ export function makeBusTablet() {
     // 지도를 그린 다음 부르면 그 위에 안내를 얹고 화면에 올려요. n: { t 회전, num, unit, word, road, soon, prog, lanes, t2, d2 } | null, o: { limit, over, cam:{limit,d}, road, spd }
     navOver(n, o) {
       const k = MP / NAV_W; m2.setTransform(k, 0, 0, k, 0, 0); m2.globalAlpha = 1;
-      const w = NAV_W - 24; lkey = '';
+      const w = NAV_W - 24, TH = theme(), NV = TH.nav, LT = TH.light; lkey = '';
       if (n) {
-        const b = m2.createLinearGradient(0, 12, 0, 156); b.addColorStop(0, n.soon ? '#1fae5e' : '#2f78ff'); b.addColorStop(1, n.soon ? '#0f8745' : '#1a4fd0');
-        m2.shadowColor = 'rgba(5,15,35,.45)'; m2.shadowBlur = 16; m2.shadowOffsetY = 4; pill(12, 12, w, 144, b, 24); m2.shadowColor = 'transparent'; m2.shadowBlur = 0; m2.shadowOffsetY = 0;
+        const b = m2.createLinearGradient(0, 12, 0, 156); b.addColorStop(0, n.soon ? NV[2] : NV[0]); b.addColorStop(1, n.soon ? NV[3] : NV[1]);
+        m2.shadowColor = LT ? `rgba(${skin()[4]},.55)` : 'rgba(5,15,35,.45)'; m2.shadowBlur = 16; m2.shadowOffsetY = 4; pill(12, 12, w, 144, b, LT ? 36 : 24); m2.shadowColor = 'transparent'; m2.shadowBlur = 0; m2.shadowOffsetY = 0;
         arrow(n.t, 24, 24, 120);
         const nw = mt(n.num, 158, 92, 82, '#fff', 'left', 900); mt(n.unit, 164 + nw, 92, 44, '#dfe9ff', 'left', 800);
         const lim = n.t2 ? 280 : 372; m2.fillStyle = '#eaf1ff'; m2.textAlign = 'left'; const nm = fit(m2, n.word + (n.road ? ' · ' + n.road : ''), lim, 38, 800); m2.fillText(nm, 160, 138);
-        if (n.t2) { pill(w - 88, 24, 88, 120, 'rgba(0,10,40,.28)', 18); arrow(n.t2, w - 74, 30, 60, '#dfe9ff'); mt(n.d2, w - 44, 128, 26, '#dfe9ff', 'center'); }
-        if (n.prog > 0) { m2.fillStyle = 'rgba(255,255,255,.95)'; m2.fillRect(36, 149, (w - 48) * n.prog, 5); }
+        if (n.t2) { pill(w - 88, 24, 88, 120, LT ? 'rgba(255,255,255,.26)' : 'rgba(0,10,40,.28)', LT ? 26 : 18); arrow(n.t2, w - 74, 30, 60, '#dfe9ff'); mt(n.d2, w - 44, 128, 26, '#dfe9ff', 'center'); }
+        if (n.prog > 0) { m2.fillStyle = 'rgba(255,255,255,.95)'; rr(m2, 44, 146, Math.max(6, (w - 64) * n.prog), 6, 3); m2.fill(); }
         if (n.lanes) { // 어느 차로로 가야 하는지
-          const c = n.lanes.length, cw = Math.min(64, 480 / c), tw = cw * c + 20, x0 = (NAV_W - tw) / 2; pill(x0, 164, tw, 66, 'rgba(12,24,40,.9)', 16);
-          n.lanes.forEach((l, i) => { const x = x0 + 10 + i * cw; if (l.rec) pill(x + 3, 169, cw - 6, 56, '#2f78ff', 12); const a = l.arr.length > 1 ? (l.rec && n.t !== 'S' && l.arr.includes(n.t) ? n.t : l.arr.replace('S', '') || 'S') : l.arr; arrow(ARROW[a] ? a : 'S', x + cw / 2 - 21, 176, 42, l.rec ? '#fff' : '#7f93a6'); });
+          const c = n.lanes.length, cw = Math.min(64, 480 / c), tw = cw * c + 20, x0 = (NAV_W - tw) / 2; pill(x0, 164, tw, 66, TH.pill, LT ? 24 : 16);
+          n.lanes.forEach((l, i) => { const x = x0 + 10 + i * cw; if (l.rec) pill(x + 3, 169, cw - 6, 56, NV[1], LT ? 18 : 12); const a = l.arr.length > 1 ? (l.rec && n.t !== 'S' && l.arr.includes(n.t) ? n.t : l.arr.replace('S', '') || 'S') : l.arr; arrow(ARROW[a] ? a : 'S', x + cw / 2 - 21, 176, 42, l.rec ? '#fff' : LT ? TH.none : '#7f93a6'); });
         }
       }
       let x = 14; const y = NAV_W - 86;
       if (o.limit) { m2.beginPath(); m2.arc(x + 37, y + 36, 37, 0, 7); m2.fillStyle = '#fff'; m2.fill(); m2.lineWidth = 9; m2.strokeStyle = '#e02f2f'; m2.stroke(); mt(String(o.limit), x + 37, y + 50, o.limit > 99 ? 32 : 40, o.over ? '#e02f2f' : '#14202c', 'center', 900); x += 88; }
       if (o.cam) { const s = o.cam.d; m2.font = `900 34px ${F}`; const tw = m2.measureText(s).width + 100; pill(x, y + 6, tw, 60, '#d92d2d', 30); m2.font = `32px ${F}`; m2.textAlign = 'left'; m2.fillStyle = '#fff'; m2.fillText('📷', x + 20, y + 48); mt(s, x + 72, y + 48, 34, '#fff', 'left', 900); x += tw + 10; }
-      if (o.road) { const max = Math.min(420, NW - 14 - x - 40); if (max > 90) { const nm = fit(m2, o.road, max, 30, 800), tw = m2.measureText(nm).width + 36; pill(NW - 14 - tw, y + 10, tw, 54, 'rgba(12,24,40,.86)', 27); m2.fillStyle = '#eaf3fa'; m2.textAlign = 'left'; m2.fillText(nm, NW + 4 - tw, y + 48); } }
+      if (o.road) { const max = Math.min(420, NW - 14 - x - 40); if (max > 90) { const nm = fit(m2, o.road, max, 30, 800), tw = m2.measureText(nm).width + 36; pill(NW - 14 - tw, y + 10, tw, 54, TH.pill, 27); m2.fillStyle = TH.pillFg; m2.textAlign = 'left'; m2.fillText(nm, NW + 4 - tw, y + 48); } }
       if (NW > NAV_W && o.ex) { // 전체 지도: 오른쪽 위에 시각 · 다음 정류장
-        const e = o.ex, ww = 350, x0 = NW - ww - 14; pill(x0, 14, ww, e.stop ? 142 : 78, 'rgba(8,18,30,.88)', 22); mt(e.clock, x0 + ww - 20, 70, 50, '#fff', 'right', 900); if (e.no) { pill(x0 + 16, 28, Math.max(84, m2.measureText(e.no).width * 0.72 + 30), 50, e.color || '#2a63d4', 14); mt(e.no, x0 + 31, 66, 34, '#fff', 'left', 900); }
-        if (e.stop) { m2.textAlign = 'left'; m2.fillStyle = '#ffdb5c'; const nm = fit(m2, e.stop, ww - 40 - (e.dist ? 110 : 0), 34, 900); m2.fillText(nm, x0 + 20, 128); if (e.dist) mt(e.dist, x0 + ww - 20, 128, 28, '#fff', 'right', 900); }
+        const e = o.ex, ww = 350, x0 = NW - ww - 14; pill(x0, 14, ww, e.stop ? 142 : 78, TH.pill, LT ? 30 : 22); mt(e.clock, x0 + ww - 20, 70, 50, TH.pillFg, 'right', 900); if (e.no) { pill(x0 + 16, 28, Math.max(84, m2.measureText(e.no).width * 0.72 + 30), 50, e.color || '#2a63d4', 14); mt(e.no, x0 + 31, 66, 34, '#fff', 'left', 900); }
+        if (e.stop) { m2.textAlign = 'left'; m2.fillStyle = LT ? TH.acc : '#ffdb5c'; const nm = fit(m2, e.stop, ww - 40 - (e.dist ? 110 : 0), 34, 900); m2.fillText(nm, x0 + 20, 128); if (e.dist) mt(e.dist, x0 + ww - 20, 128, 28, TH.pillFg, 'right', 900); }
       }
       upL();
     },
@@ -100,32 +101,41 @@ export function makeBusTablet() {
       }
       const I = d.info, D = d.dest, k = [d.clock, d.no, d.stop, d.msg && d.msg.text, d.dist, D && [D.name, D.rem, D.eta].join(), I && [I.interval, I.front, I.rear, I.term, I.adv].map((o) => (o && typeof o === 'object' ? [o.none, o.at, o.left, Math.round(o.min ?? o.left ?? 0), o.stops, o.st, o.dep, o.t].join() : o)).join('|'), d.temp, d.sky].join('~');
       if (k === key) return false; key = k;
-      g.setTransform(SC, 0, 0, SC, 0, 0); g.textBaseline = 'alphabetic'; bg(); const cx = X0 + CW / 2;
-      if (!I) { // 노선 없이 달릴 때: 큰 시계 + 목적지
-        txt(d.date, cx, 66, 30, '#9fd4ff', 'center'); txt(d.clock, cx, 178, 124, '#fff', 'center', 900); txt(`${d.sky || ''} ${d.temp}°C`, cx, 234, 32, '#cfdde8', 'center');
+      g.setTransform(SC, 0, 0, SC, 0, 0); g.textBaseline = 'alphabetic'; bg(); const cx = X0 + CW / 2, TH = theme(), hr = parseInt(d.clock, 10), night = hr >= 21 || hr < 6;
+      if (!I) { // 노선 없이 달릴 때: 부릉이 + 큰 시계 + 목적지
+        mascot(g, cx, 58, 78, night ? 'sleep' : D ? 'happy' : 'wink'); txt(d.date, cx, 136, 26, TH.light ? TH.soft : TH.info, 'center'); txt(d.clock, cx, 232, 104, TH.fg, 'center', 900); txt(`${d.sky || ''} ${d.temp}°C`, cx, 276, 29, TH.soft, 'center');
         if (D) {
-          card(X0, 268, CW, 262, '#ff9d0a'); txt(T('목적지'), X0 + 38, 318, 30, '#a9bdcd'); wrap(D.name, CW - 60, 40, 2).forEach((l, i) => txt(l, X0 + 38, 370 + i * 48, 40, skin()[5], 'left', 900));
-          txt(D.rem, X0 + 38, 504, 42, '#fff', 'left', 900); txt(`${D.eta} ${T('도착')}`, X0 + CW - 18, 503, 27, '#cfdde8', 'right');
-        } else { card(X0, 300, CW, 130, null); txt(T('운행 노선 없음'), cx, 358, 34, '#cfdde8', 'center'); txt(T('회송 · 자유 운행'), cx, 402, 28, '#8fa6b8', 'center'); }
+          card(X0, 298, CW, 244, TH.warn); txt('📍 ' + T('목적지'), X0 + 36, 344, 27, TH.dim); wrap(D.name, CW - 60, 38, 2).forEach((l, i) => txt(l, X0 + 36, 394 + i * 46, 38, TH.acc, 'left', 900));
+          txt(D.rem, X0 + 36, 518, 40, TH.fg, 'left', 900); txt(`${D.eta} ${T('도착')}`, X0 + CW - 20, 517, 26, TH.soft, 'right');
+        } else { card(X0, 318, CW, 150, null); txt(T('운행 노선 없음'), cx, 384, 34, TH.fg, 'center', 900); txt(T('회송 · 자유 운행'), cx, 428, 27, TH.dim, 'center'); }
         tex.needsUpdate = true; return true;
       }
       // 위: 노선 번호 · 실제 시각
-      g.font = `900 50px ${F}`; const bw = Math.max(92, Math.min(170, g.measureText(d.no).width + 36));
-      g.fillStyle = d.color || '#2a63d4'; rr(g, X0, 18, bw, 70, 18); g.fill(); const hl = g.createLinearGradient(0, 18, 0, 88); hl.addColorStop(0, 'rgba(255,255,255,.28)'); hl.addColorStop(0.5, 'rgba(255,255,255,0)'); g.fillStyle = hl; rr(g, X0, 18, bw, 70, 18); g.fill();
-      g.fillStyle = '#fff'; g.textAlign = 'center'; const no = fit(g, d.no, bw - 20, 50, 900); g.fillText(no, X0 + bw / 2, 71);
-      txt(d.clock, X0 + CW, 80, 70, '#fff', 'right', 900);
-      // 다음 정류장
-      card(X0, 104, CW, 142, skin()[5]); txt(T('다음 정류장'), X0 + 36, 148, 29, '#a9bdcd'); if (d.dist) txt(d.dist, X0 + CW - 20, 150, 36, '#fff', 'right', 900);
-      g.textAlign = 'left'; g.fillStyle = skin()[5]; const nm = fit(g, d.stop || '-', CW - 56, 54, 900); g.fillText(nm, X0 + 36, 218);
-      gapCard(258, '▲ 앞차', I.front);
+      g.font = `900 48px ${F}`; const bw = Math.max(92, Math.min(160, g.measureText(d.no).width + 38));
+      if (TH.shadow) { g.fillStyle = TH.shadow; rr(g, X0 + 2, 24, bw - 4, 70, 26); g.fill(); }
+      g.fillStyle = d.color || '#2a63d4'; rr(g, X0, 18, bw, 70, TH.light ? 26 : 18); g.fill(); const hl = g.createLinearGradient(0, 18, 0, 88); hl.addColorStop(0, 'rgba(255,255,255,.30)'); hl.addColorStop(0.5, 'rgba(255,255,255,0)'); g.fillStyle = hl; rr(g, X0, 18, bw, 70, TH.light ? 26 : 18); g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; const no = fit(g, d.no, bw - 22, 48, 900); g.fillText(no, X0 + bw / 2, 70);
+      txt(d.clock, X0 + CW, 80, 68, TH.fg, 'right', 900);
+      // 다음 정류장: 이름 아래 작은 길 위로 부릉이가 정류장까지 달려가요 (500m 앞부터)
+      const ok = I.front && !I.front.none && !I.front.depot && !I.front.left ? I.front.st : 'ok', mood = d.msg ? 'wow' : ok === 'close' ? 'wow' : ok === 'far' ? 'sad' : night ? 'sleep' : 'happy';
+      card(X0, 104, CW, 146, null); txt('🚏 ' + T('다음 정류장'), X0 + 24, 144, 26, TH.dim); if (d.dist) txt(d.dist, X0 + CW - 22, 146, 32, TH.fg, 'right', 900);
+      g.textAlign = 'left'; g.fillStyle = TH.acc; const nm = fit(g, d.stop || '-', CW - 48, 46, 900); g.fillText(nm, X0 + 24, 191);
+      { const m0 = /([\d.]+)\s*(km|m)/.exec(d.dist || ''), mt0 = m0 ? +m0[1] * (m0[2] === 'km' ? 1000 : 1) : null, pr = mt0 === null ? 0 : Math.max(0, Math.min(1, 1 - mt0 / 500)), x0 = X0 + 40, x1 = X0 + CW - 48, ty = 233;
+        g.fillStyle = TH.track; for (let q = 0; q <= 12; q++) { g.beginPath(); g.arc(x0 + ((x1 - x0) * q) / 12, ty, 3.6, 0, 7); g.fill(); }
+        g.fillStyle = TH.acc; for (let q = 0; q <= 12 * pr; q++) { g.beginPath(); g.arc(x0 + ((x1 - x0) * q) / 12, ty, 3.6, 0, 7); g.fill(); }
+        g.fillStyle = TH.soft; g.fillRect(x1 + 17, ty - 22, 3.5, 34); g.fillStyle = TH.acc; rr(g, x1 + 8, ty - 30, 22, 17, 5); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x1 + 19, ty - 21.5, 4, 0, 7); g.fill(); // 정류장 표지
+        mascot(g, x0 + (x1 - x0) * pr, ty - 9, 31, mood, d.color || TH.acc); }
+      gapCard(262, true, '앞차', I.front);
       const m = d.msg;
-      if (m) { // 배차실 문자: 뒷차 자리까지 크게
-        g.fillStyle = 'rgba(255,190,50,.17)'; rr(g, X0, 374, CW, 168, 22); g.fill(); g.strokeStyle = 'rgba(255,205,90,.5)'; g.lineWidth = 2; g.stroke();
-        txt('📩 ' + T('배차실'), X0 + 22, 414, 28, '#ffcf6a'); wrap(m.text, CW - 44, 32, 3).forEach((l, i) => txt(l, X0 + 22, 454 + i * 38, 32, '#ffedc0'));
+      if (m) { // 배차실 문자: 뒷차 자리까지 크게 — 말풍선
+        const bx = X0, byy = 378, bh = 164; if (TH.shadow) { g.fillStyle = TH.shadow; rr(g, bx + 2, byy + 7, CW - 4, bh, 26); g.fill(); }
+        g.fillStyle = TH.light ? '#fff6d6' : 'rgba(255,190,50,.17)'; rr(g, bx, byy, CW, bh, 26); g.fill(); g.beginPath(); g.moveTo(bx + 46, byy + 2); g.lineTo(bx + 62, byy - 14); g.lineTo(bx + 80, byy + 2); g.closePath(); g.fill();
+        if (!TH.light) { g.strokeStyle = 'rgba(255,205,90,.5)'; g.lineWidth = 2; rr(g, bx, byy, CW, bh, 26); g.stroke(); }
+        txt('📩 ' + T('배차실'), bx + 22, byy + 40, 27, TH.light ? '#d98a00' : '#ffcf6a', 'left', 900); wrap(m.text, CW - 44, 31, 3).forEach((l, i) => txt(l, bx + 22, byy + 80 + i * 37, 31, TH.light ? TH.fg : '#ffedc0'));
       } else {
-        gapCard(374, I.term ? '▼ 다음 차' : '▼ 뒷차', I.rear);
-        const foot = I.term ? [`${I.term.dep} ${T('출발')} · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + T('분 뒤') : I.term.left > -2 ? T('지금 출발') : Math.round(-I.term.left) + T('분 늦음')}`, I.term.left < -2 ? '#ff9a8a' : '#a9d5ff', 'rgba(90,150,255,.2)'] : I.adv ? [I.adv.t.replace(/<[^>]+>/g, ''), I.adv.k === 'slow' ? '#ffcf7a' : I.adv.k === 'hurry' ? '#ff9a8a' : '#8ff0c0', 'rgba(255,255,255,.08)'] : [`${T('배차 간격')} ${I.interval}${T('분')}`, '#b4c6d4', 'rgba(255,255,255,.06)'];
-        g.fillStyle = foot[2]; rr(g, X0, 490, CW, 54, 18); g.fill(); g.textAlign = 'center'; g.fillStyle = foot[1]; const ft = fit(g, foot[0], CW - 24, 32, 800); g.fillText(ft, cx, 528);
+        gapCard(376, false, I.term ? '다음 차' : '뒷차', I.rear);
+        const foot = I.term ? [`${I.term.dep} ${T('출발')} · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + T('분 뒤') : I.term.left > -2 ? T('지금 출발') : Math.round(-I.term.left) + T('분 늦음')}`, I.term.left < -2 ? TH.bad : TH.light ? TH.info : '#a9d5ff'] : I.adv ? [I.adv.t.replace(/<[^>]+>/g, ''), I.adv.k === 'slow' ? (TH.light ? '#d98a00' : '#ffcf7a') : I.adv.k === 'hurry' ? TH.bad : TH.light ? '#12a36f' : '#8ff0c0'] : [`${T('배차 간격')} ${I.interval}${T('분')}`, TH.light ? TH.soft : '#b4c6d4'];
+        g.fillStyle = TH.light ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.07)'; rr(g, X0, 492, CW, 52, 26); g.fill(); g.textAlign = 'center'; g.fillStyle = foot[1]; const ft = fit(g, foot[0], CW - 28, 30, 800); g.fillText(ft, cx, 528);
       }
       tex.needsUpdate = true; return true;
     },

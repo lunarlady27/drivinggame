@@ -596,7 +596,7 @@ export function makeBusCluster(ev, cfg = {}) {
   // 📹 카메라 자리 (디지털 계기판만): 왼쪽 큰 계기 자리 · 오른쪽 큰 계기 자리. 바늘식은 없음
   const cam = NK ? { L: [0.014, 0.05, 0.352, 0.9], R: [0.648, 0.05, 0.986, 0.9], rev: [[0.014, 0.05, 0.262, 0.9], [0.272, 0.05, 0.986, 0.9]] } : TH.digital || FLAT ? { L: [0.014, 0.085, LAYN === 'big' ? 0.335 : 0.372, 0.905], R: [LAYN === 'big' ? 0.7 : 0.628, 0.085, 0.986, 0.905], rev: [[0.014, 0.085, 0.262, 0.905], [0.272, 0.085, 0.986, 0.905]] } : null;
   return {
-    mat, tex, cam, camCol: NK ? neoAcc(cfg) : cam ? TH.needle : null,
+    mat, tex, cam, camCol: NK ? neoAcc(cfg) : cam ? TH.needle : null, around: NK === 'lane', // (앞길 그림 계기판만 둘레 차를 받아요)
     draw(s) {
       const now = performance.now(), dt = Math.min(0.5, (now - st.last) / 1000); st.last = now;
       if (s.airReset) { st.air1 = 4.6; st.air2 = 4.4; }
@@ -621,7 +621,7 @@ export function makeBusCluster(ev, cfg = {}) {
       if (!neo) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(face, 0, 0); g.setTransform(SC, 0, 0, SC, 0, 0); }
       if (neo) {
         // 바뀐 게 없으면 다시 안 그려요 (그림을 그래픽 장치로 보내는 일이 태블릿에서 꽤 무거움)
-        const q = [s.off ? 1 : 0, s.off ? 0 : Math.round(st.spdN * 2), Math.round(st.rpmN * 3), Math.round(st.fN), Math.round(st.tN), Math.round(st.a1N * 10), Math.round(st.a2N * 10), st.trip.toFixed(1), NK === 'lane' ? Math.round(st.odo * 1000) : 0, s.gear, s.stop, s.limit, s.cam, Math.floor((s.hour ?? 0) * 60), +!!s.blinkL + 2 * !!s.blinkR + 4 * !!s.lights + 8 * !!s.park + 16 * !!s.doorF + 32 * !!s.doorR + 64 * !!s.bell + 128 * !!s.kneel + 256 * !!s.ret + 512 * !!s.cruise + 1024 * ((s.brake || 0) > 0.15) + 2048 * !!s.belt].join('|');
+        const q = [s.off ? 1 : 0, s.off ? 0 : Math.round(st.spdN * 2), Math.round(st.rpmN * 3), Math.round(st.fN), Math.round(st.tN), Math.round(st.a1N * 10), Math.round(st.a2N * 10), st.trip.toFixed(1), NK === 'lane' ? Math.round(st.odo * 1000) : 0, NK === 'lane' && s.around ? s.around.reduce((h, v) => (h * 31 + Math.round(v * 2)) | 0, 7) + (s.lanes ? s.lanes.join('') : '') : 0, s.gear, s.stop, s.limit, s.cam, Math.floor((s.hour ?? 0) * 60), +!!s.blinkL + 2 * !!s.blinkR + 4 * !!s.lights + 8 * !!s.park + 16 * !!s.doorF + 32 * !!s.doorR + 64 * !!s.bell + 128 * !!s.kneel + 256 * !!s.ret + 512 * !!s.cruise + 1024 * ((s.brake || 0) > 0.15) + 2048 * !!s.belt].join('|');
         if (q === st.key && !s.noTex) return; st.key = q; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(face, 0, 0); g.setTransform(SC, 0, 0, SC, 0, 0);
         if (s.off) { g.fillStyle = '#030406'; g.fillRect(0, 0, W, H); } else neo(g, st, s); if (!s.noTex) tex.needsUpdate = true; return; }
       // ── 바늘

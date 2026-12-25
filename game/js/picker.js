@@ -28,7 +28,7 @@ function render() {
     <h4>왼쪽 화면</h4>${chips('l', VIEWS.filter((v) => v[3]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full ? '' : L.l)}
     <h4>오른쪽 화면</h4>${chips('r', VIEWS.filter((v) => v[4]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full ? '' : L.r)}
     <h4>화면 전체에 하나만</h4>${chips('f', VIEWS.filter((v) => v[5]).map((v) => [v[0], `${v[2]} ${v[1]}`]), L.full)}
-    <h4>화면 색</h4>${chips('skin', Object.entries(SKINS).map(([k, m]) => [k, `${dot(m[1], m[5])}${m[0]}`]), S.settings.tabSkin || 'navy')}
+    <h4>화면 색</h4>${chips('skin', Object.entries(SKINS).map(([k, m]) => [k, `${dot(m[1], m[5])}${m[0]}`]), S.settings.tabSkin || 'cute')}
     <h4>태블릿 모양</h4>${chips('pos', [['', '이 버스 그대로', mountName(api.busId)], ...Object.entries(MOUNTS).map(([k, m]) => [k, m.n])], S.settings.tabPos || '')}
     <h4>테두리 색</h4>${chips('col', TAB_COL.map(([k, n, c]) => [k, `${dot(c)}${n}`]), S.settings.tabCol || '')}
     <h4>태블릿 크기</h4>${chips('size', [[0.85, '작게'], [1, '보통'], [1.15, '크게']], S.settings.tabSize || 1)}

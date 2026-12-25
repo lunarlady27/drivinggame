@@ -687,6 +687,17 @@ function cfgFx(P, dt) {
   if (sim.cfg.nitro && G.frame % 6 === 0) { const b = $('#pedal-nos'); if (b) { b.style.setProperty('--nos', Math.round(sim.nitroTank * 100) + '%'); b.classList.toggle('on', sim.nitroOn); } }
 }
 // 🛟 자율주행이 오래 꼼짝 못 할 때 (사고로 엉킨 차 · 모퉁이에 낀 버스): 먼저 둘레 차를 비키게 하고, 그래도 안 되면 노선 차로 가운데로 옮겨요
+// 📟 '앞길 그림' 계기판에 보낼 둘레 차: 내 차 기준 [옆(오른쪽 +), 앞뒤(앞 +), 길이, 너비, 내 방향 속도, 표시] × 대수 · 차로 [왼쪽 수, 오른쪽 수, 일방통행]
+function dashAround(P, sim) {
+  const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading), out = [], py = P.y || 0;
+  const add = (o, len, wid, v, ofx, ofz, tall, brk) => { if (out.length >= 96 || o.x === undefined) return; const dx = o.x - sim.x, dz = o.z - sim.z, al = dx * fx + dz * fz; if (al > 98 || al < -20) return; const lat = -dx * fz + dz * fx; if (Math.abs(lat) > 6.3) return; const hd = ofx * fx + ofz * fz; out.push(lat, al, len || 4.5, wid || 1.9, (v || 0) * hd, (tall ? 1 : 0) | (hd < -0.45 ? 2 : Math.abs(hd) < 0.45 ? 4 : 0) | (brk ? 8 : 0)); };
+  for (const a of traffic.cars) { if (!a.active || Math.abs((a.y || 0) - py) > 3) continue; add(a, a.len, a.wid, a.v, a.fx, a.fz, a.isBus || a.len > 7, a.braking && a.v > 0.5); }
+  const m = G.mission; if (m && m.obst) for (const q of m.obst) add(q, q.len, q.wid, 0, q.fx ?? fx, q.fz ?? fz, false, false);
+  try { if (mp.active) for (const q of mp.agents()) add(q, q.len, q.wid, q.v, q.fx ?? Math.sin(q.heading || 0), q.fz ?? Math.cos(q.heading || 0), (q.len || 0) > 7, false); } catch (e) { /* 무시 */ }
+  const r = G.road, L = r && r.link; let lanes = [0, 0, 1];
+  if (L && r.lane !== undefined) { const same = L.dir.x * fx + L.dir.z * fz >= 0, k = Math.max(0, Math.min(L.n - 1, r.lane)); lanes = same ? [k, L.n - 1 - k, L.edge.oneway ? 1 : 0] : [L.n - 1 - k, k, 1]; }
+  return { around: out, lanes };
+}
 function unstick(dt, P, sim) {
   const k = G.stk || (G.stk = { x: sim.x, z: sim.z, t: 0, c: 0 }), m = G.mission, ld = autod.lead, w = ld && ld.who;
   if (Math.hypot(sim.x - k.x, sim.z - k.z) > 26 || (m && m.state && m.state !== 'drive' && m.state !== 'home')) { k.x = sim.x; k.z = sim.z; k.t = k.c = k.w = 0; return; } // (회송 길에서 끼었을 때도 풀어 줘요)
@@ -2195,7 +2206,7 @@ function updatePlay(dt) {
       info: I || null, no: R ? String(R.region && R.name ? R.name : R.id) : '', color: R && R.color, stop: !I ? '' : M.home ? '🅿️ ' + M.home.name : M.stop ? M.stop.name : ns ? ns.st.name : '-',
       dist: far === null || far < 0 ? '' : far < 1000 ? Math.round(far / 10) * 10 + 'm' : (far / 1000).toFixed(1) + 'km', msg: M && M.disp && M.t - M.disp.t < 40 ? M.disp : null,
       dest: !I && G.navInfo ? { name: G.navInfo.dest.name, rem: fmtDist(G.navInfo.remain), eta: (() => { const t = (h + G.navInfo.tRemain / 3600) % 24; return `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`; })() } : null,
-    }, tb = P.obj.tablet; if (tb.setMount) tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1, S.settings.tabCol || ''); setSkin(S.settings.tabSkin); tb.setLayout(S.settings.tab); { const bt = busTab(), cl = document.body.classList; cl.toggle('btab', bt); cl.toggle('mt-hang', bt && tb.mount === 'hang'); cl.toggle('mt-tall', bt && tb.mount === 'tall'); } tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
+    }, tb = P.obj.tablet; if (tb.setMount) tb.setMount(S.settings.tabPos || '', +S.settings.tabSize || 1, S.settings.tabCol || ''); if (!S.settings.tabCute) { S.settings.tabCute = 1; S.settings.tabSkin = 'cute'; } /* 귀여운 밝은 화면이 새 기본 (한 번만 바꿔 드려요 — 고르기 판에서 예전 어두운 색으로 되돌릴 수 있어요) */ if (setSkin(S.settings.tabSkin) && tb.redo) tb.redo(); tb.setLayout(S.settings.tab); { const bt = busTab(), cl = document.body.classList; cl.toggle('btab', bt); cl.toggle('mt-hang', bt && tb.mount === 'hang'); cl.toggle('mt-tall', bt && tb.mount === 'tall'); } tabExtra(td, tb.lay, P); G.td = td; tb.draw(td); if (tb.lay.l !== 'around') tb.left(td);
   }
   if (P.obj.tablet && !P.onFoot && P.obj.tablet.lay.l === 'around' && G.frame % (Q === 'low' ? 5 : 3) === 2 && G.td) { G.td.around = aroundData(P); P.obj.tablet.left(G.td); }
   W.refY = P.onFoot ? undefined : P.y; sim.py = P.y; // 여러 층 고가에서 지금 높이 기준
@@ -2882,7 +2893,7 @@ function syncPlayerModel(dt, blinkOn = false) {
   const dashHiOn = dashHi.style.display === 'block';
   const dashDrv = CAMS[G.camMode][0] === 'driver'; // 운전석 시점: 바늘이 부드럽게 움직이게 자주 그림 (다른 시점은 가끔)
   if (o.dash && G.frame % (dashHiOn ? 2 : dashDrv ? (Q === 'low' ? 3 : 2) : Q === 'low' ? 12 : 5) === (dashDrv && Q === 'low' && !dashHiOn ? 1 : 0)) {
-    o.dash.draw({ cam: G.dashCam, kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine });
+    o.dash.draw({ cam: G.dashCam, kneel: (o.kneel || 0) > 0.3, kmh: sim.kmh, rpm: sim.rpm, gear: sim.manual ? (sim.mg === -1 ? 'R' : sim.mg === 0 ? 'N' : String(sim.mg)) : P.gearMode !== 'auto' ? P.gearMode : sim.ev ? (sim.gear === 'R' ? 'R' : sim.kmh < 0.5 && G.thrIn < 0.05 ? 'N' : 'D') : sim.gear === 'R' ? 'R' : 'D' + sim.gearN, fuel: P.own.fuel, ev: P.spec.ev, power: G.thrIn, blinkL: bl, blinkR: br, lights: P.lights, park: key('Space') || P.park, doorF: o.doors[0]?.t > 0.05, doorR: o.doors[1]?.t > 0.05, bell: P.bell, brake: G.brkIn || 0, belt: true, limit: G.road && G.road.limit, hour: env.hour, stop: G.mission && G.mission.stop ? G.mission.stop.name : '', cruise: autod.on ? autod.set : 0, retarder: (G.brkIn || 0) > 0.15 && sim.kmh > 8, outTemp: { snow: -3, rain: 14, storm: 15, fog: 12 }[env.weather] ?? (8 + 10 * env.dayF), gap: G.mission && G.mission.gap ? G.mission.gap.info : null, noTex: dashHiOn, sweep: G.sweepT > 0 ? Math.sin(Math.PI * (1 - G.sweepT / 1.6)) : 0, airReset: G.airReset ? (G.airReset = false, true) : false, ret: P.retarder || 0, off: !P.engine, len: P.len, wid: P.wid, ...(o.dash.around ? dashAround(P, sim) : null) });
     if (G.sweepT > 0) G.sweepT -= dt;
   }
   // 작은 화면: 왼쪽 내비 카드가 미션 카드를 가리면 미션 카드를 내비 카드 오른쪽으로
