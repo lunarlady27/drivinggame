@@ -1,7 +1,6 @@
 // 🚏 버스 위치 패널 (BIS) — 노선 지도 위 모든 버스 · 정류장 노선도 · 앞차/뒷차 · 도착 예정
 const T = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const V_AVG = 5.6;
 
 export class BisPanel {
   constructor() {
@@ -70,11 +69,11 @@ export class BisPanel {
     this.el.querySelector('.bis-list').innerHTML = rows.map((o) => {
       if (o.kind === 'stop') {
         const next = ns && o.st === ns.st;
-        return `<div class="bl stop ${o.r < 0 ? 'past' : ''} ${next ? 'next' : ''}"><i style="border-color:${R.color}"></i><span>${esc(T(o.st.name))}</span><em>${o.r > 0 ? Math.max(1, Math.round(o.r / V_AVG / 60)) + T('분') : T('지남')}${o.st.waiting ? ` · 🧍${o.st.waiting}` : ''}</em></div>`;
+        return `<div class="bl stop ${o.r < 0 ? 'past' : ''} ${next ? 'next' : ''}"><i style="border-color:${R.color}"></i><span>${esc(T(o.st.name))}</span><em>${o.r > 0 ? Math.max(1, Math.round(o.r / (gap.V || 5.6) / 60)) + T('분') : T('지남')}${o.st.waiting ? ` · 🧍${o.st.waiting}` : ''}</em></div>`;
       }
       if (o.kind === 'me') return `<div class="bl me"><i>🚌</i><span>${T('내 버스')}</span><em>${Math.round(sim.kmh)} km/h</em></div>`;
       const b = o.b, lab = b.rel === 'front' ? T('앞차') : b.rel === 'rear' ? T('뒷차') : T('배차 버스');
-      return `<div class="bl bus ${b.rel}"><i>🚌</i><span>${lab}</span><em>${o.far !== undefined ? (o.far > 0 ? '+' : '') + o.far : (o.r > 0 ? '+' : '') + Math.round(o.r / V_AVG / 60)}${T('분')}${b.real ? ' 📡' : ''}</em></div>`;
+      return `<div class="bl bus ${b.rel}"><i>🚌</i><span>${lab}</span><em>${o.far !== undefined ? (o.far > 0 ? '+' : '') + o.far : (o.r > 0 ? '+' : '') + Math.round(o.r / (gap.V || 5.6) / 60)}${T('분')}${b.real ? ' 📡' : ''}</em></div>`;
     }).join('');
   }
 }

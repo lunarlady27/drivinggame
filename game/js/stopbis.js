@@ -37,7 +37,7 @@ export class StopBis {
         if (so) {
           let best = 1e9;
           for (const b of [{ d: gap.my, me: true }, ...gap.fleet()]) { const d = ((so.pos - b.d) % tot + tot) % tot; if (d < best) { best = d; } }
-          min = best / 5.6 / 60;
+          min = best / (gap.V || 5.6) / 60;
         }
       }
       if (min === undefined) { const ph = hash(st.name + id) * iv; min = iv - ((simT / 60 + ph) % iv); }

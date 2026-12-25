@@ -780,14 +780,15 @@ function action(code) {
   switch (code) {
     case 'KeyO': toggleAssist(1); break;
     case 'KeyU': toggleAssist(2); break;
-    case 'Equal': case 'NumpadAdd': case 'BracketRight': if (autod.on) { autod.adjust(code === 'BracketRight' ? 1 : 5); assistToast(); } break;
-    case 'Minus': case 'NumpadSubtract': case 'BracketLeft': if (autod.on) { autod.adjust(code === 'BracketLeft' ? -1 : -5); assistToast(); } break;
+    case 'Equal': case 'NumpadAdd': case 'BracketRight': if (autod.on) { autod.adjust(code === 'BracketRight' ? 1 : 5); assistToast(); } else kbKeepAdjust(code === 'BracketRight' ? 1 : 5); break;
+    case 'Minus': case 'NumpadSubtract': case 'BracketLeft': if (autod.on) { autod.adjust(code === 'BracketLeft' ? -1 : -5); assistToast(); } else kbKeepAdjust(code === 'BracketLeft' ? -1 : -5); break;
+    case 'Digit6': case 'Numpad6': kbKeepToggle(); break;
     case 'KeyT': if (autod.on) { autod.cycleGap(); assistToast(); } break;
     case 'KeyC': G.camMode = (G.camMode + 1) % CAMS.length; if (CAMS[G.camMode][0] === 'svm' && !hasOpt(P.own, 'svm')) G.camMode = (G.camMode + 1) % CAMS.length; G.lookYaw = 0; G.lookPitch = 0; if (CAMS[G.camMode][0] === 'free') { G.free.pos.copy(camera.position); G.free.yaw = P.sim.heading; G.free.pitch = -0.15; } toast('📷 ' + CAMS[G.camMode][1], 'info', 1200); break;
     case 'KeyL': P.lights = !P.lights; toast(P.lights ? '💡 전조등 켜짐' : '전조등 꺼짐', 'info', 1000); break;
     case 'KeyZ': case 'Comma': P.hazard = false; P.blink = P.blink === -1 ? 0 : -1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === -1) { autod.requestLane(-1); toast('↖ 왼쪽 차로로 바꿀게요', 'info', 1200); } break;
     case 'KeyX': case 'Period': P.hazard = false; P.blink = P.blink === 1 ? 0 : 1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === 1) { autod.requestLane(1); toast('↗ 오른쪽 차로로 바꿀게요', 'info', 1200); } break;
-    case 'KeyY': if (autod.on) { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도 자동 맞춤 켜짐 (구간마다 속도를 바꿔요)' : '제한속도 자동 맞춤 꺼짐 — +/-로 속도를 정해요', 'info', 1800); } break;
+    case 'KeyY': if (autod.on) { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도 자동 맞춤 켜짐 (구간마다 속도를 바꿔요)' : '제한속도 자동 맞춤 꺼짐 — +/-로 속도를 정해요', 'info', 1800); } else kbKeepAuto(); break;
     case 'KeyV': P.hazard = !P.hazard; break;
     case 'KeyK': P.wiperManual = true; P.wiper = (P.wiper + 1) % 4; toast(['와이퍼 끔', '와이퍼 간헐 (INT)', '와이퍼 1단 (LO)', '와이퍼 2단 (HI)'][P.wiper], 'info', 1000); break;
     case 'KeyQ': if (P.spec.type === 'bus' && !P.spec.ev) { P.retarder = ((P.retarder || 0) + 1) % 5; toast(P.retarder ? `🛑 리타더 ${P.retarder}단 — 발을 떼면 엔진 쪽에서 감속해요` : '리타더 끔', 'info', 1200); retUI(); } break;
@@ -1100,12 +1101,15 @@ function vmaxPanelHtml(cls = '') {
     <div class="vm-chips">${[[1, '켜기 (부딪히기 전에 알아서 멈춤)'], [0, '끄기']].map(([k, n]) => `<button data-aeb="${k}" class="${(S.settings.aeb === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     ${G.P && G.P.spec.type !== 'bus' ? `<div class="vm-head" style="margin-top:8px"><b>🛞 긴급 조향 (부딪힐 것 같으면 핸들이 꺾여 피함)</b><span>${!hasOpt(G.P.own, 'esa') ? '옵션 없음' : S.settings.esa === false ? '꺼짐' : '켜짐'}</span></div>
     <div class="vm-chips">${hasOpt(G.P.own, 'esa') ? [[1, '켜기'], [0, '끄기']].map(([k, n]) => `<button data-esa="${k}" class="${(S.settings.esa === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('') : '<small>차고 → 옵션에서 「긴급 조향 보조」를 달면 쓸 수 있어요</small>'}</div>` : ''}
+    <div class="vm-head" style="margin-top:8px"><b>⌨️ 키보드 속도 지킴 (W를 계속 눌러도 제한속도까지만)</b><span>6번 키 · −/+ 느리게 · 빠르게</span></div>
+    <div class="vm-chips">${[['', '버스 노선 운행 때만'], ['1', '늘 켜기'], ['0', '끄기 (누르는 만큼 달림)']].map(([k, n]) => `<button data-kbk="${k}" class="${(S.settings.kbKeep && S.settings.kbKeep.on != null ? (S.settings.kbKeep.on ? '1' : '0') : '') === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <div class="vm-head" style="margin-top:8px"><b>⛰️ 땅 높낮이 (광주)</b><span>${S.settings.terrain === false ? '평평하게' : '실제처럼'}</span></div>
     <div class="vm-chips">${[[1, '실제처럼 (언덕 · 산)'], [0, '평평하게 (예전처럼)']].map(([k, n]) => `<button data-terr="${k}" class="${(S.settings.terrain === false ? 0 : 1) === k ? 'sel' : ''}">${n}</button>`).join('')}</div>
     <small class="muted">지금 차: 최고 <b data-vmcur>${app.curVmax ? app.curVmax() : '-'}</b>km/h · 바꾸면 바로 적용돼요 (힘이 모자라면 그만큼 힘도 올려요)</small></div>`;
 }
 function bindVmax(root) {
   root.querySelectorAll('[data-aeb]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.aeb = b.dataset.aeb === '1'; save(); toast(S.settings.aeb ? '🛡️ 충돌방지 켜짐' : '충돌방지 꺼짐 — 조심해서 운전하세요', 'info', 1800); root.querySelectorAll('[data-aeb]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  root.querySelectorAll('[data-kbk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const K = kbKeep(); if (b.dataset.kbk === '') delete K.on; else K.on = b.dataset.kbk === '1'; save(); kbChip(); toast(b.dataset.kbk === '0' ? '⌨️ 속도 지킴 꺼짐 — W를 누르는 만큼 달려요' : `⌨️ 속도 지킴 ${b.dataset.kbk === '1' ? '늘 켜짐' : '버스 노선 운행 때만'} — W를 계속 눌러도 제한속도까지만 (−/+ 로 느리게 · 빠르게, Shift+W 살살)`, 'info', 2600); root.querySelectorAll('[data-kbk]').forEach((x) => x.classList.toggle('sel', x === b)); });
   root.querySelectorAll('[data-esa]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.esa = b.dataset.esa === '1'; save(); toast(S.settings.esa ? '🛞 긴급 조향 켜짐' : '긴급 조향 꺼짐', 'info', 1500); root.querySelectorAll('[data-esa]').forEach((x) => x.classList.toggle('sel', x === b)); });
   root.querySelectorAll('[data-terr]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const on = b.dataset.terr === '1'; if ((S.settings.terrain !== false) === on) return; S.settings.terrain = on; save(); toast(on ? '⛰️ 땅 높낮이를 실제처럼 — 게임을 다시 불러와요' : '땅을 평평하게 — 게임을 다시 불러와요', 'info', 2500); setTimeout(() => location.reload(), 900); });
   root.querySelectorAll('[data-brk]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); S.settings.brakeMul = +b.dataset.brk; globalThis.__brakeMul = S.settings.brakeMul; save(); root.querySelectorAll('[data-brk]').forEach((x) => x.classList.toggle('sel', x === b)); root.querySelectorAll('[data-brk-v]').forEach((x) => x.textContent = Math.round(S.settings.brakeMul * 100) + '%'); toast('🛑 브레이크 ' + b.textContent + ' (' + Math.round(S.settings.brakeMul * 100) + '%)', 'info', 1400); });
@@ -1488,6 +1492,37 @@ async function doTrip(hub, trip) {
 const adminInf = () => isAdmin() && !(S.gm && S.gm.unlimited === false) && (!storyOn() || !(S.gm && S.gm.storyInf === false)); // 👑 관리자 무제한 머니
 function moneyTxt() { return adminInf() ? '♾️ 무제한' : won(S.money); }
 function refreshMoneyHud() { const el = $('#money'); if (el) el.textContent = moneyTxt(); }
+// ---- ⌨️ 키보드 운전 (PC): 속도 지킴 · 살살 밟기 ----
+// 키보드는 '밟거나 떼거나' 뿐이라 천천히 가기가 어려워요.
+//   속도 지킴: W를 계속 눌러도 그 길의 제한속도(−/+ 로 '제한속도보다 5 느리게 · 빠르게')까지만 가고 그 속도를 지켜요.  6: 켜기/끄기 · Y: 제한속도 그대로
+//             (한 번도 안 정했으면 버스 노선 운행 때만 켜져 있어요 — 6번으로 한 번 정하면 그 뒤로는 정한 대로)
+//   살살 밟기: Shift 를 누른 채 W · S 를 밟으면 조금만 밟아요.  버스는 W만 눌러도 출발을 부드럽게 (누르고 있으면 점점 깊이)
+//   터치 페달 · 게임패드 · 레이싱 휠은 밟는 깊이를 조절할 수 있으니 그대로예요.
+const kbKeep = () => S.settings.kbKeep || (S.settings.kbKeep = { ofs: 0 });
+const kbKeepOn = () => { const K = S.settings.kbKeep, P = G.P; return K && K.on != null ? !!K.on : !!(P && P.spec.type === 'bus' && G.mission && G.mission.route); };
+// 지킬 속도 = 그 길의 제한속도 + 내가 정한 차이 (−/+ 로 5씩: '제한속도보다 10 느리게'처럼 — 길이 바뀌어도 그대로 따라가요)
+function kbKeepTarget() { return clamp((G.kbL ? G.kbL.v : (G.road && G.road.limit) || 30) + (+kbKeep().ofs || 0), 10, 160); }
+// 지금 길의 제한속도 (교차로를 지날 때 옆길 표지가 잠깐 잡혀도 브레이크를 밟지 않게: 낮아질 땐 0.7초, 높아질 땐 0.3초 이어져야 바꿔요)
+function kbLimit(dt) {
+  const lim = (G.road && G.road.limit) || 30, q = G.kbL || (G.kbL = { v: lim, c: lim, t: 0 });
+  if (lim === q.v) { q.c = lim; q.t = 0; } else { if (lim !== q.c) { q.c = lim; q.t = 0; } q.t += dt; if (q.t > (lim < q.v ? 0.7 : 0.3)) { q.v = lim; q.t = 0; } }
+  return q.v;
+}
+const kbOfsTxt = (o) => (o ? `제한속도보다 ${Math.abs(o)} ${o < 0 ? '느리게' : '빠르게'}` : '제한속도 그대로');
+function kbKeepToast() {
+  const o = +kbKeep().ofs || 0, on = kbKeepOn();
+  toast(on ? `⌨️ 속도 지킴 <b>${Math.round(kbKeepTarget())}km/h</b> (${kbOfsTxt(o)}) — W를 계속 눌러도 여기까지만 가요${o > 10 ? ' · 10 넘게 빠르면 과속이에요' : ''} · −/+: 느리게 · 빠르게${o ? ' · Y: 제한속도 그대로' : ''} · 6: 끄기` : '⌨️ 속도 지킴 꺼짐 — W를 누르는 만큼 달려요 (6: 다시 켜기 · Shift+W: 살살 밟기)', 'info', on ? 3400 : 2400);
+  G.kbTold = true; kbChip(); saveSoon();
+}
+function kbKeepToggle() { const P = G.P; if (!P || P.onFoot) return; kbKeep().on = !kbKeepOn(); G.kbUsed = true; kbKeepToast(); }
+function kbKeepAdjust(d) { const P = G.P; if (!P || P.onFoot) return; const K = kbKeep(); K.ofs = clamp((+K.ofs || 0) + d, -50, 60); K.on = true; G.kbUsed = true; kbKeepToast(); }
+function kbKeepAuto() { const P = G.P; if (!P || P.onFoot) return; const K = kbKeep(); K.ofs = 0; K.on = true; G.kbUsed = true; kbKeepToast(); }
+function kbChip() {
+  const el = $('#kbchip'); if (!el) return;
+  const on = !!(G.kbUsed && G.P && !G.P.onFoot && !autod.on && kbKeepOn()), o = +kbKeep().ofs || 0;
+  const html = on ? `⌨️ 속도 지킴 <b>${Math.round(kbKeepTarget())}</b>km/h <em>${o ? '제한속도' + (o > 0 ? '+' : '−') + Math.abs(o) : '제한속도'} · −/+ · 6: 끄기</em>` : '';
+  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; el.classList.toggle('hidden', !on); }
+}
 // ---- 운전 보조 켜고 끄기 ----
 function toggleAssist(mode) {
   const P = G.P;
@@ -2279,6 +2314,33 @@ function updatePlay(dt) {
   const pa = G.pedalAmt || {};
   let thrT = uThr ? (G.touch.KeyW && !G.keys.KeyW && !G.keys.ArrowUp ? pa.KeyW ?? 1 : 1) : 0, brkT = uBrk ? (G.touch.KeyS && !G.keys.KeyS && !G.keys.ArrowDown ? pa.KeyS ?? 1 : 1) : 0;
   if (ad && !uThr) { thrT = ad.throttle; brkT = ad.brake; }
+  // ⌨️ 키보드 페달 (터치 · 게임패드 · 진짜 페달은 깊이를 조절할 수 있으니 그대로)
+  if (control && !P.onFoot && !ad) {
+    const kbW = uThr && (G.keys.KeyW || G.keys.ArrowUp), kbS = uBrk && (G.keys.KeyS || G.keys.ArrowDown), soft = !sim.manual && !!G.keys.ShiftLeft;
+    if (kbW || kbS) { G.kbUsed = true; G.kbT = G.simT; }
+    G.kbWt = kbW ? (G.kbWt || 0) + dt : 0;
+    kbLimit(dt);
+    if (kbW && P.spec.type === 'bus') {
+      // 버스: 출발은 부드럽게 (손님이 휘청이지 않을 만큼만) — 누르고 있으면 점점 깊이, 속도가 붙으면 끝까지 밟아요
+      const aFull = Math.min(9.81 * 0.85 * sim.gripBase, sim.power / Math.max(Math.abs(sim.vl), 2.2) / sim.mass) * powerMul(P.own);
+      thrT = Math.min(thrT, clamp(0.3 + 0.25 * G.kbWt + sim.kmh / 40, 0.3, clamp(3.1 / Math.max(aFull, 0.1), 0.3, 1)));
+    }
+    if (kbW && soft) thrT = Math.min(thrT, 0.36); // Shift + W: 살살
+    if (kbS && soft && sim.vl > 0.4) brkT = Math.min(brkT, 0.36); // Shift + S: 살살 브레이크
+    const tell = (t) => { if ((S.settings.kbHint || 0) < 4) { S.settings.kbHint = (S.settings.kbHint || 0) + 1; saveSoon(); toast(t, 'info', 7000); } };
+    if (kbW && kbKeepOn() && (P.gearMode === 'auto' || P.gearMode === 'D') && sim.gear !== 'R') {
+      // 속도 지킴: 정한 속도 가까이에서 발을 살살 떼고, 넘으면(내리막 · 제한속도가 낮아진 곳) 살짝 잡아 줘요
+      const e = kbKeepTarget() - sim.kmh; // 모자란 속도 (km/h)
+      G.kbI = e > 6 ? 0 : clamp((G.kbI || 0) + e * dt * (e < 0 ? 0.2 : 0.07), 0, 0.6); // 오르막에서도 딱 그 속도가 되게 조금씩 더 밟아요
+      thrT = Math.min(thrT, clamp(e / 6 + G.kbI, 0, 1));
+      if (e < -4) brkT = Math.max(brkT, Math.min(0.32, (-e - 4) / 22));
+      if (e < 4 && !G.kbTold) { G.kbTold = true; tell('⌨️ <b>속도 지킴</b>: W를 계속 눌러도 제한속도까지만 가요 · <b>−/+</b> 더 느리게 · 빠르게 · <b>6</b> 끄기 · <b>Shift+W</b> 살살 밟기'); }
+    } else {
+      G.kbI = 0;
+      // 속도 지킴을 꺼 둔 채 키보드로 너무 빨라지면 천천히 가는 법을 알려 줘요 (처음 몇 번만)
+      if (kbW && !soft && !G.kbTold && G.road && G.road.limit && sim.kmh > G.road.limit + 12) { G.kbTold = true; tell('⌨️ 키보드로 천천히 가기: <b>6</b>번 = 속도 지킴 (W를 계속 눌러도 제한속도까지만) · <b>−/+</b> = 더 느리게 · 빠르게 · <b>Shift+W</b> = 살살 밟기'); }
+    }
+  }
   if (G.esa) { thrT = 0; brkT = Math.max(brkT, 0.22); }
   // 🛡️ 충돌방지 (자율주행이 아니어도 늘): 지금 가는 방향에 차 · 사람이 있으면 먼저 경고, 부딪히기 직전이면 자동으로 급브레이크
   //    설정(🚀 판)에서 끌 수 있어요. 쉬운 운전 모드는 더 일찍 잡아 줘요
@@ -2597,7 +2659,7 @@ function checkViolations(prev, cur) {
     G.speedWarn = G.simT;
     G.mission?.onEvent?.('speed');
     if (strict) fine(200000, '과속', '🏎️ 제한속도 위반'); else police.report('speed', sim, cur.limit);
-    if (!strict) toast(`⚠️ 과속 중! 제한속도 ${cur.limit}km/h`, 'warn');
+    if (!strict) toast(`⚠️ 과속 중! 제한속도 ${cur.limit}km/h${(G.kbT ?? -99) > G.simT - 8 && !kbKeepOn() ? ' — 6번 키: 속도 지킴' : ''}`, 'warn');
   }
   // 버스전용차로 (승용차)
   if (P.spec.type !== 'bus' && cur && cur.link && cur.link.bus && cur.lane === cur.link.n - 1 && env.hour >= 7 && env.hour < 21 && sim.kmh > 5 && cur.s < cur.link.stopS - 40) G.busLaneT += 0.12; else G.busLaneT = 0;
@@ -3126,6 +3188,7 @@ function altTxt() {
 }
 function updateRoadHud() {
   const r = G.road;
+  kbChip();
   const lim = $('#limit'), rn = $('#roadName');
   if (r && r.name) {
     lim.textContent = r.limit; lim.classList.remove('hidden');

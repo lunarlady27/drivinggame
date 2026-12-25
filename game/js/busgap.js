@@ -4,7 +4,9 @@
 import { BUS_TYPES } from './data.js';
 import { rushCurve } from './rush.js';
 
-const V_AVG = 5.6; // 시내버스 평균 운행 속도 (정차 포함, m/s ≈ 20km/h)
+// 시내버스 평균 운행 속도 (정차 · 신호 포함, m/s): 급행 · 직행 · 간선은 빠르게, 지선 · 마을버스는 조금 천천히 (길 위의 AI 버스와 같은 빠르기)
+//   간선 약 21km/h · 급행 약 25km/h · 지선 약 19km/h · 마을 약 18km/h (예전엔 모두 20km/h)
+const V_TYPE = { express: 7.0, seat: 7.2, trunk: 5.9, branch: 5.4, village: 5.0 };
 const hm = (h) => { h = ((h % 24) + 24) % 24; const H = Math.floor(h), M = Math.floor((h - H) * 60 + 1e-6); return String(H).padStart(2, '0') + ':' + String(M).padStart(2, '0'); };
 export const clockStr = hm;
 // 노선별 배차 간격(분): 관리자에서 정한 값이 먼저, 없으면 노선 종류 · 번호 · 길이 · 시간대로 (출퇴근엔 짧게, 밤 · 새벽엔 길게)
@@ -46,6 +48,7 @@ export class BusGap {
   // opts: hour() 지금 시각(시) · ts() 시간 흐름 배속 · cfg 관리자 노선 설정
   constructor(R, opts = {}) {
     this.R = R; prep(R);
+    this.V = V_TYPE[R.type] || 6;
     this.opts = opts;
     this.hint = 0; this.my = null; this.t = 0;
     this.hour0 = opts.hour ? opts.hour() : 12;
@@ -67,7 +70,7 @@ export class BusGap {
     const s0 = R._stopPos[0] ?? 0, base = Math.max(my, s0);
     const now = this.nowH();
     // 이번 차 출발 시각: 첫차부터 배차 간격마다 있는 시각 중, 기점까지 갈 시간을 더한 뒤 가장 가까운 것
-    const lead = Math.max(0, s0 - my) / V_AVG / 60 + 1.5; // 분
+    const lead = Math.max(0, s0 - my) / this.V / 60 + 1.5; // 분
     let dep = this.first + Math.ceil(Math.max(0, (now + lead / 60 - this.first) * 60) / H) * H / 60;
     if (now + lead / 60 < this.first) dep = this.first;
     this.dep = dep; this.firstBus = Math.abs(dep - this.first) < 1e-6; this.lastBus = dep + H / 60 > this.last + 1e-6;
@@ -78,7 +81,7 @@ export class BusGap {
         const dk = dep - (k * H) / 60; if (dk < this.first - 1e-6) break;
         const ran = (now - dk) * 3600 / ts; // 출발 뒤 흐른 실제 초
         if (ran <= 0) continue;
-        const v = this.rv(), d = s0 + ran * V_AVG * v;
+        const v = this.rv(), d = s0 + ran * this.V * v;
         if (!this.loop && d > tot - 40) break;
         this.buses.push({ id: ++this.seq, d: this.loop ? d % tot : d, v, wait: 0, dep: dk });
       }
@@ -131,14 +134,14 @@ export class BusGap {
       if (b.real) b.real = null;
       if (b.wait > 0) { b.wait -= dt; continue; }
       if (Math.random() < dt * 0.05) b.v = Math.max(0.6, Math.min(1.35, b.v + (Math.random() - 0.5) * 0.3)); // 막힘 · 신호 · 손님 수
-      b.d += V_AVG * b.v * dt * this.slow;
+      b.d += this.V * b.v * dt * this.slow;
       if (this.loop && b.d >= tot) b.d -= tot;
     }
     // 종점에 들어간 버스는 운행 끝, 차고지에서 새 버스 출발
     if (!this.loop) this.buses = this.buses.filter((b) => b.d < tot - 5 || b.real);
     this.nextDep -= dt;
     const waiting = this.buses.some((b) => b.wait > 0);
-    if (this.nextDep <= 0) { const cap = Math.ceil(tot / V_AVG / 60 / this.H) + 2; if (!waiting && this.nowH() < this.last && this.buses.length < cap) this.buses.push({ id: ++this.seq, d: R._stopPos[0] ?? 0, v: this.rv(), wait: 0 }); this.nextDep = this.iv; }
+    if (this.nextDep <= 0) { const cap = Math.ceil(tot / this.V / 60 / this.H) + 2; if (!waiting && this.nowH() < this.last && this.buses.length < cap) this.buses.push({ id: ++this.seq, d: R._stopPos[0] ?? 0, v: this.rv(), wait: 0 }); this.nextDep = this.iv; }
     // 기점 출발: 첫 정류장을 지나면 출발한 것
     const beforeFirst = this.opts.atStart ? this.opts.atStart() : this.my < (R._stopPos[0] ?? 0) + 25;
     if (this.atTerm && !beforeFirst) { this.atTerm = false; this.depReal = this.nowH(); }
@@ -155,7 +158,7 @@ export class BusGap {
     const mk = (o, dir) => {
       if (!o) return null;
       if (o.b.wait > 0) return { m: 0, min: o.b.dep != null ? Math.max(0, (o.b.dep - this.nowH()) * 60) : o.b.wait / 60, stops: 0, real: false, st: 'ok', depot: true, at: o.b.dep != null ? hm(o.b.dep) : '' }; // 시계(게임 시각) 기준 분
-      const m = Math.abs(o.r), min = m / (V_AVG * o.b.v) / 60;
+      const m = Math.abs(o.r), min = m / (this.V * o.b.v) / 60;
       if (this.atTerm && dir > 0 && o.b.dep != null) return { m, min: Math.max(0, (this.nowH() - o.b.dep) * 60), stops: this.stopsBetween(this.my, this.my + m), real: !!o.b.real, st: 'ok', left: hm(o.b.dep) }; // 기점 출발 전: 앞차는 '몇 시에 출발했는지'
       return { m, min, stops: dir > 0 ? this.stopsBetween(this.my, this.my + m) : this.stopsBetween(this.my - m, this.my), real: !!o.b.real, st: st(min) };
     };
@@ -226,12 +229,12 @@ export class BusGap {
     const I = this.info; if (!I || this.my === null || !this.buses) return [];
     const list = this.buses.filter((b) => b.wait <= 0).map((b) => ({ b, r: this.rel(b.d) }));
     const fr = list.filter((o) => o.r > 2).sort((a, b) => a.r - b.r)[0], rr = list.filter((o) => o.r < -2).sort((a, b) => b.r - a.r)[0];
-    return list.map((o) => ({ d: o.b.d, rel: o === fr ? 'front' : o === rr ? 'rear' : 'other', real: !!o.b.real, min: Math.abs(o.r) / (V_AVG * o.b.v) / 60 }));
+    return list.map((o) => ({ d: o.b.d, rel: o === fr ? 'front' : o === rr ? 'rear' : 'other', real: !!o.b.real, min: Math.abs(o.r) / (this.V * o.b.v) / 60 }));
   }
   nextStop() {
     const R = this.R, tot = R._tot;
-    for (const o of R._stopsS) if (o.pos > this.my + 3) return { ...o, eta: (o.pos - this.my) / V_AVG / 60 };
-    const o = R._stopsS[0]; return o ? { ...o, pos: o.pos + tot, eta: (o.pos + tot - this.my) / V_AVG / 60 } : null;
+    for (const o of R._stopsS) if (o.pos > this.my + 3) return { ...o, eta: (o.pos - this.my) / this.V / 60 };
+    const o = R._stopsS[0]; return o ? { ...o, pos: o.pos + tot, eta: (o.pos + tot - this.my) / this.V / 60 } : null;
   }
   html() {
     const I = this.info; if (!I) return '';

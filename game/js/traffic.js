@@ -36,6 +36,19 @@ export function jamOf(edge, h, dow) {
   }
   return Math.max(0, Math.min(1, jamLevel(edge.reg, h, dow) * c.w * c.r));
 }
+// 🚌 버스 종류마다 달리는 빠르기 (실제 시내버스처럼): 급행 · 직행 · 간선은 시원하게 달리고, 지선은 조금 천천히, 마을버스는 살살 가요.
+//   over: 큰길에서 제한속도보다 몇 km/h 더(덜) 달리나 [느긋한 기사님, 급한 기사님] · top: 아무리 빨라도 [시내, 고속도로] km/h · acc: 가속 [느릴 때, 빠를 때] m/s² · ex: 클수록 원하는 속도 바로 아래까지 힘차게 가속
+//   brk: 편하게 줄이는 감속 m/s² (클수록 늦게 · 짧게 줄여요)
+//   jam: 막히는 길에서 느려지는 정도 (1 = 다른 차와 똑같이) · dwell: 정류장에 서 있는 시간(초)
+//   (내 버스는 제한속도 +10km/h 를 넘으면 과속이라, AI 버스도 그 안에서만 달려요)
+export const BUS_PACE = {
+  express: { over: [5, 10], top: [88, 108], acc: [2.4, 1.9], ex: 7, brk: 2.8, jam: 0.5, dwell: 4.5 },
+  seat: { over: [5, 10], top: [88, 108], acc: [2.4, 1.9], ex: 7, brk: 2.8, jam: 0.5, dwell: 4.5 },
+  trunk: { over: [3, 9], top: [84, 95], acc: [2.3, 1.8], ex: 7, brk: 2.7, jam: 0.55, dwell: 5 },
+  branch: { over: [-5, 1], top: [80, 90], acc: [2.1, 1.5], ex: 5, brk: 2.3, jam: 0.75, dwell: 5.5 },
+  village: { over: [-7, -2], top: [70, 80], acc: [2.0, 1.4], ex: 4, brk: 2.2, jam: 0.85, dwell: 6 },
+};
+export const busPace = (a) => BUS_PACE[(a.R && a.R.type) || a.busType] || BUS_PACE.trunk;
 const CELL = 40;
 export const BRAND_W = { hanbit: 38, sora: 34, zenith: 8, bayern: 7, stern: 8, volta: 6, kgm: 3 }; // 🏭 내 자동차 회사 차는 myco 로 더해져요 (많이 팔릴수록 길에 많이)
 function randomCarSpec() {
@@ -271,25 +284,30 @@ export class Traffic {
       else { const k = a.next.id * 8 + a.cross.lane; this.occ.set(k, -50); }
     }
   }
+  // 앞차 찾기. 앞에 아무도 없으면 gap = 아주 큼 (예전엔 '90m 앞에 서 있는 차'로 쳐서, 빈 길에서도 모든 차가 원하는 속도보다 10~40% 느렸어요 — 고속도로도 60km/h 남짓)
   leader(a) {
     const fx = Math.sin(a.heading), fz = Math.cos(a.heading), rx = -fz, rz = fx;
-    const cx = a.x + fx * 30, cz = a.z + fz * 30;
-    const ci = Math.floor(cx / CELL), cj = Math.floor(cz / CELL);
-    let best = 90, bv = 0, who = null;
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-      const l = this.grid.get(i + ',' + j); if (!l) continue;
-      for (const o of l) {
-        if (o === a) continue;
-        if (o.y !== undefined && Math.abs(o.y - (a.y || 0)) > 2.6) continue; // 고가 위 · 지하차도 아래는 다른 길
-        const dx = o.x - a.x, dz = o.z - a.z;
-        const along = dx * fx + dz * fz;
-        if (along <= 0 || along > 90) continue;
-        const lat = Math.abs(dx * rx + dz * rz);
-        if (lat > (o.wid + a.wid) * 0.38 + 0.3) continue;
-        const hd = o.fx * fx + o.fz * fz;
-        const gap = along - (a.len + o.len) / 2;
-        if (hd < -0.3 && gap > 3) continue;
-        if (gap < best) { best = gap; bv = Math.max(0, o.v * hd); who = o; }
+    let best = 1e9, bv = 0, who = null;
+    // 가까이(90m)를 먼저 보고, 빠르게 달릴 때(약 70km/h 이상)만 더 멀리(170m)까지 봐요 — 멀리 선 차 · 막힌 줄을 보고 미리 천천히 줄이게
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass && (who || a.v < 19)) break;
+      const c0 = pass ? 110 : 30, far = pass ? 170 : 90;
+      const ci = Math.floor((a.x + fx * c0) / CELL), cj = Math.floor((a.z + fz * c0) / CELL);
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+        const l = this.grid.get(i + ',' + j); if (!l) continue;
+        for (const o of l) {
+          if (o === a) continue;
+          if (o.y !== undefined && Math.abs(o.y - (a.y || 0)) > 2.6) continue; // 고가 위 · 지하차도 아래는 다른 길
+          const dx = o.x - a.x, dz = o.z - a.z;
+          const along = dx * fx + dz * fz;
+          if (along <= 0 || along > far) continue;
+          const lat = Math.abs(dx * rx + dz * rz);
+          if (lat > (o.wid + a.wid) * 0.38 + 0.3) continue;
+          const hd = o.fx * fx + o.fz * fz;
+          const gap = along - (a.len + o.len) / 2;
+          if (hd < -0.3 && gap > 3) continue;
+          if (gap < best) { best = gap; bv = Math.max(0, o.v * hd); who = o; }
+        }
       }
     }
     return { gap: best, v: bv, who };
@@ -409,14 +427,20 @@ export class Traffic {
 
   step(a, dt, nightF) {
     const L = a.link;
-    // 버스는 천천히: 시내 최대 40km/h 근처, 고속도로도 70km/h 이하
-    let vDes = a.isBus ? (Math.min(L.limit, L.edge.kind === 'highway' ? 110 : 80) / 3.6) * Math.min(1.08, a.pers + 0.06) : (L.limit / 3.6) * a.pers;
+    // 🚌 버스: 종류마다 빠르기가 달라요 (급행 · 간선은 큰길에서 제한속도보다 조금 더, 지선 · 마을버스는 조금 덜)
+    //    좁은 길 · 어린이 보호구역(30 이하)에선 어떤 버스도 제한속도 안에서 · 고속도로는 속도 제한 장치(110) 안에서
+    const bp = a.isBus ? busPace(a) : null;
+    let vDes;
+    if (bp) { const ov = lerp(bp.over[0], bp.over[1], clamp((a.pers - 0.88) / 0.22, 0, 1)); vDes = Math.min(L.limit + (L.limit <= 30 ? Math.min(ov, 1) * 0.5 : L.limit < 50 ? ov * 0.6 : ov), bp.top[L.edge.kind === 'highway' ? 1 : 0]) / 3.6; }
+    else vDes = (L.limit / 3.6) * a.pers;
+    // 다음 길의 제한속도가 낮으면 (어린이 보호구역 · 골목 들머리) 미리 살살 줄여서 들어가요
+    if (a.state === 'road' && a.next && a.next.limit < L.limit) { const vn = (a.next.limit / 3.6) * 1.05; if (vn < vDes) vDes = Math.min(vDes, Math.sqrt(vn * vn + 3.2 * Math.max(0, L.s1 - a.s - 4))); }
     if (this.hazards && L.edge.bumps && this.hazards.bumpAhead(L, a.s, 22 + a.v * 1.5)) vDes = Math.min(vDes, (L.edge.school ? 15 : 20) / 3.6); // 과속방지턱 앞 감속
     if (W.toll && L.edge.kind === 'highway' && Math.abs(a.z - W.toll.z) + Math.abs(a.x - W.toll.x) < 90) vDes = Math.min(vDes, 12);
     { // 🚦 정체: 가다 서다 (속도가 물결처럼 오르내려요)
       // 버스전용차로(가로변 맨 오른쪽 · 중앙 1차로)를 달리는 버스는 정체와 상관없이 쭉 가요
       const inBusLane = a.isBus && ((L.cbus && a.lane === 0) || (L.bus && a.lane === L.n - 1));
-      const jl = inBusLane ? 0 : jamOf(L.edge, this.hour ?? 12, this.dow);
+      const jl = inBusLane ? 0 : jamOf(L.edge, this.hour ?? 12, this.dow) * (bp ? bp.jam : 1); // 버스 기사님은 막히는 길도 요령 있게 (끝차로 · 정류장 앞은 덜 막혀요)
       if (a.go > 0) a.go -= dt;
       if (jl > 0.3 && !(a.hk > 0) && !(a.go > 0)) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025); vDes *= Math.max(0.05, 1 - jl * 1.1 * (0.55 + 0.45 * (1 - wave))); }
     }
@@ -470,8 +494,8 @@ export class Traffic {
         if (d > -1.5 && d + 2.2 < gap) { gap = d + 2.2; lv = 0; }
         if (d < 1.2 && a.v < 0.6) {
           a.dwell += dt;
-          for (const dr of a.obj.doors) dr.target = a.dwell > 0.7 && a.dwell < 4.6 ? 1 : 0;
-          if (a.dwell > 5.5) { a.served = L.id; a.dwell = 0; if (a.obj.setRiders) a.obj.setRiders(Math.floor(Math.random() * 15)); }
+          for (const dr of a.obj.doors) dr.target = a.dwell > 0.7 && a.dwell < bp.dwell - 0.9 ? 1 : 0;
+          if (a.dwell > bp.dwell) { a.served = L.id; a.dwell = 0; if (a.obj.setRiders) a.obj.setRiders(Math.floor(Math.random() * 15)); }
         }
         if (d < -1.5) a.served = L.id;
       }
@@ -516,10 +540,12 @@ export class Traffic {
     }
     // IDM 가속
     // 🟢 초록불로 바뀌면 빨리빨리: 출발은 힘차게(승용차 0→40km/h 약 3.5초), 줄도 바짝 따라붙어요 · 주황불 · 빵빵 뒤엔 더 세게
-    const hot = yel || a.hk > 0, aMax = a.isBus ? (hot ? 2.6 : a.v < 9 ? 2.2 : 1.5) : hot ? 4.6 : a.v < 11 ? 3.3 : 1.9, bComf = a.isBus ? 2.2 : 2.7, T = a.v < 9 || hot ? 0.95 : 1.2, s0 = 2;
+    const hot = yel || a.hk > 0, aMax = bp ? (hot ? 2.6 : a.v < 9 ? bp.acc[0] : bp.acc[1]) : hot ? 4.6 : a.v < 11 ? 3.3 : 1.9, bComf = bp ? bp.brk : 2.7, T = a.v < 9 || hot ? 0.95 : 1.2, s0 = 2;
+    if (globalThis.__trDbg) { a.vd = vDes; a.gp = gap; a.gw = ld.who; }
     const dv = a.v - lv;
     const sStar = s0 + a.v * T + (a.v * dv) / (2 * Math.sqrt(aMax * bComf));
-    let acc = aMax * (1 - Math.pow(a.v / Math.max(vDes, 0.5), 4) - Math.pow(Math.max(sStar, 0) / Math.max(gap, 0.1), 2));
+    // 원하는 속도보다 빠를 때(제한속도가 낮아지는 곳 · 방지턱 앞)는 급브레이크 대신 조금 세게만 줄여요 (뒤따르던 차가 놀라지 않게)
+    let acc = aMax * (Math.max(1 - Math.pow(a.v / Math.max(vDes, 0.5), bp ? bp.ex : 4), -3.8 / aMax) - Math.pow(Math.max(sStar, 0) / Math.max(gap, 0.1), 2));
     acc = clamp(acc, -9, aMax); a.acc = acc;
     a.v = Math.max(0, a.v + acc * dt);
     if (gap < 0.3 && lv < 0.5) a.v = Math.min(a.v, 0.3);

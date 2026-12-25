@@ -59,6 +59,10 @@ HP_I18N.add({
     '▶ 계속하기': '▶ Resume', '🧭 내비게이션 · 목적지 설정': '🧭 Navigation · set destination', '🏢 버스 운영 관리자': '🏢 Bus operations manager',
     '🗺️ 맵 이동 · 시간 · 날씨': '🗺️ Map · time · weather', '🏬 차량 구매': '🏬 Buy vehicles', '🚗 내 차고': '🚗 My garage', '🚌 버스 차고': '🚌 Bus depot',
     '⚙️ 설정': '⚙️ Settings', '❓ 조작법': '❓ Controls', '🏠 메인 메뉴로': '🏠 Main menu', '조작법': 'Controls', '운전': 'Driving', '가속 ·': 'Accelerate ·',
+    '⌨️ 천천히 가기:': '⌨️ Driving slowly:', '살살 밟기 ·': 'gentle pedal ·', '속도 지킴 (W를 계속 눌러도 제한속도까지만) ·': 'Speed keeper (holding W only goes up to the speed limit) ·', '그보다 느리게 ·': 'slower than that ·', '빠르게 ·': 'faster ·', '제한속도 그대로': 'exactly the limit',
+    '⌨️ 속도 지킴': '⌨️ Speed keeper', '속도 지킴': 'Speed keeper', '— W를 계속 눌러도 여기까지만 가요': '— holding W only goes up to this speed', '10 넘게 빠르면 과속이에요': 'more than 10 over counts as speeding',
+    '⌨️ 속도 지킴 꺼짐 — W를 누르는 만큼 달려요': '⌨️ Speed keeper off — W accelerates as long as you hold it', '6: 다시 켜기': '6: turn on again', 'Shift+W: 살살 밟기': 'Shift+W: gentle pedal', '6: 끄기': '6: off', '−/+: 느리게': '−/+: slower', '빠르게': 'faster', 'Y: 제한속도 그대로': 'Y: exactly the limit', '제한속도': 'limit',
+    ': W를 계속 눌러도 제한속도까지만 가요': ': holding W only goes up to the speed limit', '더 느리게': 'slower', '끄기': 'off', '살살 밟기': 'gentle pedal', '⌨️ 키보드로 천천히 가기:': '⌨️ Driving slowly on a keyboard:', '번 = 속도 지킴 (W를 계속 눌러도 제한속도까지만)': ' = speed keeper (holding W only goes up to the speed limit)', '= 더 느리게': '= slower', '= 살살 밟기': '= gentle pedal', '— 6번 키: 속도 지킴': '— key 6: speed keeper',
     '브레이크 (멈춘 뒤 계속 누르면 후진)': 'Brake (hold after stopping to reverse)', '핸들 ·': 'Steer ·', '사이드 브레이크': 'Parking brake', '경적 ·': 'Horn ·',
     '전조등 ·': 'Headlights ·', '왼쪽/오른쪽 깜빡이 ·': 'Left/right signal ·', '비상등 ·': 'Hazards ·', '와이퍼': 'Wipers',
     '차에서 내리기·타기 / 주유·충전 ·': 'Get out / in · Refuel / charge ·', '카메라 바꾸기 ·': 'Change camera ·', '사이드미러 화면': 'Mirror view',
@@ -729,6 +733,7 @@ HP_I18N.add({
     '모던': 'Modern', '인스퍼레이션': 'Inspiration', '프레스티지': 'Prestige', '캘리그래피': 'Calligraphy', '라이트': 'Light', '에어': 'Air', '어스': 'Earth',
   },
   patterns: [
+    ["^제한속도보다 (\\d+) 느리게$", "$1 under the limit"], ["^제한속도보다 (\\d+) 빠르게$", "$1 over the limit"], ["^제한속도([+−])(\\d+)$", "limit $1$2"],
     ["^🏅 업적 달성! (.+) — (.+)$", "🏅 Achievement unlocked! $1 — $2"],
     ["^🏅 업적 (\\d+) / (\\d+)$", "🏅 Achievements $1 / $2"],
     ["^📞 119 신고: (.+) — (.+)$", "📞 Emergency call: $1 — $2"],
