@@ -119,20 +119,23 @@ export class AutoDrive {
   // 🅿️ 차고지 마당에서 나가기 / 들어가기 (y: 차고지의 마당 길)
   startYard(y, out, sim) {
     const Rm = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.08; this.yard = y ? { ...y.path(out, Rm), i: 0, wait: 0 } : null;
-    // 마당 길에 살짝 걸친 건물 모서리 · 기둥은 충돌 상자만 깎아요 (차고지 통로가 옆 건물과 2~3m 겹쳐 버스가 마당에서 못 나오던 곳 — 마을720번 광천동 차고지)
-    if (this.yard) try {
-      const pts = this.yard.pts, hw = (sim.wid || 2.5) / 2, M = hw + 0.8;
-      if (pts.some((q) => staticHit(sim, q.x, q.z, M))) {
-        clearAlong([pts], 2.6, 2.3, true); trimBld([pts], hw + 1.0, 5);
-        // 바로 놓인 네모 건물 상자: 마당 길을 다 비켜 주는 데 가장 조금만 깎아도 되는 면 하나를 (6m까지) 물려요
-        const need = new Map(), buf = [];
-        for (const q of pts) { buf.length = 0; queryColliders(q.x, q.z, M + 1, buf);
-          for (const k of buf) { if (k.tag !== 'bld' || k.t !== 0 || k.low || q.x < k.x0 - M || q.x > k.x1 + M || q.z < k.z0 - M || q.z > k.z1 + M) continue;
-            let n = need.get(k); if (!n) need.set(k, n = [0, 0, 0, 0]); n[0] = Math.max(n[0], q.x + M - k.x0); n[1] = Math.max(n[1], k.x1 - (q.x - M)); n[2] = Math.max(n[2], q.z + M - k.z0); n[3] = Math.max(n[3], k.z1 - (q.z - M)); } }
-        for (const [k, n] of need) { let b = 0; for (let i = 1; i < 4; i++) if (n[i] < n[b]) b = i; const d = Math.min(n[b], 6); if (d <= 0.02) continue; if (b === 0) k.x0 += d; else if (b === 1) k.x1 -= d; else if (b === 2) k.z0 += d; else k.z1 -= d; }
-      }
-    } catch (e) { /* 무시 */ }
+    if (this.yard) this.clearYardPath(this.yard.pts, sim);
     return !!this.yard;
+  }
+  // 마당 길에 살짝 걸친 건물 모서리 · 기둥 · 가로수는 치우거나 충돌 상자만 깎아요 (차고지 통로가 옆 건물과 2~3m 겹쳐 버스가 마당에서 못 나오던 곳 — 마을720번 광천동 차고지,
+  //  들어갈 때 문 앞 기둥을 받던 곳 — 27 · 30 · 34번 대촌마을 차고지)
+  clearYardPath(pts, sim) {
+    try {
+      const hw = (sim.wid || 2.5) / 2, M = hw + 0.8;
+      if (!pts.some((q) => staticHit(sim, q.x, q.z, M))) return;
+      clearAlong([pts], 2.6, 2.3, true); trimBld([pts], hw + 1.0, 5);
+      // 바로 놓인 네모 건물 상자: 마당 길을 다 비켜 주는 데 가장 조금만 깎아도 되는 면 하나를 (6m까지) 물려요
+      const need = new Map(), buf = [];
+      for (const q of pts) { buf.length = 0; queryColliders(q.x, q.z, M + 1, buf);
+        for (const k of buf) { if (k.tag !== 'bld' || k.t !== 0 || k.low || q.x < k.x0 - M || q.x > k.x1 + M || q.z < k.z0 - M || q.z > k.z1 + M) continue;
+          let n = need.get(k); if (!n) need.set(k, n = [0, 0, 0, 0]); n[0] = Math.max(n[0], q.x + M - k.x0); n[1] = Math.max(n[1], k.x1 - (q.x - M)); n[2] = Math.max(n[2], q.z + M - k.z0); n[3] = Math.max(n[3], k.z1 - (q.z - M)); } }
+      for (const [k, n] of need) { let b = 0; for (let i = 1; i < 4; i++) if (n[i] < n[b]) b = i; const d = Math.min(n[b], 6); if (d <= 0.02) continue; if (b === 0) k.x0 += d; else if (b === 1) k.x1 -= d; else if (b === 2) k.z0 += d; else k.z1 -= d; }
+    } catch (e) { /* 무시 */ }
   }
   yardStep(sim, P, c, v, halt) {
     const Y = this.yard; if (!Y.clean) { const q = [], g = Y.pts[Y.gate]; for (const p of Y.pts) if (!q.length || Math.hypot(p.x - q[q.length - 1].x, p.z - q[q.length - 1].z) > 0.05) q.push(p); Y.pts = q; if (Y.gate) Y.gate = Math.max(1, q.indexOf(g)); Y.i = Math.min(Y.i, q.length - 2); Y.clean = true; }
@@ -480,7 +483,7 @@ export class AutoDrive {
         // 건널목
         if (L.rail && W.crossDown[L.rail.x] && L.rail.stopS > roadS) halt(L.rail.stopS - roadS - P.len / 2, '건널목 정지');
         // 🅿️ 차고지로 돌아가는 중: 출입구 앞에 오면 마당으로 들어가요
-        if (c.home && c.home.L === L && !this.yard) { const Y = c.home.path(false, (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.08), d = Y.pts.findIndex((q) => ((q.x - L.from.x) * L.dir.x + (q.z - L.from.z) * L.dir.z) > roadS); if (d >= 1 && d < Y.gate - 1 && Math.abs(this.laneF - (L.n - 1)) < 0.4) this.yard = { ...Y, i: d, wait: 0 }; else if (Y.gate > 0 && L.s1 - roadS > 30) this.lane = L.n - 1; }
+        if (c.home && c.home.L === L && !this.yard) { const Y = c.home.path(false, (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.08), d = Y.pts.findIndex((q) => ((q.x - L.from.x) * L.dir.x + (q.z - L.from.z) * L.dir.z) > roadS); if (d >= 1 && d < Y.gate - 1 && Math.abs(this.laneF - (L.n - 1)) < 0.4) { this.yard = { ...Y, i: d, wait: 0 }; this.clearYardPath(Y.pts, sim); } else if (Y.gate > 0 && L.s1 - roadS > 30) this.lane = L.n - 1; }
         // 목적지 도착
         if (!(this.busRoute && this.busRoute.links.includes(L)) && nav && nav.active && nav.route && L === nav.route.links[nav.route.links.length - 1]) {
           const dG = nav.route.goalS - roadS;

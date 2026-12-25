@@ -89,6 +89,16 @@ function pickDepot(R, st, name, out, pre) {
   }
   return best && best.len < 6000 ? best.z : null;
 }
+// 🧱 마당 ↔ 찻길 길이 건물 한가운데(2m 넘게 안쪽)를 두 군데 넘게 지나는 차고지인지 (차고지를 세운 뒤 불러온 건물이 그 위에 겹친 곳)
+function yardBlocked(yard, out, sm) {
+  const Y = yard.path(out, (sm.wb / Math.sin(Math.min(1.2, sm.maxSteer))) * 1.08), buf = []; let deep = 0;
+  for (const q of Y.pts) { buf.length = 0; queryColliders(q.x, q.z, 3, buf);
+    for (const k of buf) { if (k.tag !== 'bld' || k.low) continue; let d = -1;
+      if (k.t === 0) d = Math.min(q.x - k.x0, k.x1 - q.x, q.z - k.z0, k.z1 - q.z);
+      else if (k.t === 2) { const dx = q.x - k.cx, dz = q.z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn; d = Math.min(k.hz - Math.abs(u), k.hx - Math.abs(v)); }
+      if (d > 2) { deep++; break; } } }
+  return deep >= 2;
+}
 // 노선 기점 · 종점 차고지 (회사 차고지가 멀면): 정류장 근처 길가 회차지
 function termDepot(name, L, s) {
   if (!L) return null;
@@ -184,13 +194,7 @@ export class BusRouteMission {
     // 🧱 마당에서 찻길로 나가는 길이 건물 한가운데를 지나는 차고지(차고지를 세운 뒤에 불러온 건물이 그 위에 겹친 곳)는 못 써요 → 길가 회차지에서 출발
     //  (마을720번 광천동 차고지: 버스가 마당에서 건물에 막혀 자율주행이 꺼졌어요. 모서리만 살짝 걸친 건 나갈 때 깎아 줘요)
     if (dep && dep.yard && !this.opts.precision) try {
-      const sm = ctx.P.sim, Y = dep.yard.path(true, (sm.wb / Math.sin(Math.min(1.2, sm.maxSteer))) * 1.08), buf = []; let deep = 0;
-      for (const q of Y.pts) { buf.length = 0; queryColliders(q.x, q.z, 3, buf);
-        for (const k of buf) { if (k.tag !== 'bld' || k.low) continue; let d = -1;
-          if (k.t === 0) d = Math.min(q.x - k.x0, k.x1 - q.x, q.z - k.z0, k.z1 - q.z);
-          else if (k.t === 2) { const dx = q.x - k.cx, dz = q.z - k.cz, u = dx * k.sn + dz * k.cs, v = dx * k.cs - dz * k.sn; d = Math.min(k.hz - Math.abs(u), k.hx - Math.abs(v)); }
-          if (d > 2) { deep++; break; } } }
-      if (deep >= 2) { const td = termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, sL); if (td) { p = { x: td.spawn.x, z: td.spawn.z }; ctx.placePlayer(p.x, p.z, td.spawn.h); this.depot = td; } }
+      if (yardBlocked(dep.yard, true, ctx.P.sim)) { const td = termDepot(`${R.oneWay ? (R.dir ? R.to : R.from) : R.from || R.stops[0].name} 기점 차고지`, L, sL); if (td) { p = { x: td.spawn.x, z: td.spawn.z }; ctx.placePlayer(p.x, p.z, td.spawn.h); this.depot = td; } }
     } catch (e) { /* 무시 */ }
     const obj = ctx.P.obj;
     if (obj.setSign) obj.setSign(R.id, R.express ? `급행 ${R.oneWay ? R.destShort + ' 방면' : R.dest}` : R.oneWay ? `${R.destShort} 방면` : R.dest, R.color);
@@ -700,10 +704,13 @@ export class BusRouteMission {
     //  (지도 끝에서 끝나는 노선: 버스가 마을 골목을 돌아 나오다 멈춰 서던 문제)
     const ok = (z) => {
       if (!z || !z.yard || z.term || !last) return z || null;
+      try { if (yardBlocked(z.yard, false, ctx.P.sim)) return null; } catch (e) { /* 무시 */ } // 마당 길이 건물에 막힌 차고지 (마을720번 광천동)
       let l = driveLen(z.yard.L, z.yard.gateS, last, false, true); if (l >= 1e8) l = driveLen(z.yard.L, z.yard.gateS, last, false, true, 60000);
       if (l > 3000) return null;
       // 길 안내(큰 차는 유턴 · 좁은 골목을 피해 감)로는 한참 돌아야 하는 곳도 빼요 — 79번이 회송으로 23km를 돌던 문제
       const sim = ctx.P.sim, Y = z.yard, n = ctx.navLen ? ctx.navLen({ x: sim.x, z: sim.z, heading: sim.heading }, { x: z.spawn.x, z: z.spawn.z, link: Y.L, ls: clamp(Y.gateS, (Y.L.s0 || 0) + 3, (Y.L.s1 ?? Y.L.len) - 3), auto: true }) : 0;
+      // 코앞(곧게 잰 거리의 6배 넘게 · 1.2km 넘게 돌아야 닿는) 차고지도 빼요: 들어가는 방향이 반대라 한참 돌아야 하는 곳 → 종점 길가에서 끝 (48번: 171m 앞 차고지에 1.8km를 돌아 들어감)
+      if (n > 1200 && n > Math.hypot(z.spawn.x - sim.x, z.spawn.z - sim.z) * 6) return null;
       return n <= 4500 ? z : null;
     };
     let dep = ok(last && pickDepot(R, last, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, false, null)) || ok(findDepot(R, at, false, 600));
@@ -736,6 +743,8 @@ export class BusRouteMission {
     this.homeStill = Math.abs(sim.kmh) < 2 ? (this.homeStill || 0) + dt : 0;
     //  (그래도 3분 넘게 못 끝내고 근처(400m)에 서 있으면 거기서 끝내요)
     if ((d < (this.home.term ? 34 : 16) && Math.abs(sim.kmh) < 2) || (this.home.term && this.homeStill > 4 && (d < 90 || (d < 400 && this.homeT > 200)))) { this.stats.home = true; /* 길가 종점은 칸이 없으니 그 근처(34m)에 서면 끝 */ ctx.toast(`🅿️ ${this.home.name} 입고 완료! 수고했어요`, 'good', 3000); return this.finish(); }
+    // 가까이 와서(둘레 건물을 다 불러온 뒤) 마당 길이 건물에 막혀 있으면 길가에 세우고 끝내요
+    if (!this.home.term && this.home.yard && d < 170 && !this.homeChk) { this.homeChk = true; try { if (yardBlocked(this.home.yard, false, sim)) { const L = ctx.road && ctx.road.link, t = L && roadsideAhead(L, (sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z); if (t) { this.homeMissed = true; this.home = termDepot(`${String(this.home.name).replace(/ 차고지$/, '')} 앞 길가`, t.L, t.s); this.homeNear = false; ctx.toast('🅿️ 차고지 마당이 막혀 있어요 — 앞쪽 <b>길가</b>에 세우면 운행이 끝나요', 'info', 4500); return; } } } catch (e) { /* 무시 */ } }
     if (d < 60 && !this.homeNear) { this.homeNear = true; this.homeNearT = this.homeT; ctx.toast('🅿️ 차고지 다 왔어요 — 주차 칸에 천천히 세워요', 'info', 2600); }
     // 차고지 앞까지 온 뒤 4분이 지나도 못 들어갔거나(입구를 놓치고 멀어짐), 10분이 지나도 못 닿았으면: 지금 달리는 길 앞쪽 길가에 세우고 끝내요
     //  (자율주행이 입구를 놓치고 동네를 한없이 도는 일이 없게 — 입구 방향을 맞추려고 한 블록 도는 것은 그대로 기다려 줘요)
