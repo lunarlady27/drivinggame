@@ -53,7 +53,7 @@ const CSS = `
 const $ = (s, p) => (p || document).querySelector(s);
 
 export class Metro3D {
-  get lab() { return { lodGeo, person, pedMesh, matV, THREE }; } // 살펴보기용
+  get lab() { return { lodGeo, person, pedMesh, matV, THREE, railLines, transfersAt, planTrip, stationList }; } // 살펴보기용
   constructor(app) { // app: { renderer, audio, S, save, view, onExit(line, stIdx), onClose(), quest, lite }
     this.app = app; this.on = false; this.keys = {}; this.t = 0;
   }
@@ -209,7 +209,7 @@ export class Metro3D {
   startWalk(L, i) {
     if (!this.on) this.open(); this.setLine(L); this.mode = 'walk'; this.sti = i; this.me = null; this.look = { y: 0, p: 0 }; this.stream(true);
     const st = this.stations.get(i), e = st.exits[0]; this.p = { in: 'st', x: e.x - e.sd * 2.1, z: e.z, y: CONC + 5.4 * (1 - 2.1 / 9), paid: false }; this.look.y = e.sd > 0 ? -Math.PI / 2 : Math.PI / 2; this.fast = false; this.sit = null; // 왼쪽(+x)에서 들어와 안쪽을 봄
-    this.next = { 1: 16 + this.rnd() * 14, [-1]: 26 + this.rnd() * 20 }; this.expCool = {}; this.navK = null; this.xfBusy = false; this.uiWalk(); this.sign(); this.say(this.ML.ktx ? `🚄 <b>${stn(this.ML.st[i].name)}</b> · ${this.ML.name} · 표를 확인하고 타는 곳으로 내려가요` : `🚇 <b>${stn(this.ML.st[i].name)}</b> · 내려가서 <b>카드</b>를 찍고 타는 곳으로 가요`, 5200);
+    this.next = { 1: 16 + this.rnd() * 14, [-1]: 26 + this.rnd() * 20 }; this.expCool = {}; this.navK = null; this.navG = null; this.xfBusy = false; this.uiWalk(); this.sign(); this.say(this.ML.ktx ? `🚄 <b>${stn(this.ML.st[i].name)}</b> · ${this.ML.name} · 표를 확인하고 타는 곳으로 내려가요` : `🚇 <b>${stn(this.ML.st[i].name)}</b> · 내려가서 <b>카드</b>를 찍고 타는 곳으로 가요`, 5200);
   }
   uiWalk() {
     const el = this.el; el.innerHTML = `<div class="m3-pad"></div><div class="m3-card m3-next"><small></small><b></b><em></em></div><div class="m3-card m3-nav hidden"><small></small><b></b><em></em></div><div class="m3-top"><button class="m3-rb" data-a="nav">🧭 길 안내</button><button class="m3-rb" data-a="fast">⏩ 빨리</button><button class="m3-rb" data-a="quit2">✕ 나가기</button></div><div class="m3-joy"><i></i></div><div class="m3-side"></div><button class="m3-act hidden"></button><div class="m3-msg" style="opacity:0"></div>`; el.appendChild(this.fadeEl);
@@ -261,7 +261,7 @@ export class Metro3D {
   tag(g, inn) { const S = this.app.S, hs = this.ML.ktx; if (inn) { if (!hs) { if (S.money < FARE) return this.say('교통비가 모자라요', 1600); S.money -= FARE; this.app.audio.speak('승차입니다', true); } this.app.audio.tag(false); } else { this.app.audio.tag(true); } this.p.paid = inn; this.gateOk = 5; g.want = 5; this.say(inn ? (hs ? '🎫 승차권 확인! 요금은 내릴 때 <b>간 거리만큼</b> 내요 · 타는 곳으로 내려가요' : '💳 삑! 문이 열렸어요. 타는 곳으로 내려가요') : '💳 삑! 안녕히 가세요', hs && inn ? 3400 : 2200); }
   // 역 ↔ 열차 옮겨 타기
   board1(st, p, vx, vz) { if (p.y > 2) return false; for (const t of this.trains) { if (t.state !== 'open' || t.at !== st.i || t.door < 0.7) continue; const T = (st.isl ? TI : T0), px = -t.dir * T, dx = (p.x + vx) - px, near = Math.abs(dx) < 2.1 && Math.abs(dx) < Math.abs(p.x - px); if (!near || !trainDoors(this.ML.ktx).some((k) => Math.abs(k - (p.z + vz)) < 0.62)) continue; p.in = 'tr'; p.tr = t; p.x = t.dir > 0 ? dx : -dx; p.z = ((p.z + vz) - (t.s - st.st.s)) * t.dir; p.x = clamp(p.x, -1.1, 1.1); if (t.dir < 0) this.look.y += Math.PI; this.ride(t); return true; } return false; }
-  alight1(t, p) { const st = this.stations.get(t.at); if (!st) return; const T = st.isl ? TI : T0; p.in = 'st'; const x = p.x + Math.sign(p.x) * 0.75; p.x = -t.dir * T + (t.dir > 0 ? x : -x); p.z = p.z * t.dir + (t.s - st.st.s); p.y = FLOOR; if (t.dir < 0) this.look.y -= Math.PI; p.tr = null; this.me = null; this.sti = t.at; this.fast = false; this.u.fast.classList.remove('on'); this.next = { 1: 60 + this.rnd() * 40, [-1]: 50 + this.rnd() * 40 }; let msg = `🚉 <b>${stn(st.st.name)}</b>에 내렸어요`; if (this.ML.ktx && p.hsrFrom != null && p.hsrFrom !== t.at) { const L = this.ML.L, f = hsrFare(L, p.hsrFrom, t.at); this.app.S.money -= f; this.app.save && this.app.save(); msg = `🚄 <b>${stn(st.st.name)}</b> 도착 · ${L.svc} ${L.st[p.hsrFrom].name} → ${st.st.name} <b>${won(f)}</b>`; } p.hsrFrom = null; this.navK = null; this.say(msg, 3200); this.app.quest && this.app.quest('metro', 1); }
+  alight1(t, p) { const st = this.stations.get(t.at); if (!st) return; const T = st.isl ? TI : T0; p.in = 'st'; const x = p.x + Math.sign(p.x) * 0.75; p.x = -t.dir * T + (t.dir > 0 ? x : -x); p.z = p.z * t.dir + (t.s - st.st.s); p.y = FLOOR; if (t.dir < 0) this.look.y -= Math.PI; p.tr = null; this.me = null; this.sti = t.at; this.fast = false; this.u.fast.classList.remove('on'); this.next = { 1: 60 + this.rnd() * 40, [-1]: 50 + this.rnd() * 40 }; let msg = `🚉 <b>${stn(st.st.name)}</b>에 내렸어요`; if (this.ML.ktx && p.hsrFrom != null && p.hsrFrom !== t.at) { const L = this.ML.L, f = hsrFare(L, p.hsrFrom, t.at); this.app.S.money = Math.max(0, this.app.S.money - f); this.app.save && this.app.save(); msg = `🚄 <b>${stn(st.st.name)}</b> 도착 · ${L.svc} ${L.st[p.hsrFrom].name} → ${st.st.name} <b>${won(f)}</b>`; } p.hsrFrom = null; this.navK = null; this.say(msg, 3200); this.app.quest && this.app.quest('metro', 1); }
   ride(t) { this.me = t; t.stay = Math.max(t.stay || 0, 5); if (this.ML.ktx && this.p.hsrFrom == null) this.p.hsrFrom = t.at; this.navK = null; this.sign(); const X = t.stops, nx = (() => { let k = t.at + t.dir; while (X && this.ML.st[k] && !X.has(k)) k += t.dir; return this.ML.st[k]; })(); this.say(`${this.ML.ktx ? '🚄' : '🚇'} <b>${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''}</b> 열차에 탔어요${t.exp && nx ? ` · 다음 서는 역 <b>${nx.name}</b>` : ''} · 내릴 역에서 문이 열리면 걸어 나가요`, 4600); this.fillCar(t); this.app.audio.speak(`${this.ML.ktx ? '우리 열차는 ' + this.ML.L.svc + ' ' : '이 열차는 '}${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''} 열차입니다.${nx ? ' 다음 역은 ' + stn(nx.name) + '입니다.' : ''}`, true); }
 
   // ---------- 🔁 갈아타기 · 🧭 길 안내 ----------
@@ -269,7 +269,7 @@ export class Metro3D {
     const out = [], grp = {};
     for (const t of transfersAt(this.ML.L, i)) {
       if (t.need) { out.push({ ts: [{ color: '#6f8194', no: '＋', label: (CITY_KO[t.need] || '') + ' 지하철', t }] }); continue; }
-      const L2 = t.L, it = { color: L2.color, no: lineNo(L2).slice(0, 3), label: t.seam ? `${L2.name} ${dirName(L2, t.i ? -1 : 1)}` : L2.ktx ? L2.name.replace(/^(KTX|SRT) /, '') : L2.name.replace((L2.cityKo || '') + ' ', ''), t };
+      const L2 = t.L, it = { color: L2.color, no: lineNo(L2).slice(0, 3), label: t.seam || t.end ? `${L2.name} ${dirName(L2, t.i ? -1 : 1)}` : L2.ktx ? L2.name.replace(/^(KTX|SRT) /, '') : L2.name.replace((L2.cityKo || '') + ' ', ''), t };
       if (L2.ktx) { if (!grp[L2.svc]) out.push(grp[L2.svc] = { ts: [] }); grp[L2.svc].ts.push(it); } else out.push({ ts: [it] });
     }
     while (out.length > 4) { const x = out.pop(); out[3].ts.push(...x.ts); }
@@ -288,7 +288,7 @@ export class Metro3D {
   goLine(L2, j) { // 다른 노선의 같은 역 대합실로 (요금: 지하철끼리는 그대로, 고속철에서 지하철로 갈 땐 지하철 요금)
     const from = this.ML.L; this.xfBusy = true; this.fadeEl.style.opacity = 1; this.joy = { x: 0, y: 0 };
     setTimeout(() => {
-      if (!this.on) return; if (from.ktx && !L2.ktx) { this.app.S.money -= FARE; this.app.audio.tag(false); }
+      if (!this.on) return; if (from.ktx && !L2.ktx) { this.app.S.money = Math.max(0, this.app.S.money - FARE); this.app.audio.tag(false); }
       this.setLine(L2); this.selL = L2; this.sti = j; this.me = null; this.stream(true);
       const st = this.stations.get(j), pt = st && (st.xfer.find((x) => x.ts.some((t) => t.t.L === from)) || st.xfer.find((x) => x.ts.some((t) => t.t.L && !!t.t.L.ktx === !!from.ktx)) || st.xfer[0]);
       this.p = { in: 'st', x: pt ? pt.sd * (st.WW - 1.4) : 0, z: pt ? pt.z : 0, y: CONC, paid: true }; this.look = { y: pt ? (pt.sd > 0 ? -Math.PI / 2 : Math.PI / 2) : 0, p: 0 }; this.sit = null; this.fast = false; if (this.u.fast) this.u.fast.classList.remove('on');
@@ -303,16 +303,24 @@ export class Metro3D {
     const L = this.ML.L, p = this.p; if (p && p.in === 'tr' && p.tr) { const t = p.tr; return { L, i: clamp(t.state === 'run' ? t.st : t.at >= 0 ? t.at : t.st, 0, L.st.length - 1) }; } return { L, i: this.sti };
   }
   navPlan() { const to = this.navTo; if (!to) { this.navP = null; return; } const c = this.curNode(), k = c.L.id + ':' + c.i + '>' + to.city + to.name + railLines().length; if (this.navK === k) return; this.navK = k; this.navP = planTrip(c, to); }
-  guide() { // 지금 할 일 한마디 → { t, s, alert }
+  guide() { // 지금 할 일 한마디 + 걸어갈 곳 → { t, s, alert, mk: [x, y, z] (역 안 자리) }
+    const g = this.guide0(), p = this.p; if (!g || !p || p.in !== 'st') return g; const st = this.stations.get(this.sti); if (!st) return g;
+    const near = (A, f) => A.reduce((b, q) => (!b || f(q) < f(b) ? q : b), null), dn = p.y < 3, stB = () => { const s = near(st.stairs.filter((q) => st.isl || Math.sign(q.x) === Math.sign(p.x)), (q) => Math.abs(q.z - p.z)); return s ? [s.x, FLOOR + 2.3, s.z] : null; }, gate = () => { const q = near(st.gates, (o) => Math.abs(o.z - p.z)); return q ? [0, CONC + 2.1, q.z] : null; };
+    if (g.go === 'xfer') g.mk = dn ? stB() : g.xp ? [g.xp.sd * (st.WW - 0.8), CONC + 2.1, g.xp.z] : null;
+    else if (g.go === 'board') { if (dn) g.mk = g.wrong ? stB() : null; else if (!p.paid) g.mk = gate(); else { const s = near(st.stairs.filter((q) => st.isl || Math.sign(q.x) === -g.dir), (q) => Math.abs(q.zt - p.z)); g.mk = s ? [s.x, CONC + 2.1, s.zt - s.zd * 0.5] : null; } }
+    else if (g.go === 'out') { if (dn) g.mk = stB(); else if (p.paid) g.mk = gate(); else { const e = near(st.exits, (q) => Math.hypot(q.z - p.z, q.sd * st.WW - p.x)); g.mk = e ? [e.sd * (st.WW + 0.6), CONC + 2.3, e.z] : null; } }
+    return g;
+  }
+  guide0() {
     const to = this.navTo, p = this.p; if (!to || !p || this.mode !== 'walk') return null; this.navPlan();
     const P = this.navP, L = this.ML.L, tr = p.in === 'tr' ? p.tr : null, run = tr && tr.state === 'run', c = this.curNode(), Y = (x) => `<b style="display:inline;font-size:inherit;color:#ffd84a">${x}</b>`;
     const nm = (q) => (q.ktx ? q.name.replace(/^(KTX|SRT) /, '') : q.city === L.city ? q.name : lineLabel(q)), dot = (q) => `<i class="dot" style="background:${q.color}">${lineNo(q)}</i>`;
     if (!P) return { t: `${stn(to.name)}까지 가는 길을 못 찾았어요`, s: '다른 도시 노선은 🧭 길 안내에서 먼저 받아 주세요' };
-    if (!P.legs.length) return tr ? (run ? { t: `🚪 다음 역 ${Y(stn(to.name))}에서 내려요`, s: '목적지예요', alert: 1 } : { t: `🎉 ${stn(to.name)} 도착! 지금 내려요`, s: '열린 문으로 걸어 나가요', alert: 1 }) : { t: `🎉 ${stn(to.name)}에 도착했어요`, s: p.y > 3 ? '나가는 곳(노란 표지)으로 올라가면 밖이에요' : '계단으로 올라가 나가는 곳으로' };
+    if (!P.legs.length) return tr ? (run ? { t: `🚪 다음 역 ${Y(stn(to.name))}에서 내려요`, s: '목적지예요', alert: 1 } : { t: `🎉 ${stn(to.name)} 도착! 지금 내려요`, s: '열린 문으로 걸어 나가요', alert: 1 }) : { t: `🎉 ${stn(to.name)}에 도착했어요`, s: p.y > 3 ? '나가는 곳(노란 표지)으로 올라가면 밖이에요' : '계단으로 올라가 나가는 곳으로', go: 'out' };
     const g = P.legs[0], way = dirLabel(g.L, g.dir, g.a), tgt = g.L.st[g.b].name, nx = P.legs[1], after = nx ? `${tgt}에서 내려 ${dot(nx.L)}${nm(nx.L)} 갈아타기` : `${tgt}에서 내리면 도착`;
     if (g.L !== L || g.a !== c.i) { // 갈아타야 해요 (다른 노선, 또는 순환선이 끝나는 역)
       const lab = `${dot(g.L)}${nm(g.L)}${g.L === L ? ' ' + dirName(g.L, g.dir) : ''}`;
-      return tr ? { t: `🔁 ${run ? '다음 역에서' : '지금'} 내려서 ${lab}`, s: `대합실의 ${Y('갈아타는 곳')}으로 가요`, alert: 1 } : { t: `🔁 ${lab} 갈아타는 곳으로`, s: p.y > 3 ? `대합실 벽의 ${Y('갈아타는 곳')} 통로로 들어가요` : `계단으로 대합실에 올라가 ${Y('갈아타는 곳')}으로` };
+      const stX = this.stations.get(c.i), xp = stX && stX.xfer.find((x) => x.ts.some((q) => q.t.L === g.L && q.t.i === g.a)); return tr ? { t: `🔁 ${run ? '다음 역에서' : '지금'} 내려서 ${lab}`, s: `대합실의 ${Y('갈아타는 곳')}으로 가요`, alert: 1 } : { t: `🔁 ${lab} 갈아타는 곳으로`, s: p.y > 3 ? `대합실 벽의 ${Y('갈아타는 곳')} 통로로 들어가요 (노란 화살표)` : `계단으로 대합실에 올라가 ${Y('갈아타는 곳')}으로`, go: 'xfer', xp };
     }
     const skip = (t) => !!(t.stops && !t.stops.has(g.b)); // 이 열차는 내릴 역에 서지 않아요
     if (tr) {
@@ -323,10 +331,10 @@ export class Metro3D {
       return { t: `${dot(g.L)}${tgt}까지 ${left}정거장${tr.exp ? ` · ${expressName(L)}` : ''}`, s: after, alert: 0 };
     }
     const st = this.stations.get(c.i), down = p.y < 3;
-    if (down && st && !st.isl && Math.sign(p.x) === g.dir) return { t: '⚠️ 반대편 타는 곳이에요', s: `계단으로 올라가 ${Y(way)} 표지가 있는 계단으로 내려가요`, alert: 1 };
+    if (down && st && !st.isl && Math.sign(p.x) === g.dir) return { t: '⚠️ 반대편 타는 곳이에요', s: `계단으로 올라가 ${Y(way)} 표지가 있는 계단으로 내려가요`, alert: 1, go: 'board', wrong: 1, dir: g.dir };
     const cm = down ? this.trains.find((t) => t.dir === g.dir && ((t.at === c.i && t.state !== 'run') || (t.state === 'run' && t.st === c.i))) : null; // 지금 들어오는 · 서 있는 열차
     if (cm && cm.exp && skip(cm)) return { t: `⚠️ 이번 ${expressName(L)} 열차는 타지 마요`, s: `${tgt}에 서지 않아요 · 다음 열차를 기다려요`, alert: 1 };
-    return { t: `${dot(g.L)}${Y(way)} 열차 타기`, s: `${cm && cm.exp ? `⚡ 이번 열차는 ${expressName(L)} — 더 빨리 가요 · ` : `${g.stops}정거장 · `}${after}${down ? '' : p.paid ? ` · ${st && !st.isl ? '‘' + dirName(g.L, g.dir) + '’ 쪽 ' : ''}계단으로 타는 곳에 내려가요` : L.ktx ? ' · 표를 확인하고 들어가요' : ' · 먼저 카드를 찍고 들어가요'}` };
+    return { t: `${dot(g.L)}${Y(way)} 열차 타기`, s: `${cm && cm.exp ? `⚡ 이번 열차는 ${expressName(L)} — 더 빨리 가요 · ` : `${g.stops}정거장 · `}${after}${down ? '' : p.paid ? ` · ${st && !st.isl ? '‘' + dirName(g.L, g.dir) + '’ 쪽 ' : ''}계단으로 타는 곳에 내려가요` : L.ktx ? ' · 표를 확인하고 들어가요' : ' · 먼저 카드를 찍고 들어가요'}`, go: 'board', dir: g.dir };
   }
   pickDest(done) { // 🧭 목적지 고르기 (받아 둔 도시의 모든 역 + KTX · SRT 역)
     const d = document.createElement('div'); d.className = 'm3-menu'; d.style.background = 'rgba(5,9,14,.94)'; d.style.zIndex = 6; this.el.appendChild(d); const was = this.paused; this.paused = true;
@@ -378,6 +386,7 @@ export class Metro3D {
         q.v = Math.abs(s1 - s) < 1 ? (M.ktx ? 42 : 15) : 3; q.st = this.sti;
         if (ex && !X.has(this.sti)) { let k = this.sti + d; while (M.st[k] && !X.has(k)) k += d; q.st = M.st[k] ? k : (d > 0 ? M.st.length - 1 : 0); this.next[d] = 36 + this.rnd() * 14; if (this.p.y < 3) this.app.audio.speak(`지금 ${expressName(M.L)} 열차가 통과합니다. 한 걸음 물러서 주시기 바랍니다.`, true); }
         this.expCool[d] = ex ? 1 : 0;
+        if (!(ex && !X.has(this.sti)) && this.p.y < 3 && this.t - (this.annT || -99) > 9) { this.annT = this.t; this.app.audio.chime && this.app.audio.chime(); this.app.audio.speak(`지금 ${this.hang(d)}${ex ? ' ' + expressName(M.L) : ''} 열차가 들어오고 있습니다. 안전선 뒤로 한 걸음 물러서 주시기 바랍니다.`, true); }
       }
     }
   }
@@ -510,6 +519,12 @@ export class Metro3D {
     // 바깥(하늘) ↔ 터널(어둠)
     { const s = this.focus(), d = this.mode === 'drive' ? this.me.dir : 1; let o = 0; for (const q of [0, 60, 130]) if (M.kind(s + d * q) !== 'tun') o = Math.max(o, 1 - q / 170); if (this.mode === 'walk' && this.p.in === 'st' && M.kind(s) === 'tun') o = 0; this.sky = (this.sky ?? o) + clamp(o - (this.sky ?? o), -dt * 0.9, dt * 0.9); const h = this.app.hour ? this.app.hour() : 12, day = clamp(1 - Math.abs(h - 13) / 7.5, 0, 1) ** 0.5, k = this.sky, F0 = this.scene.fog; F0.color.setRGB(0.018 + k * (0.05 + 0.56 * day), 0.024 + k * (0.07 + 0.72 * day), 0.032 + k * (0.13 + 0.86 * day)); this.scene.background.copy(F0.color); { const q = 0.16 + 0.84 * day; outLight(q * (0.9 + 0.1 * day), q * (0.94 + 0.06 * day), q * (1.12 - 0.12 * day)); } F0.near = 25 + 90 * k; F0.far = 430 + 330 * k; }
     this.drawLcd(); if (this.mode === 'drive') this.drawCab(); this.board(1); this.board(-1);
+    { // 🧭 걸어갈 곳을 가리키는 노란 화살표 (벽 너머로도 보여요)
+      const gd = this.mode === 'walk' ? this.navG : null, st = gd && gd.mk && this.p.in === 'st' ? this.stations.get(this.sti) : null;
+      if (st) { if (!this.navM) { const m = this.navM = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 4), new THREE.MeshBasicMaterial({ color: 0xffd23a, depthTest: false, transparent: true, opacity: 0.92, fog: false })); m.material.userData.noWarp = true; m.renderOrder = 20; m.rotation.x = Math.PI; this.scene.add(m); }
+        P.set(gd.mk[0], gd.mk[1] + Math.sin(this.t * 4) * 0.13, gd.mk[2]); st.g.localToWorld(P); this.navM.position.copy(P); this.navM.rotation.y = this.t * 1.6; this.navM.visible = true; }
+      else if (this.navM) this.navM.visible = false;
+    }
     const t = this.mode === 'drive' ? this.me : this.p.in === 'tr' ? this.p.tr : null, nt = t || this.trains.reduce((b, q) => (!b || Math.abs(q.s - this.focus()) < Math.abs(b.s - this.focus()) ? q : b), null), far = t ? 1 : nt ? clamp(1 - Math.abs(nt.s - this.focus()) / 260, 0, 1) * (this.p.y > 3 ? 0.35 : 1) : 0; this.snd(nt ? nt.v : 0, nt ? nt.a : 0, far, t && M.kind(t.s) === 'tun' ? 1 : 0.6);
   }
   hud() {
@@ -522,14 +537,14 @@ export class Metro3D {
     } else {
       const p = this.p; if (p.in === 'tr') { const t = p.tr, q = M.st[t.st] || M.st[t.at], op = t.state === 'open'; set(u.nx, `${M.name} · ${this.hang(t.dir)}${t.exp ? ` <b style="display:inline;font-size:12px;color:#fff;background:#e0352b;border-radius:6px;padding:1px 6px">${expressName(M.L)} EXPRESS</b>` : ''}`); set(u.nb, op ? `${q.name} — 문 열림` : `이번 역 ${q.name}`); set(u.ne, op ? '내리려면 문으로 걸어 나가요' : `${Math.round(t.v * KMH)}km/h · 내리실 문 ${q.island ? '왼쪽' : '오른쪽'}`); }
       else { const i = this.sti, f = (d) => { if (!M.st[i + d]) return ''; const n = this.next[d], t = this.trains.find((q) => q.dir === d && q.at === i); return `${this.hang(d)} ${t ? '<b style="display:inline;font-size:13px;color:#4fe08a">타는 중</b>' : n < 25 ? '곧 도착' : Math.ceil(n / 60) + '분 뒤'}`; }; set(u.nx, `${lineLabel(M.L)} · ${p.y > 3 ? '대합실' : '타는 곳'}`); set(u.nb, stn(M.st[i].name)); set(u.ne, [f(1), f(-1)].filter(Boolean).join(' · ')); }
-      const gd = this.guide(), nv = u.nav; if (nv) { if (gd) { nv.classList.remove('hidden'); nv.classList.toggle('alert', !!gd.alert); set(u.nvs, `🧭 ${stn(this.navTo.name)}까지 길 안내`); set(u.nvb, gd.t); set(u.nve, gd.s); if (gd.alert && this.navA !== gd.t) { this.navA = gd.t; this.app.audio.chime && this.app.audio.chime(); this.say(gd.t + (gd.s ? ' · ' + gd.s : ''), 4200); const plain = (x) => String(x).replace(/<i class="dot"[^>]*>[^<]*<\/i>/g, '').replace(/<[^>]+>/g, '').replace(/[^\uAC00-\uD7A3a-zA-Z0-9 ,.!?·()‘’-]/g, ' ').replace(/\s+/g, ' ').trim(); this.app.audio.speak(`길 안내. ${plain(gd.t)}. ${plain(gd.s)}`, true); } if (!gd.alert) this.navA = null; } else nv.classList.add('hidden'); }
+      const gd = this.navG = this.guide(), nv = u.nav; if (nv) { if (gd) { nv.classList.remove('hidden'); nv.classList.toggle('alert', !!gd.alert); set(u.nvs, `🧭 ${stn(this.navTo.name)}까지 길 안내`); set(u.nvb, gd.t); set(u.nve, gd.s); if (gd.alert && this.navA !== gd.t) { this.navA = gd.t; this.app.audio.chime && this.app.audio.chime(); this.say(gd.t + (gd.s ? ' · ' + gd.s : ''), 4200); const plain = (x) => String(x).replace(/<i class="dot"[^>]*>[^<]*<\/i>/g, '').replace(/<[^>]+>/g, '').replace(/[^\uAC00-\uD7A3a-zA-Z0-9 ,.!?·()‘’-]/g, ' ').replace(/\s+/g, ' ').trim(); this.app.audio.speak(`길 안내. ${plain(gd.t)}. ${plain(gd.s)}`, true); } if (!gd.alert) this.navA = null; } else nv.classList.add('hidden'); }
     }
   }
   say(t, ms = 2000) { const m = this.u && this.u.msg; if (!m) return; m.innerHTML = t; m.style.opacity = 1; clearTimeout(this.msgT); this.msgT = setTimeout(() => { m.style.opacity = 0; }, ms); }
   key(e, down) {
-    if (!this.on || !$('#modal')?.classList.contains('hidden') && $('#modal')) return; const c = e.code; if (!/^(Key|Arrow|Space|Escape|Digit|Enter|Shift)/.test(c)) return; e.stopPropagation(); if (/Arrow|Space/.test(c)) e.preventDefault(); this.keys[c] = down; if (!down || (e.repeat && !/Arrow|KeyW|KeyS/.test(c))) return;
+    if (!this.on || !$('#modal')?.classList.contains('hidden') && $('#modal')) return; const c = e.code; if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName || '')) { e.stopPropagation(); return; } if (!/^(Key|Arrow|Space|Escape|Digit|Enter|Shift)/.test(c)) return; e.stopPropagation(); if (/Arrow|Space/.test(c)) e.preventDefault(); this.keys[c] = down; if (!down || (e.repeat && !/Arrow|KeyW|KeyS/.test(c))) return;
     if (this.mode === 'drive') { if (c === 'KeyW' || c === 'ArrowUp') this.setNotch(Math.max(0, this.notch - 1)); else if (c === 'KeyS' || c === 'ArrowDown') this.setNotch(Math.min(12, this.notch + 1)); else if (c === 'Space') this.setNotch(12); else if (c === 'KeyN') this.setNotch(4); const a = { KeyQ: 'dl', KeyE: 'dr', KeyF: 'dc', KeyH: 'horn', KeyC: 'view', KeyT: 'ato', KeyG: 'say', KeyB: 'rev', Escape: 'quit' }[c]; if (a) this.act(a); }
-    else if (this.mode === 'walk') { if (c === 'KeyE' || c === 'Enter') this.use(); if (c === 'KeyF') { this.fast = !this.fast; this.u.fast.classList.toggle('on', this.fast); } }
+    else if (this.mode === 'walk' && !this.paused) { if (c === 'KeyE' || c === 'Enter') this.use(); if (c === 'KeyN') this.pickDest(); if (c === 'KeyF') { this.fast = !this.fast; this.u.fast.classList.toggle('on', this.fast); } }
   }
   // ---------- 소리: 구르는 소리 · 인버터(VVVF) 소리 · 이음매 ----------
   sndInit() { const A = this.app.audio; if (this.s1 || !A.ctx) return; try { const c = A.ctx; this.s1 = A.loopNoise(170, 'lowpass', 0.7); this.s2 = A.loopNoise(900, 'bandpass', 0.8); const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1900; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(A.master); o.start(); o2.start(); this.inv = { o, o2, g }; } catch (e) { /* 소리 없음 */ } }

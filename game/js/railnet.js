@@ -105,7 +105,7 @@ export function transfersAt(L, i) {
     if (lk) { const got = SUBWAY.lines.filter((M) => M.city === lk[0] && !M.off); if (!got.length) out.push({ need: lk[0], name: lk[1] }); for (const M of got) { const j = M.st.findIndex((s) => s.name === lk[1]); if (j >= 0) out.push({ L: M, i: j }); } }
   } else {
     if (isLoop(L) && (i === 0 || i === L.st.length - 1)) out.push({ L, i: i ? 0 : L.st.length - 1, seam: true }); // 한 바퀴 돌아온 열차는 여기까지: 이어서 가려면 같은 역에서 갈아타요
-    for (const M of SUBWAY.lines) { if (M === L || M.city !== L.city || M.off) continue; for (let j = 0; j < M.st.length; j++) if (sameSt(L, i, M, j) && Math.hypot(M.st[j].x - q.x, M.st[j].z - q.z) < 900) { out.push({ L: M, i: j }); break; } }
+    for (const M of SUBWAY.lines) { if (M === L || M.city !== L.city || M.off) continue; for (let j = 0; j < M.st.length; j++) if (sameSt(L, i, M, j) && Math.hypot(M.st[j].x - q.x, M.st[j].z - q.z) < 900) { if (isLoop(M) && (j === 0 || j === M.st.length - 1)) { out.push({ L: M, i: 0, end: true }, { L: M, i: M.st.length - 1, end: true }); } else out.push({ L: M, i: j }); break; } } // 순환선이 끝나는 역: 두 방향을 따로
     for (const [hn, lk] of Object.entries(LINK)) if (lk[0] === L.city && lk[1] === q.name) for (const M of hsrLines()) { const j = M.st.findIndex((s) => s.name === hn); if (j >= 0) out.push({ L: M, i: j }); }
   }
   return out;
