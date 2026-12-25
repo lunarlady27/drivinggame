@@ -262,7 +262,7 @@ export class Metro3D {
   // 역 ↔ 열차 옮겨 타기
   board1(st, p, vx, vz) { if (p.y > 2) return false; for (const t of this.trains) { if (t.state !== 'open' || t.at !== st.i || t.door < 0.7) continue; const T = (st.isl ? TI : T0), px = -t.dir * T, dx = (p.x + vx) - px, near = Math.abs(dx) < 2.1 && Math.abs(dx) < Math.abs(p.x - px); if (!near || !trainDoors(this.ML.ktx).some((k) => Math.abs(k - (p.z + vz)) < 0.62)) continue; p.in = 'tr'; p.tr = t; p.x = t.dir > 0 ? dx : -dx; p.z = ((p.z + vz) - (t.s - st.st.s)) * t.dir; p.x = clamp(p.x, -1.1, 1.1); if (t.dir < 0) this.look.y += Math.PI; this.ride(t); return true; } return false; }
   alight1(t, p) { const st = this.stations.get(t.at); if (!st) return; const T = st.isl ? TI : T0; p.in = 'st'; const x = p.x + Math.sign(p.x) * 0.75; p.x = -t.dir * T + (t.dir > 0 ? x : -x); p.z = p.z * t.dir + (t.s - st.st.s); p.y = FLOOR; if (t.dir < 0) this.look.y -= Math.PI; p.tr = null; this.me = null; this.sti = t.at; this.fast = false; this.u.fast.classList.remove('on'); this.next = { 1: 60 + this.rnd() * 40, [-1]: 50 + this.rnd() * 40 }; let msg = `🚉 <b>${stn(st.st.name)}</b>에 내렸어요`; if (this.ML.ktx && p.hsrFrom != null && p.hsrFrom !== t.at) { const L = this.ML.L, f = hsrFare(L, p.hsrFrom, t.at); this.app.S.money -= f; this.app.save && this.app.save(); msg = `🚄 <b>${stn(st.st.name)}</b> 도착 · ${L.svc} ${L.st[p.hsrFrom].name} → ${st.st.name} <b>${won(f)}</b>`; } p.hsrFrom = null; this.navK = null; this.say(msg, 3200); this.app.quest && this.app.quest('metro', 1); }
-  ride(t) { this.me = t; t.stay = Math.max(t.stay || 0, 5); if (this.ML.ktx && this.p.hsrFrom == null) this.p.hsrFrom = t.at; this.navK = null; this.sign(); const X = t.stops, nx = (() => { let k = t.at + t.dir; while (X && this.ML.st[k] && !X.has(k)) k += t.dir; return this.ML.st[k]; })(); this.say(`${this.ML.ktx ? '🚄' : '🚇'} <b>${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''}</b> 열차에 탔어요${t.exp && nx ? ` · 다음 서는 역 <b>${nx.name}</b>` : ''} · 내릴 역에서 문이 열리면 걸어 나가요`, 4600); this.fillCar(t); }
+  ride(t) { this.me = t; t.stay = Math.max(t.stay || 0, 5); if (this.ML.ktx && this.p.hsrFrom == null) this.p.hsrFrom = t.at; this.navK = null; this.sign(); const X = t.stops, nx = (() => { let k = t.at + t.dir; while (X && this.ML.st[k] && !X.has(k)) k += t.dir; return this.ML.st[k]; })(); this.say(`${this.ML.ktx ? '🚄' : '🚇'} <b>${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''}</b> 열차에 탔어요${t.exp && nx ? ` · 다음 서는 역 <b>${nx.name}</b>` : ''} · 내릴 역에서 문이 열리면 걸어 나가요`, 4600); this.fillCar(t); this.app.audio.speak(`${this.ML.ktx ? '우리 열차는 ' + this.ML.L.svc + ' ' : '이 열차는 '}${this.hang(t.dir)}${t.exp ? ' ' + expressName(this.ML.L) : ''} 열차입니다.${nx ? ' 다음 역은 ' + stn(nx.name) + '입니다.' : ''}`, true); }
 
   // ---------- 🔁 갈아타기 · 🧭 길 안내 ----------
   xfList(i) { // 이 역의 갈아타는 곳: 지하철 노선은 하나씩, KTX · SRT 는 묶어서 (통로는 많아야 네 곳)
@@ -356,7 +356,7 @@ export class Metro3D {
     if (!q) { t.dead = true; return; } const rem = (q.s - t.s) * t.dir; let v0 = this.vAim(t.s, q.s, t.dir, t.v);
     if (t.stops) { const pv = M.ktx ? 47 : 16.5; for (let k = t.st - t.dir, n = 0; S[k] && n < 14; k -= t.dir, n++) { if (t.stops.has(k)) break; const dz = (S[k].s - t.s) * t.dir; if (dz < -70) break; v0 = Math.min(v0, Math.sqrt(pv * pv + 1.2 * Math.max(0, dz - 60))); } } // 서지 않는 역은 속도를 줄여 지나가요
     const c = clamp((v0 - t.v) / 0.7, M.ktx ? -1.2 : -BMAX, this.aMax(t.v)); if (!this.landing(t, rem)) t.a += clamp(c - t.a, -1.4 * dt, 0.8 * dt); t.v = Math.max(0, t.v + t.a * dt); t.s += t.v * t.dir * dt;
-    if (rem < 0.5 && t.v < 0.05) { t.v = 0; t.a = 0; t.state = 'open'; t.dwell = 0; t.stay = t === this.me ? 16 : 20; t.side = q.island ? 1 : -1; t.at = t.st; if (this.near(t)) { this.app.audio.airBrake(); this.app.audio.chime(); this.crowd(t, 3 + (this.rnd() * 5 | 0), 3 + (this.rnd() * 5 | 0)); } }
+    if (rem < 0.5 && t.v < 0.05) { t.v = 0; t.a = 0; t.state = 'open'; t.dwell = 0; t.stay = t === this.me ? 16 : 20; t.side = q.island ? 1 : -1; t.at = t.st; if (this.near(t)) { this.app.audio.airBrake(); this.app.audio.chime(); this.crowd(t, 4 + (this.rnd() * 7 | 0), -1); } }
     if (t === this.me && !t.said) { const D = Math.abs(q.s - (S[t.st - t.dir] || q).s); if (D - rem > Math.min(160, D * 0.3)) { t.said = 1; this.app.audio.speak(`${t.exp ? '이 열차는 ' + expressName(M.L) + ' 열차입니다. ' : ''}이번 역은 ${q.name}, ${stn(q.name)}입니다. 내리실 문은 ${q.island ? '왼쪽' : '오른쪽'}입니다.${this.xfSay(t.st)}${S[t.st + t.dir] ? '' : ' 이 역은 종착역입니다.'}`, true); } }
   }
   landing(t, rem) { // 자동운전 마지막 몇 미터: 남은 거리에 딱 맞는 제동으로 사뿐히
@@ -394,7 +394,7 @@ export class Metro3D {
   }
   // 열차가 문을 열면: 기다리던 사람이 타고, 내린 사람은 계단 → 개찰구 → 나가는 곳(또는 갈아타는 곳)으로 걸어가요
   crowd(t, off, on) {
-    const st = this.stations.get(t.st >= 0 && t.at === undefined ? t.st : t.at ?? t.st) || this.stations.get(t.st); if (!st) return; const P = st.peds.filter((p) => p.dir === t.dir && p.m === 'wait'), T = st.isl ? TI : T0, ex = -t.dir * T, DL = trainDoors(this.ML.ktx); let k = 0;
+    const st = this.stations.get(t.st >= 0 && t.at === undefined ? t.st : t.at ?? t.st) || this.stations.get(t.st); if (!st) return; const P = st.peds.filter((p) => p.dir === t.dir && p.m === 'wait'), T = st.isl ? TI : T0, ex = -t.dir * T, DL = trainDoors(this.ML.ktx); let k = 0; if (on < 0) on = Math.ceil(P.length * (0.45 + this.rnd() * 0.3)); // 기다리던 사람의 절반쯤이 타요
     for (const p of P) if (k < on) { k++; p.m = 'in'; p.w = 2.2 + this.rnd() * 3.5; p.tx = ex; if (st.q && p.key) st.q[p.key] = Math.max(0, (st.q[p.key] || 1) - 1); }
     const cap = this.app.lite ? 7 : 13, e = st.isl ? -t.dir * (TI - 1.5) : -t.dir * (T0 + 1.5), inn = st.isl ? -Math.sign(e) : Math.sign(e), full = st.i === this.sti && this.mode === 'walk';
     for (let i = 0; i < Math.min(off, cap); i++) {
@@ -453,7 +453,7 @@ export class Metro3D {
 
   // ---------- 길 · 역 불러오기 ----------
   stream(all) {
-    const M = this.ML, f = this.focus(), dr = this.mode === 'drive' ? this.dir : this.p && this.p.in === 'tr' ? this.me.dir : 0, a = f - (dr >= 0 ? 170 : 520), b = f + (dr <= 0 ? 170 : 520), C = 100; let n = 0; const far = this.mode !== 'drive' && !(this.p && this.p.in === 'tr') ? 200 : 0;
+    const M = this.ML, f = this.focus(), dr = this.mode === 'drive' ? this.dir : this.p && this.p.in === 'tr' ? this.me.dir : 0, FW = M.ktx ? 700 : 520, a = f - (dr >= 0 ? 170 : FW), b = f + (dr <= 0 ? 170 : FW), C = 100; let n = 0; const far = this.mode !== 'drive' && !(this.p && this.p.in === 'tr') ? 200 : 0;
     const k0 = Math.floor(Math.max(0, far ? f - far : a) / C), k1 = Math.floor(Math.min(M.len - 1, far ? f + far : b) / C);
     for (const [k, g] of this.chunks) if (k < k0 - 1 || k > k1 + 1) { disposeGroup(g); this.chunks.delete(k); }
     M.st.forEach((s, i) => { const near = Math.abs(s.s - f) < 60 || (s.s > (far ? f - far : a) - 40 && s.s < (far ? f + far : b) + 60), q = this.stations.get(i); if (near && !q && (all || !n)) { const o = buildStation(M, i, this.scene, (d) => this.boards[d].mat, this.xfList(i), { lite: this.app.lite, hour: this.app.hour ? this.app.hour() : 10 }); this.fillPeds(o); this.stations.set(i, o); n++; } else if (q && !near && Math.abs(s.s - f) > 260) { disposeGroup(q.g); this.stations.delete(i); } });
@@ -483,7 +483,7 @@ export class Metro3D {
   frame(dt) {
     if (!this.on || this.mode === 'menu' || this.mode === 'end') return false; if (this.paused) return true; const k = this.fast ? 3 : 1; dt = Math.min(0.1, dt); this.t += dt;
     for (let i = 0; i < k; i++) { if (!this.on) return false; let left = dt; while (left > 1e-5 && this.on && this.mode !== 'end') { const h = Math.min(0.034, left); left -= h; this.sim(h, i === 0); } } if (!this.on || this.mode === 'end') return false;
-    if ((this.sT = (this.sT || 0) - 1) < 0) { this.sT = 3; this.stream(false); }
+    if ((this.sT = (this.sT || 0) - 1) < 0) { const tv = this.me ? this.me.v * k : 0; this.sT = tv > 110 ? 1 : 3; this.stream(false); }
     this.visual(dt); this.hud(); return true;
   }
   sim(dt, first) {
@@ -534,8 +534,8 @@ export class Metro3D {
   // ---------- 소리: 구르는 소리 · 인버터(VVVF) 소리 · 이음매 ----------
   sndInit() { const A = this.app.audio; if (this.s1 || !A.ctx) return; try { const c = A.ctx; this.s1 = A.loopNoise(170, 'lowpass', 0.7); this.s2 = A.loopNoise(900, 'bandpass', 0.8); const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 1900; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(A.master); o.start(); o2.start(); this.inv = { o, o2, g }; } catch (e) { /* 소리 없음 */ } }
   snd(v, a, k, tun = 1) { const A = this.app.audio; if (!this.s1) { this.sndInit(); if (!this.s1) return; } const r = Math.min(1, v / 22); A.set(this.s1.g.gain, k * r * 0.5 * tun, 0.15); A.set(this.s2.g.gain, k * r * r * 0.12 * tun, 0.15); A.set(this.s2.f.frequency, 500 + v * 42, 0.2); // 인버터: 속도에 따라 음이 계단처럼 올라갔다 내려와요
-    const h = v * KMH, st = h < 8 ? 420 : h < 16 ? 260 + (h - 8) * 26 : h < 28 ? 300 + (h - 16) * 21 : h < 45 ? 270 + (h - 28) * 13 : 330 + (h - 45) * 6, on = Math.abs(a) > 0.06 && v > 0.15 ? Math.min(1, Math.abs(a) / 0.6) * (h > 60 ? 0.45 : 1) : 0; A.set(this.inv.o.frequency, st, 0.03); A.set(this.inv.o2.frequency, st * 1.5, 0.03); A.set(this.inv.g.gain, k * on * 0.035, 0.09);
-    if (v > 3 && k > 0.3) { this.jt = (this.jt || 0) + v * 0.016; if (this.jt > 25) { this.jt = 0; A.burst(0.05, 210, 'lowpass', 0.16 * k); setTimeout(() => A.burst(0.05, 190, 'lowpass', 0.13 * k), 2300 / Math.max(6, v)); } }
+    const h = v * KMH, st = h < 8 ? 420 : h < 16 ? 260 + (h - 8) * 26 : h < 28 ? 300 + (h - 16) * 21 : h < 45 ? 270 + (h - 28) * 13 : 330 + (h - 45) * (this.ML && this.ML.ktx ? 2.2 : 6), on = Math.abs(a) > 0.06 && v > 0.15 ? Math.min(1, Math.abs(a) / 0.6) * (h > 60 ? 0.45 : 1) : 0; A.set(this.inv.o.frequency, st, 0.03); A.set(this.inv.o2.frequency, st * 1.5, 0.03); A.set(this.inv.g.gain, k * on * 0.035, 0.09);
+    if (v > 3 && k > 0.3 && !(this.ML && this.ML.ktx && v > 30)) { this.jt = (this.jt || 0) + v * 0.016; if (this.jt > 25) { this.jt = 0; A.burst(0.05, 210, 'lowpass', 0.16 * k); setTimeout(() => A.burst(0.05, 190, 'lowpass', 0.13 * k), 2300 / Math.max(6, v)); } }
   }
 }
 export { CEIL, PLAT };

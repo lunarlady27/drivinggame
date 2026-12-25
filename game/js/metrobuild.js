@@ -273,13 +273,13 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
   for (const [a, b, c, d] of holes([[-WW, WW, -CZ, CZ]], HOLE)) nav.push({ x0: a, x1: b, z0: c, z1: d, ya: CONC, yb: CONC });
   const CT = CONC + 3.1; Ce.flat(-WW, WW, -CZ, CZ, CT, '#ffffff', 0.86, 1.2); for (const x of [-6, -2, 2, 6]) for (let z = -28; z <= 28; z += 7) V.box(x, CT - 0.03, z, 0.3, 0.05, 3.2, [2.0, 2.0, 1.95], 1, 62);
   // 대합실 벽 + 출구 네 곳
-  const EZ = 26.2, EW = 1.6; let no = 0;
+  const EZ = 26.2, EW = 1.6, HUE = ((i * 47 + 13) * 31 + String(ML.id || '').length * 53) % 360; let no = 0;
   // 🔁 갈아타는 곳: 대합실(표 찍고 들어온 안쪽) 옆벽에 난 통로. 들어가면 다른 노선 역으로 이어져요
   const XP = [[1, -4.6], [-1, -4.6], [1, 4.6], [-1, 4.6]], PW = 1.7, PD = 4.6, PH = 2.72; xf.slice(0, 4).forEach((q, k) => { out.xfer.push({ sd: XP[k][0], z: XP[k][1], x: XP[k][0] * (WW + 2.6), ts: q.ts }); });
   out.WW = WW;
   for (const sd of [1, -1]) {
     const PS = out.xfer.filter((q) => q.sd === sd).sort((a, b) => a.z - b.z), segs = []; { let a = -EZ + EW; for (const q of PS) { segs.push([a, q.z - PW]); a = q.z + PW; } segs.push([a, EZ - EW]); }
-    for (const [a, b] of [[-CZ, -EZ - EW], ...segs, [EZ + EW, CZ]]) Wl.wall(sd * WW, a, sd * WW, b, CONC, CT, '#ffffff', [0.86, 0.86, 1, 1], 2);
+    for (const [a, b] of [[-CZ, -EZ - EW], ...segs, [EZ + EW, CZ]]) { Wl.wall(sd * WW, a, sd * WW, b, CONC, CT, '#ffffff', [0.86, 0.86, 1, 1], 2); V.box(sd * (WW - 0.012), CONC + 0.41, (a + b) / 2, 0.02, 0.82, b - a, `hsl(${HUE},44%,80%)`, 1, sd > 0 ? 8 : 4); V.box(sd * (WW - 0.018), CONC + 0.85, (a + b) / 2, 0.03, 0.06, b - a, `hsl(${HUE},52%,58%)`, 1, sd > 0 ? 9 : 5); } // 벽 아랫단: 역마다 다른 색
     for (const q of PS) {
       const x0 = sd * WW, x1 = sd * (WW + PD), za = q.z - PW, zb = q.z + PW, c0 = q.ts[0].color;
       Wl.wall(x0, za, x0, zb, CONC + PH, CT, '#ffffff', [0.86, 0.86, 1, 1], 2); // 문 위 벽
@@ -345,6 +345,8 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
         const nS = Math.round((lite ? 2 : 4) * busy); for (let k = 0; k < nS; k++) { const z = [-35, -21.5, -6, 6, 22, 34][(R() * 6) | 0] + (R() - 0.5) * 1.8; P('stand', (R() - 0.5) * 1.6, FLOOR, z, R() * 6.28); }
       }
     }
+    if (isl) for (const sd of [1, -1]) [-34.5, -12, 12, 34.5].forEach((z, k) => { const n = (i * 3 + k * 2 + (sd > 0 ? 1 : 4)) % ADS.length; V.box(sd * (W - 0.03), 2.35, z, 0.05, 1.82, 2.1, '#22262b', 0.9); sign(null, 1.96, 1.7, sd * (W - 0.07), 2.35, z, sd > 0 ? -Math.PI / 2 : Math.PI / 2, M('ad' + n, () => signMat(adTex(n)))); }); // 선로 건너 벽의 큰 광고
+    for (const z of [-25.4, -8.2, 8.2, 25.4]) { const y = CT - 0.3, cols = ['#ff6b6b', '#ffd24a', '#5fc27a', '#4aa8ff', '#c58cf0', '#ff9a4a']; V.box(0, y + 0.01, z, 13.4, 0.015, 0.015, '#d9dde0', 1); for (let k = 0; k < 22; k++) { const x = -6.4 + k * 0.6; V.quad([x, y, z], [x + 0.5, y, z], [x + 0.25, y - 0.42, z], [x + 0.25, y - 0.42, z], cols[(k + ((z + 30) | 0)) % 6], 1.05); } } // 삼각 깃발 줄
     // 대합실 한가운데 화단 + 둘레 의자
     { const y = CONC; V.box(0, y + 0.25, 0, 2.2, 0.5, 2.2, '#8f6f52', 0.95); V.box(0, y + 0.51, 0, 2.0, 0.04, 2.0, '#3f6b3a', 0.9); V.box(0, y + 1.45, 0, 0.24, 1.9, 0.24, '#7a5a3c', 0.85);
       for (const [dy, w, c] of [[2.02, 2.0, '#4a8a45'], [2.4, 1.5, '#5b9f53'], [2.72, 0.95, '#72b468']]) V.box(0, y + dy, 0, w, 0.44, w, c, 0.97);
