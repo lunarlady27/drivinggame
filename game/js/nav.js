@@ -396,7 +396,10 @@ export class Nav {
         if (O.edge.osm >= 5 && (O.edge.ya > 1.2 || O.edge.yb > 1.2) && !(O.edge.osm === 5 && O.edge.len >= 60 && Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)) <= O.edge.len * 0.055)) continue;
         if ((L.to.y || 0) < -1.2 && L.edge.osm >= 5 && O.edge.osm >= 5 && O.dir.x * L.dir.x + O.dir.z * L.dir.z < -0.05) continue; // 지하 교차점에서 골목끼리 90도 넘게 꺾는 길은 안내하지 않아요
         { const dy = Math.abs((O.edge.ya || 0) - (O.edge.yb || 0)); if (dy >= 2 && dy >= O.edge.len * 0.25) continue; } // 턱(갑자기 솟는 조각)은 큰길이어도 안내하지 않아요 // 다리 끝에 붙어 공중으로 올라간 골목은 안내하지 않아요 (그 위에서 차가 층을 못 잡아요)
-        const nc = cEnd + this.turnCost(turnOf(L, O), mode) + uT(prev.get(L), L, O);
+        // 🚌 버스 · 트럭: 차 한 대 폭의 아주 작은 고리(동네 미니 회전교차로 — 조각 길이 13m 안 · 일방 · 폭 5m 안)는 못 돌아요 → 조각마다 1분씩 멀게 쳐서 되도록 다른 길로
+        //  (85번이 차고지로 가다 반지름 9m 고리에서 건물에 걸려 자율주행이 꺼졌어요)
+        const ring = this.big && O.edge.oneway && O.len < 13 && O.edge.hw < 2.6 && O.edge.osm >= 5 ? 60 : 0;
+        const nc = cEnd + this.turnCost(turnOf(L, O), mode) + uT(prev.get(L), L, O) + ring;
         if (!g.has(O) || nc < g.get(O)) { g.set(O, nc); prev.set(O, L); open.push(nc + hOf(O), O); }
       }
     }

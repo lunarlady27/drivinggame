@@ -711,8 +711,15 @@ export class BusRouteMission {
     if (!dep && last && mkDep(R)) dep = ok(mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color));
     if (!dep) dep = ok(findDepot(R, at, false, 4000));
     if (!dep && last && mkDep(R)) dep = ok(mkDep(R)(`${Math.round(at.x / 300)}:${Math.round(at.z / 300)}:w`, `${String(last.name || '종점').replace(/\s*\(.*\)$/, '')} 차고지`, at, R.color, null, 1600));
-    if (!dep && this.depot && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = ok(this.depot);
-    if (!dep && last) dep = termDepot(`${last.name} 종점 차고지`, last.link, Math.min(last.link.s1 - 4, last.s + 45));
+    //  (출발한 곳이 길가 회차지였으면 거기로 돌아가지 않아요: 93번이 종점에서 5.6km를 되돌아가 출발한 길가에 섰어요 → 종점 앞 길가에서 끝)
+    if (!dep && this.depot && !this.depot.term && Math.hypot(this.depot.spawn.x - at.x, this.depot.spawn.z - at.z) < 4000) dep = ok(this.depot);
+    if (!dep && last) {
+      // 길가 종점 자리: 마지막 정류장 45m 앞. 그런데 버스가 정류장을 서지 않고 지나쳤거나(탈 · 내릴 손님이 없을 때) 정류장이 길 끝에 붙어 있어
+      //  그 자리가 코앞 · 뒤쪽이면, 지금 달리는 길 앞쪽의 평평한 길가로 잡아요 (187번: 지나친 자리로 돌아가려고 4.6km를 돌다 길을 벗어났어요)
+      const sim = ctx.P.sim, L0 = ctx.road && ctx.road.link, s0 = L0 ? (sim.x - L0.from.x) * L0.dir.x + (sim.z - L0.from.z) * L0.dir.z : 0, sT = Math.min(last.link.s1 - 4, last.s + 45), v = Math.abs(sim.kmh);
+      if (L0 && (L0 !== last.link ? v > 5 : sT - s0 < 12 + v * 1.2)) { const t = roadsideAhead(L0, s0); if (t) dep = termDepot(`${last.name} 종점 차고지`, t.L, t.s); }
+      if (!dep) dep = termDepot(`${last.name} 종점 차고지`, last.link, sT);
+    }
     if (!dep) return false;
     this.home = dep; this.state = 'home'; this.homeT = 0;
     // 마지막 정류장 앞 불법 주차 차는 치워요: 회송 길에는 그 차를 빼 줄 사람이 없어서(정류장 처리가 끝남) 길가 종점으로 가는 자율주행이 그 뒤에서 끝없이 서 있었어요 (197번 삼도초교)

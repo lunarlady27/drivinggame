@@ -172,6 +172,10 @@ export class AutoDrive {
     // 🔄 작은 회전교차로 · 회차 고리를 돌아 '오던 길의 맞은편 차로'로 다시 나가는 곳: 고리 안에서 끝내지 않고 나가는 길까지 한 번에 크게 돌아요
     //  (조선대 정문 앞 고리: 반지름 10m라 버스가 고리 조각을 하나씩 따라가면 마지막에 나가는 길로 못 꺾고 화단으로 밀려났어요)
     if (N && N.len < 26 && N !== goal && !N.to.signal) { const nx = this.nextLink(N, nav); if (nx && nx === L.rev && !nx.edge.elevated && !nx.edge.ramp) { sum += angDiff(N.heading, nx.heading); N = nx; } }
+    // 🔘 동네 미니 회전교차로(차 한 대 폭 · 조각 길이 13m 안의 작은 고리): 버스는 고리를 따라 못 돌아요 → 실제 버스처럼 가운데를 가로질러 나가는 길로 한 번에 꺾어요
+    //  (85번이 차고지로 가다 반지름 9m 고리를 돌다 건물에 걸려 자율주행이 꺼졌어요)
+    { const tiny = (K2) => !!K2 && K2.edge.oneway && K2.len < 13 && K2.edge.hw < 2.6; let K2 = this.nextLink(L, nav), n2 = 0;
+      if (tiny(K2) && !tiny(L)) { while (tiny(K2) && n2++ < 9) K2 = this.nextLink(K2, nav); if (K2 && !tiny(K2) && K2 !== L && !K2.edge.elevated && !K2.edge.ramp) { N = K2; sum = angDiff(L.heading, K2.heading) || 0.01; } } }
     this.rk = rk; if (!N) { if (!L.to.signal) this.loopL = L; return false; }
     this.loopL = L;
     const R = (sim.wb / Math.sin(Math.min(1.2, sim.maxSteer))) * 1.04, a = { x: sim.x, z: sim.z, h: sim.heading }; let best = null;
