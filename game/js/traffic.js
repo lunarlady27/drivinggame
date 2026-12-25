@@ -468,6 +468,12 @@ export class Traffic {
     // 비켜 지나가는 중(ghost)에는 서 있는 것만 뚫고 가요 — '달리고 있는' 앞차(내 버스 포함)는 보통 때처럼 따라감
     //  (예전엔 앞을 아예 안 봐서, 뒤에서 온 버스가 달리는 내 버스를 그대로 뚫고 지나갔어요)
     let ld = this.leader(a); if (a.ghost > 0 && !(ld.who && ld.v > 1.5 && ld.gap < 60)) ld = { gap: 1e9, v: 0 };
+    // 🚧 길에 서 있는 것(불법 주차 · 고장 차처럼 교통에 끼지 않는 것)은 뚫고 가지 않고 옆 차로로 돌아서 지나가요
+    if (a.state === 'road' && L.n > 1 && ld.who && ld.who !== this.pl && ld.who.link === undefined && !ld.who.mode && ld.v < 0.5 && ld.gap < 38 && !(a.dwell > 0)) {
+      if (a.arS === undefined || a.arL !== L.id) { const C = [a.lane - 1, a.lane + 1].filter((x) => x >= 0 && x < L.n && (!L.cbus || cbLane(a, L, x) === x)), t = C.find((x) => !(L.bus && x === L.n - 1 && !a.isBus) && this.laneFree(a, x)) ?? (a.v < 1 ? C.find((x) => this.laneFree(a, x)) : undefined); if (t !== undefined && a.laneF === a.laneTarget) { /* 막혀 서 있으면 버스 차로로라도 잠깐 비켜 가요 */ a.laneTarget = L.hi !== undefined ? okLane(L, t) : t; a.arS = a.s + ld.gap + (ld.who.len || 4.5) + a.len + 5; a.arL = L.id; } }
+      if (a.arS !== undefined && a.arL === L.id && a.laneF !== a.laneTarget && ld.gap > 3.4) ld = { gap: Math.max(ld.gap, 9), v: 1.2, who: ld.who }; // 비켜 나가는 동안은 천천히 다가가며 꺾어요
+    }
+    if (a.arS !== undefined) { if (a.arL !== L.id) a.arS = undefined; else if (a.s > a.arS && a.laneF === a.laneTarget) { a.arS = undefined; if (a.isBus) a.laneTarget = L.cbus ? cbLane(a, L, L.n - 1) : L.hi !== undefined ? okLane(L, L.n - 1) : L.n - 1; } }
     gap = ld.gap; lv = ld.v;
     let meB = false, atLight = false, red = false, yel = false; a.stopD = undefined; if (a.hk > 0) { a.hk -= dt; vDes = Math.max(vDes, Math.min(L.limit, a.isBus ? 60 : 70) / 3.6) * 1.12; }
     a.ghost = Math.max(0, a.ghost - dt); if (a.pass > 0) a.pass -= dt;
@@ -533,7 +539,7 @@ export class Traffic {
         if (onLane && !this.laneFree(a, Math.round(a.laneF) + dir)) { /* 옆 차선이 비길 기다림 */ }
         else if (!onLane && this.meIn(a, dir > 0 ? Math.ceil(a.laneF) : Math.floor(a.laneF))) a.laneTarget = dir > 0 ? Math.floor(a.laneF) : Math.ceil(a.laneF); // 옮기다가 버스가 옆에 오면 원래 차로로
         else {
-          a.laneF += dir * dt * (a.v > 3 ? 0.42 : 0.42 * a.v / 3); // 서 있는 채로 옆으로 미끄러지지 않게
+          a.laneF += dir * dt * (a.arS !== undefined && a.v > 0.4 ? 0.62 : a.v > 3 ? 0.42 : 0.42 * a.v / 3); // 서 있는 채로 옆으로 미끄러지지 않게 (장애물을 비킬 때는 느려도 크게 꺾어요)
           if ((dir > 0 && a.laneF >= a.laneTarget) || (dir < 0 && a.laneF <= a.laneTarget)) a.laneF = a.laneTarget;
         }
         a.blinkDir = a.laneTarget > a.laneF ? 1 : -1;
