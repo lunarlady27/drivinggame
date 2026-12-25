@@ -965,14 +965,26 @@ export const laneOff = (L, lane) => L.median / 2 + LANE_W * (lane + 0.5);
 export function markCovered() {
   const G = new Map(), kk = (x, z) => Math.floor(x / 40) + ',' + Math.floor(z / 40); let n = 0;
   for (const e of W.edges) { if (!(e.ramp || e.elevated) || Math.min(e.ya ?? 9, e.yb ?? 9) > 4.6 || Math.max(Math.abs(e.ya ?? 0), Math.abs(e.yb ?? 0)) < 0.6) continue; const m = Math.ceil(e.len / 20); for (let i = 0; i <= m; i++) { const k = kk(e.a.x + (e.dir.x * e.len * i) / m, e.a.z + (e.dir.z * e.len * i) / m); if (!G.has(k)) G.set(k, new Set()); G.get(k).add(e); } }
-  if (!G.size) return 0;
-  for (const L of W.links) {
+  if (G.size) for (const L of W.links) {
     const E = L.edge; if (L.n < 2 || E.ramp || E.elevated || E.sunken || E.kind === 'highway') continue; const cov = [];
     for (let s = L.s0 + 1; s < L.s1; s += 4) for (let k = 0; k < L.n; k++) {
       if (cov[k]) continue; const p = lanePos(L, k, s), g = G.get(kk(p.x, p.z)); if (!g) continue;
       for (const e of g) { const dx = p.x - e.a.x, dz = p.z - e.a.z, t = dx * e.dir.x + dz * e.dir.z; if (t < 0 || t > e.len || Math.abs(e.dir.x * L.dir.x + e.dir.z * L.dir.z) < 0.85 || Math.abs(dz * e.dir.x - dx * e.dir.z) > e.hw + 1.1) continue; const y = e.ya + ((e.yb - e.ya) * t) / e.len; if ((y > 0.4 && y < 4.6) || (y < -0.4 && y > -4.4)) { cov[k] = true; break; } }
     }
     if (!cov.some(Boolean)) continue; let best = null; // 이어진 빈 차로 중 가장 넓은 쪽
+    for (let a = 0; a < L.n; a++) { if (cov[a]) continue; let b = a; while (b + 1 < L.n && !cov[b + 1]) b++; if (!best || b - a >= best[1] - best[0]) best = [a, b]; a = b; }
+    if (best) { L.lo = best[0]; L.hi = best[1]; n++; }
+  }
+  // 거꾸로: 땅에서 막 올라가기 시작하는 넓은 연결로의 차로 중, 나란히 붙은 땅길(골목 · 시내 길) 가운데 선이 더 가까운 차로는 차가 '땅에 있다'고 읽혀서
+  //  연결로를 못 타고 그 밑으로 들어가요 (16번이 임방울대로 연결로 넷째 차로로 들어섰다가 고가 밑 교각을 시속 45km로 받았어요) → 그 차로는 안 써요
+  for (const L of W.links) {
+    const E = L.edge; if (L.n < 2 || !E.ramp || L.hi !== undefined || Math.min(Math.abs(L.y0 ?? 0), Math.abs(L.y1 ?? 0)) > 0.6) continue;
+    const near = W.edges.filter((f) => !(f.elevated || f.ramp || f.sunken) && (f.kind === 'city' || f.kind === 'alley') && Math.abs(f.a.x - L.from.x) < L.len + f.len + 20 && Math.abs(f.a.z - L.from.z) < L.len + f.len + 20 && Math.abs(f.dir.x * L.dir.x + f.dir.z * L.dir.z) > 0.8);
+    if (!near.length) continue; const cov = [];
+    for (let s = L.s0 + 1; s < L.s1; s += 4) { if (Math.abs(linkY(L, s)) > 1.3) continue;
+      for (let k = 0; k < L.n; k++) { if (cov[k]) continue; const p = lanePos(L, k, s), latR = Math.abs((p.x - E.a.x) * -E.dir.z + (p.z - E.a.z) * E.dir.x);
+        for (const f of near) { const t = (p.x - f.a.x) * f.dir.x + (p.z - f.a.z) * f.dir.z; if (t < 0 || t > f.len) continue; const lat = Math.abs((p.x - f.a.x) * -f.dir.z + (p.z - f.a.z) * f.dir.x); if (lat < f.hw + 0.9 && lat < latR + 0.9) { cov[k] = true; break; } } } }
+    if (!cov.some(Boolean)) continue; let best = null;
     for (let a = 0; a < L.n; a++) { if (cov[a]) continue; let b = a; while (b + 1 < L.n && !cov[b + 1]) b++; if (!best || b - a >= best[1] - best[0]) best = [a, b]; a = b; }
     if (best) { L.lo = best[0]; L.hi = best[1]; n++; }
   }

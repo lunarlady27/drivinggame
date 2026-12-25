@@ -274,7 +274,8 @@ function popRects() {
 // 🚌 자율주행 버스: 정류장에서 오른쪽 차로로 붙어 서고 → 문 열고 승객 태우고 내리고 → 문 닫고 출발
 function busAutoStop(ad, P, sim) {
   const m = G.mission, A = m && m.ai;
-  autod.keepRight = false; autod.keep2 = !!(m && m.parked && (m.parked.idx === m.idx || Math.hypot(m.parked.x - G.P.sim.x, m.parked.z - G.P.sim.z) < 45)); // 정류장을 떠난 뒤에도 그 차를 다 지나칠 때까지는 옆 차로로
+  autod.stopAt = m && m.state === 'drive' && m.stop && m.stop.link ? { L: m.stop.link, s: m.stop.s } : null;
+  autod.keepRight = false; autod.stopDist = undefined; autod.keep2 = !!(m && m.parked && (m.parked.idx === m.idx || Math.hypot(m.parked.x - G.P.sim.x, m.parked.z - G.P.sim.z) < 45)); // 정류장을 떠난 뒤에도 그 차를 다 지나칠 때까지는 옆 차로로
   autod.busRoute = m && !m.home && m.route && m.route.links && P.spec.type === 'bus' ? m.route : null; // 회송 중에는 노선이 아니라 차고지 가는 길로
   if (!A || P.spec.type !== 'bus' || !P.obj.doors.length) return;
   if (S.settings.ad && S.settings.ad.stop === false && m.state === 'drive') return; // 정류장은 내가 직접
@@ -296,6 +297,7 @@ function busAutoStop(ad, P, sim) {
     if ((front.target || rear.target) && v < 1) { if (front.target) audio.door(false); if (rear.target && rear !== front) audio.door(false, true); front.target = 0; rear.target = 0; }
     if (front.t > 0.05 || rear.t > 0.05) { stopHard(); return; }
     if (!A.need || A.along > 4 || (autod.yard && !autod.yard.loop)) return; // 차고지에서 나가는 중엔 담 너머 정류장을 보고 서지 않게
+    if (G.busGiveUp === m.stop || (autod.yard && autod.yard.loop && Math.abs(A.lat) > 10)) return; // 크게 도는 길이 정류장에서 멀리(10m 넘게) 떨어져 지나갈 땐 그 자리에 서지 않아요 · 한 번 포기한 정류장 앞에서 다시 서지 않아요
     // 정류장 바로 앞(같은 길 · 15m 안)은 정확한 직선 거리, 그 전엔 노선 따라 남은 거리
     const near = -A.along < 15 && Math.abs(A.lat) < 6;
     // 노선을 벗어나 다른 길로 가는 중이면: 정류장과 같은 길(옆 거리 8m 안)로 다가갈 때만
@@ -303,7 +305,7 @@ function busAutoStop(ad, P, sim) {
     //   노선 위 자리가 정류장 바로 옆으로 잡혀, 50m 떨어진 골목에서 '정류장에 다 왔다'며 서 버렸어요 — 93번 무등도요)
     const dist = near ? -A.along : k >= 0 && A.routeDist !== null && A.routeDist !== undefined ? A.routeDist : Math.abs(A.lat) < 8 ? -A.along : 999;
     if (dist < -2) return;
-    if (dist < 220) autod.keepRight = true;
+    if (dist < 220) { autod.keepRight = true; autod.stopDist = dist; }
     if (dist > 160) return;
     // 실제 버스처럼: 남은 거리에 딱 맞는 세기로 고르게 밟다가, 서기 직전엔 살짝 풀어서 덜컥하지 않게
     const a = (v * v) / (2 * Math.max(0.35, dist - 0.15));
@@ -313,7 +315,7 @@ function busAutoStop(ad, P, sim) {
     else { G.stopBrk = false; ad.throttle = Math.min(ad.throttle, dist < 25 ? 0.25 : ad.throttle); }
     if (dist < 60 && G.autoBusStop !== m.stop) { G.autoBusStop = m.stop; toast(`🤖🚏 ${m.stop.name} 정류장에 섭니다`, 'info', 1800); }
     // 차로가 안 맞아 정차 판정이 안 되면 4초 뒤 그냥 지나감 (멈춰 버리지 않게)
-    if (dist < 1.5 && v < 0.3) { G.busHoldT = (G.busHoldT || 0) + 1 / 60; if (G.busHoldT > 4) { ad.brake = 0; ad.hold = false; ad.throttle = 0.3; } } else G.busHoldT = 0;
+    if (dist < 1.5 && v < 0.3) { G.busHoldT = (G.busHoldT || 0) + 1 / 60; if (G.busHoldT > 4) { ad.brake = 0; ad.hold = false; ad.throttle = 0.3; G.busGiveUp = m.stop; } } else G.busHoldT = 0; /* (포기는 그 정류장 내내: 조금 움직였다고 다시 4초씩 서면 5초에 10cm씩 기어가요) */
   } else if (m.state === 'stopped') {
     autod.keepRight = true;
     stopHard();
@@ -2104,7 +2106,7 @@ function playerAgent() {
   const P = G.P, s = P.sim;
   const tp = transit && transit.pos();
   const c = tp || (P.onFoot ? { x: P.px, z: P.pz } : null);
-  return { y: P.y || 0, link: G.road && G.road.link, x: s.x, z: s.z, fx: Math.sin(s.heading), fz: Math.cos(s.heading), v: Math.abs(s.vl), len: P.len, wid: P.wid, cx: c ? c.x : undefined, cz: c ? c.z : undefined };
+  return { y: P.y || 0, link: G.road && G.road.link, x: s.x, z: s.z, fx: Math.sin(s.heading), fz: Math.cos(s.heading), v: Math.abs(s.vl), len: P.len, wid: P.wid, cx: c ? c.x : undefined, cz: c ? c.z : undefined, claim: autod.on && !P.onFoot ? autod.claimPts : null };
 }
 function camInfo() { const d = new THREE.Vector3(); camera.getWorldDirection(d); return { x: camera.position.x, z: camera.position.z, fx: d.x, fz: d.z }; }
 
@@ -2423,7 +2425,7 @@ function updatePlay(dt) {
       const d = Math.hypot(a.x - sim.x, a.z - sim.z);
       if (d > (a.len + P.len) / 2 + 3) continue;
       const k = Math.max(2, Math.round(a.len / a.wid)), still = Math.abs(sim.vl) < 0.4; // 내가 서 있으면 다가온 차가 서야지, 내 차가 옆으로 밀려나면 안 돼요
-      if (a.om || (a.ghost > 0 && Math.abs(sim.vl) < 3)) continue; // 막혀서 비켜 지나가는 차 (서로 꼼짝 못 하지 않게)
+      if (a.om || (a.ghost > 0 && (Math.abs(sim.vl) < 3 || (a.x - sim.x) * Math.sin(sim.heading) + (a.z - sim.z) * Math.cos(sim.heading) < P.len * 0.25))) continue; // 막혀서 비켜 지나가는 차 (서로 꼼짝 못 하지 않게) — 내 옆 · 뒤에 겹쳐 있는 동안은 달리는 중이라도 부딪힌 것으로 치지 않아요 (내가 앞머리로 가서 받을 때만)
       for (let i = 0; i < k; i++) {
         const off = -a.len / 2 + a.wid / 2 + ((a.len - a.wid) * i) / (k - 1);
         if (still) { if (sim.touches(a.x + a.fx * off, a.z + a.fz * off, a.wid / 2)) a.v = 0; continue; }
@@ -2431,11 +2433,12 @@ function updatePlay(dt) {
         const va = a.v * (a.fx * ct.nx + a.fz * ct.nz); // 그 차가 나에게 다가오는 빠르기
         if (va > ct.vn + 0.1 || ct.vn < 0.25) { a.v = 0; a.hitT = (a.hitT || 0) + dt; if (a.hitT > 1.2) { a.ghost = a.pass = 3; a.hitT = 0; } break; } // 그 차가 와서 닿은 것: 내 차는 안 밀리고, 그 차가 서요
         if (autod.on && a.v < 0.5 && Math.abs(sim.vl) < 5.5 && ((a.link && a.link.edge.kind === 'alley') || Math.abs(ct.nx * Math.cos(sim.heading) - ct.nz * Math.sin(sim.heading)) > 0.72)) { a.ghost = a.pass = 2.5; break; } // 자율주행이 천천히 돌다가 선 차 옆구리를 스칠 때: 툭 치지 않고 비켜 지나가요
+        if (autod.on && Math.abs(sim.vl) < 5.5 && Math.abs(sim.yawRate || 0) > 0.1 && (qx - sim.x) * Math.sin(sim.heading) + (qz - sim.z) * Math.cos(sim.heading) < -1.2) { a.ghost = a.pass = 2; break; } // 자율주행이 모퉁이를 도는 동안 버스 꽁무니가 바깥으로 살짝 나가 옆 차로 차에 닿는 것: 받은 것으로 치지 않고 비켜 지나가요
         // 겹쳐 있어도 그 차가 나보다 빨리 멀어지는 중이면 부딪힌 게 아니에요
         //  (막힌 줄을 풀려고 비켜 지나가던 차가 달리는 내 버스를 뒤에서 뚫고 앞으로 나갈 때, 내가 그 차를 내 속도 그대로 들이받은 것으로 쳤어요 — 세기 6)
         const close = ct.vn + va; if (close < 0.3) continue;
         const imp = sim.pushFrom(qx, qz, a.wid / 2); // 내가 가서 부딪힌 것
-        if (imp > 0) { impact = Math.max(impact, Math.min(imp, close)); a.v = 0; } // 세기는 서로 다가가던 빠르기만큼 (같은 쪽으로 달리던 앞차를 살짝 받은 것은 약하게)
+        if (imp > 0) { if (globalThis.__impLog && Math.min(imp, close) > impact) G.hitCarDbg = { kind: a.kind, x: +a.x.toFixed(1), z: +a.z.toFixed(1), v: +a.v.toFixed(1), fx: +a.fx.toFixed(2), fz: +a.fz.toFixed(2), L: a.link && a.link.id, lane: a.lane, turn: a.turn, s: a.s && +a.s.toFixed(1), off: a.off && +a.off.toFixed(2), arS: a.arS, lc: a.lc, nx: +ct.nx.toFixed(2), nz: +ct.nz.toFixed(2), vn: +ct.vn.toFixed(1), va: +va.toFixed(1), cross: !!a.cross, st: a.st || a.state }; impact = Math.max(impact, Math.min(imp, close)); a.v = 0; } // 세기는 서로 다가가던 빠르기만큼 (같은 쪽으로 달리던 앞차를 살짝 받은 것은 약하게)
       }
     }
     if (mp.active) for (const a of mp.agents()) {
@@ -2476,7 +2479,7 @@ function updatePlay(dt) {
     }
     G[key] = side;
   }
-  if (impact > 0.6 && globalThis.__impLog) globalThis.__impLog.push({ k: sim.lastHit, h: +sim.heading.toFixed(2), kmh: Math.round(sim.kmh), t: +G.simT.toFixed(1), x: Math.round(sim.x), z: Math.round(sim.z), imp: +impact.toFixed(1), what: G.impS >= impact ? 'wall' : 'car', hd: +sim.heading.toFixed(2), dbg: autod.dbg, lead: autod.lead && [autod.lead.kind, +autod.lead.gap.toFixed(1)], kmh: Math.round(sim.kmh), ad: autod.mode, st: autod.status, road: G.road && G.road.edge ? G.road.edge.name : null }); // 시험용 기록
+  if (impact > 0.6 && globalThis.__impLog) globalThis.__impLog.push({ k: sim.lastHit, h: +sim.heading.toFixed(2), kmh: Math.round(sim.kmh), t: +G.simT.toFixed(1), x: Math.round(sim.x), z: Math.round(sim.z), imp: +impact.toFixed(1), what: G.impS >= impact ? 'wall' : 'car', car: G.impS >= impact ? null : G.hitCarDbg, hd: +sim.heading.toFixed(2), dbg: autod.dbg, lead: autod.lead && [autod.lead.kind, +autod.lead.gap.toFixed(1)], kmh: Math.round(sim.kmh), ad: autod.mode, st: autod.status, road: G.road && G.road.edge ? G.road.edge.name : null }); // 시험용 기록
   G.impactCool -= dt;
   if (impact > 1.2 && G.impactCool <= 0) {
     G.impactCool = 1.2;

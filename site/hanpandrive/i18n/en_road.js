@@ -24,6 +24,7 @@ HP_I18N.add({
     '차고지로 들어가는 중': 'Entering the depot',
     '차고지 도착': 'At the depot',
     '찻길 차 먼저 보내기': 'Letting traffic pass',
+    '옆 차 먼저 보내기': 'Letting the next lane pass',
     '돌기 전에 오는 차 먼저 보내기': 'Letting traffic pass before turning',
     '막힌 차로 비켜 가기': 'Going around a blocked lane',
     '뒤로 조금 빼서 다시 돌기': 'Backing up to turn again',

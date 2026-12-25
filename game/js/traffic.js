@@ -300,6 +300,11 @@ export class Traffic {
           if (o.y !== undefined && Math.abs(o.y - (a.y || 0)) > 2.6) continue; // 고가 위 · 지하차도 아래는 다른 길
           const dx = o.x - a.x, dz = o.z - a.z;
           const along = dx * fx + dz * fz;
+          if (o === this.pl && o.len > 7 && o.fx !== undefined && along > -o.len && along < far + o.len) { // 🚌 내 버스는 길어요: 차로를 옮기는 동안 꽁무니 · 앞머리만 이 차로에 걸쳐 있어도 앞차로 봐요 (가운데 점만 보면 옆 차로 차라고 여겨 그대로 달려와 받았어요)
+            const hd = o.fx * fx + o.fz * fz; if (hd < -0.3) continue;
+            for (const e of [-0.36, 0, 0.36]) { const px = dx + o.fx * o.len * e, pz = dz + o.fz * o.len * e, al = px * fx + pz * fz; if (al <= 0 || al > far) continue; if (Math.abs(px * rx + pz * rz) > (o.wid + a.wid) * 0.38 + 0.3) continue; const gap = al - a.len / 2 - o.len * 0.14 - (e ? 0 : o.len * 0.36); if (gap < best) { best = Math.max(0.3, gap); bv = Math.max(0, o.v * hd); who = o; } }
+            continue;
+          }
           if (along <= 0 || along > far) continue;
           const lat = Math.abs(dx * rx + dz * rz);
           if (lat > (o.wid + a.wid) * 0.38 + 0.3) continue;
@@ -387,10 +392,15 @@ export class Traffic {
     const dx = M.x - a.x, dz = M.z - a.z, ml = M.len || 4.5, mw = M.wid || 1.9; if (dx * dx + dz * dz > 1600) return null;
     if (dx * a.fx + dz * a.fz < -(a.len + ml) * 0.35) return null; // 뒤에 있는 건 내 차가 알아서
     const v = Math.max(a.v, 3), o = this._pq || (this._pq = {}), c = Math.max(2, Math.round(ml / mw)), mv = M.v || 0;
+    // 🙋 버스가 크게 돌며 '앞을 비워 달라'고 한 자리(Z): 아직 안 들어선 차는 그 앞에서 서고, 이미 들어선 차는 그대로 빠져나가요
+    const ES = a.len > 7 ? [a.len * 0.42, a.len * 0.21, 0, -a.len * 0.21, -a.len * 0.42] : [a.len * 0.32, 0, -a.len * 0.32]; // (긴 화물차 · 버스는 다섯 군데: 세 군데만 보면 앞머리 1m가 빠져서, 합쳐지는 길에서 코를 내 버스 옆구리에 들이밀고 섰어요)
+    let Z = M.claim || null; const zr = ((a.wid + mw) / 2 + 0.55) ** 2;
+    if (Z) for (const e of ES) { const px = a.x + a.fx * e, pz = a.z + a.fz * e; for (let k = 0; k < Z.length; k += 2) if ((px - Z[k]) ** 2 + (pz - Z[k + 1]) ** 2 < zr) { Z = null; break; } if (!Z) break; }
     for (const t of [0.35, 0.8, 1.4, 2]) {
       const v0 = a.v; a.v = v; const ac = a.acc; a.acc = 0; this.predict(a, t, o); a.v = v0; a.acc = ac;
       const mx = M.x + M.fx * mv * t, mz = M.z + M.fz * mv * t;
-      for (const e of [a.len * 0.32, 0, -a.len * 0.32]) for (let i = 0; i < c; i++) { const f = -ml / 2 + mw / 2 + ((ml - mw) * i) / (c - 1); if (Math.hypot(o.x + o.fx * e - mx - M.fx * f, o.z + o.fz * e - mz - M.fz * f) < (a.wid + mw) / 2 + 0.25) return Math.max(0.05, v * t - 1.2); }
+      for (const e of ES) for (let i = 0; i < c; i++) { const f = -ml / 2 + mw / 2 + ((ml - mw) * i) / (c - 1); if (Math.hypot(o.x + o.fx * e - mx - M.fx * f, o.z + o.fz * e - mz - M.fz * f) < (a.wid + mw) / 2 + 0.25) return Math.max(0.05, v * t - 1.2); }
+      if (Z) for (const e of ES) { const px = o.x + o.fx * e, pz = o.z + o.fz * e; let in1 = false; for (let k = 0; k < Z.length; k += 2) if ((px - Z[k]) ** 2 + (pz - Z[k + 1]) ** 2 < zr) { in1 = true; break; } if (in1) { if (t < 0.5) { Z = null; break; } return Math.max(0.05, v * t - 2.2); } } /* 0.35초 안에 들어설 차는 서지 못해요: 그대로 지나가요 (버스 코앞에 서 버리지 않게) */
     }
     return null;
   }
@@ -562,7 +572,7 @@ export class Traffic {
     }
 
     // 🚌 꺾는 중 · 차로 옮기는 중에 내 차와 닿을 것 같으면 먼저 서요 (버스를 밀지 않게)
-    if (!(a.ghost > 0) && !(a.pass > 0) && (a.state === 'cross' || a.laneF !== a.laneTarget || a.turn !== 'S') && (a.state === 'cross' || L.s1 - a.s < 30 || a.laneF !== a.laneTarget)) { const g5 = this.meAhead(a); if (g5 !== null && g5 < gap) { gap = g5; lv = 0; meB = g5 < 9; } }
+    if (!(a.ghost > 0) && !(a.pass > 0) && ((this.pl && this.pl.claim) || (a.state === 'road' && a.next && a.next.n < L.n && L.s1 - a.s < 45) /* 차로가 줄어드는 곳: 합쳐지기 전에 미리 내 버스를 살펴요 (교차로에 들어선 뒤에야 서면 이미 옆구리에 붙어 있어요) */ || ((a.state === 'cross' || a.laneF !== a.laneTarget || a.turn !== 'S') && (a.state === 'cross' || L.s1 - a.s < 30 || a.laneF !== a.laneTarget)))) { const g5 = this.meAhead(a); if (g5 !== null && g5 < gap) { gap = g5; lv = 0; meB = g5 < 9; } }
     // 🚑 긴급차(사이렌)가 뒤에서 오면: 속도를 줄이고 오른쪽 차로로 비켜요
     const SR = globalThis.__RK_SIREN;
     if (SR) {
