@@ -797,6 +797,23 @@ HP_I18N.add({
   ],
 });
 
+// 🚄 KTX · 갈아타기 · 길 안내
+HP_I18N.add({
+  exact: {
+    '🚇 지하철 · 🚄 KTX': '🚇 Subway · 🚄 KTX', '역에 걸어 들어가 표를 찍고 열차를 타요.': 'Walk in, tap your card and ride.', '어느 노선이든 타고, 갈아타는 역에서는 다른 노선 · KTX로 갈아탈 수 있어요.': 'Ride any line, and change to other lines or the KTX at transfer stations.',
+    '고속열차는 시속 300km까지 달려요.': 'High-speed trains run at up to 300 km/h.', '모든 노선': 'All lines', '(색 점 = 그 역에 서는 노선)': '(dots = lines at that station)', '🧭 어디까지 갈까요?': '🧭 Where to?', '정하면 길을 알려 드려요': 'pick one for directions', '(길 안내)': '(guide)', '안내 끄기': 'Guide off',
+    '🧭 길 안내': '🧭 Guide', '← 닫기': '← Close', '역을 골라 주세요': 'Pick a station', '역을 고르면': 'Pick a station and I will tell you', '몇 호선 어느 방면을 타고 어디서 갈아타는지': 'which line and direction to take and where to change', '알려 드려요.': '.',
+    '그런 역이 없어요': 'No such station', '이미 그 역에 있어요': 'You are already there', '갈 수 있는 길을 못 찾았어요 (이어진 노선이 없어요)': 'No route found (the lines do not connect)', '🔁 어느 노선으로 갈아탈까요?': '🔁 Change to which line?', '← 그만두기': '← Cancel',
+    '갈아타는 곳': 'Transfer', '목적지예요': 'Your destination', '⚠️ 반대 방향 열차예요': '⚠️ Wrong direction', '⚠️ 반대편 타는 곳이에요': '⚠️ Wrong platform', '열린 문으로 걸어 나가요': 'Walk out of the open doors', '기차역에서 나갈까요?': 'Leave the station?',
+    '빈자리가 없어요 — 다른 칸으로 가 봐요': 'No free seat — try another car', '🚧 이 역 바깥은 아직 지도가 없어요 — 다른 역에서 나가 주세요': '🚧 No map outside this station yet — please leave at another one', '나가는 곳(노란 표지)으로 올라가면 밖이에요': 'Go up at a yellow Way Out sign', '계단으로 올라가 나가는 곳으로': 'Take the stairs up to the way out',
+    '내선순환': 'Inner loop', '외선순환': 'Outer loop', '직통': 'Nonstop', '급행': 'Express', '내릴 때 계산': 'pay on arrival', '역 안으로 걸어 들어가 열차를 직접 타요 (갈아타기 · 길 안내)': 'Walk in and ride the train yourself (transfers · guide)',
+  },
+  patterns: [
+    ['^(.+)까지 안내 시작$', 'Guide me to $1'], ['^🧭 (.+)까지 길 안내$', '🧭 To $1'], ['^(.+)까지 (\\d+)정거장(.*)$', '$2 stops to $1$3'], ['^🎉 (.+)에 도착했어요$', '🎉 You are at $1'], ['^🎉 (.+) 도착! 지금 내려요$', '🎉 $1! Get off now'], ['^🚪 다음 역 $', '🚪 Get off at the next stop: '], ['^에서 내려요$', ''],
+    ['^＋ (.+) 받기$', '＋ Load $1'], ['^＋ (.+)$', '＋ $1'], ['^⏱️ 약 (\\d+)분 · 💳 (.+)쯤$', '⏱️ about $1 min · 💳 about $2'], ['^(.+) 타는 곳으로$', 'To the $1 platforms'], ['^(.+)에서 내리면 도착$', 'get off at $1 and you are there'],
+  ],
+});
+
 // 🎮 게임패드 · 레이싱 휠
 HP_I18N.add({
   exact: {
