@@ -146,7 +146,7 @@ export class Traffic {
       obj.group.visible = false;
       this.scene.add(obj.group);
       this.cars.push({
-        R, busType: R ? R.type : null, company: opts.company, ri: 0,
+        R, busType: R ? R.type : null, company: opts.company, ri: 0, col: opts.color || (R && R.color) || (opts.school ? '#f5c400' : null), // (계기판 둘레 차 그림에 쓰는 몸 색)
         obj, spec, isBus, len: spec.len, wid: spec.wid, active: false, x: 0, z: 0, heading: 0, fx: 0, fz: 1,
         v: 0, link: null, lane: 0, laneF: 0, laneTarget: 0, s: 0, state: 'road', cross: null, next: null, turn: 'S',
         pers: 0.88 + Math.random() * 0.22, stuck: 0, ghost: 0, dwell: 0, served: -1, braking: false, blinkDir: 0, brakeLit: -1, steer: 0,

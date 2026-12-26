@@ -54,8 +54,8 @@ function resample(p, step) {
 }
 const cache = new Map();
 export function metroLine(L) {
-  const id = L.city + ':' + L.id; if (cache.has(id)) return cache.get(id);
-  let p = resample(cleanPath(L), 10);
+  const id = L.city + ':' + L.id, ck = id + (L.ktx ? '/' + (L.scale || 0) : ''); if (cache.has(ck)) return cache.get(ck); // (고속선은 거리 줄임마다 따로)
+  let p = resample(L.ktx ? L.pts : cleanPath(L), 10); // (고속선은 한 줄로 깨끗하게 깔려 있어서 길 고르기를 건너뛰어요)
   // 2) 첫 역 · 끝 역 밖으로 160m씩 더 (차고지 쪽 · 회차선)
   const ext = (a, b) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, u = [(a[0] - b[0]) / d, (a[1] - b[1]) / d], o = []; for (let k = 16; k >= 1; k--) o.push([a[0] + u[0] * k * 10, a[1] + u[1] * k * 10]); return o; };
   { const n = p.length, k = Math.min(6, n - 1); p = [...ext(p[0], p[k]), ...p, ...ext(p[n - 1], p[n - 1 - k]).reverse()]; }
@@ -66,8 +66,11 @@ export function metroLine(L) {
   const smooth = (it) => { for (let r = 0; r < it; r++) { const q = p.map((v) => v.slice()); for (let i = 1; i < p.length - 1; i++) if (!fix[i]) { q[i][0] = p[i][0] * 0.4 + (p[i - 1][0] + p[i + 1][0]) * 0.3; q[i][1] = p[i][1] * 0.4 + (p[i - 1][1] + p[i + 1][1]) * 0.3; } p = q; } };
   // 역(앞뒤 60m)은 곧게 펴고 둘레는 부드럽게 — 번갈아 여러 번 하면 역이 저절로 둘레 길의 방향으로 돌아서, 역 안은 곧고 밖은 완만한 굽이가 돼요
   let dev = 0; const st8 = (H) => { fix.fill(0); for (const c0 of at) { const c = clamp(c0, H, p.length - 1 - H); let mx = 0, mz = 0, n = 0; for (let k = -H; k <= H; k++) { mx += p[c + k][0]; mz += p[c + k][1]; n++; } mx /= n; mz /= n; let a = 0, b = 0, d = 0; for (let k = -H; k <= H; k++) { const x = p[c + k][0] - mx, z = p[c + k][1] - mz; a += x * x; b += x * z; d += z * z; } const th = 0.5 * Math.atan2(2 * b, a - d); let ux = Math.cos(th), uz = Math.sin(th); if (ux * (p[c + H][0] - p[c - H][0]) + uz * (p[c + H][1] - p[c - H][1]) < 0) { ux = -ux; uz = -uz; } const L0 = Math.hypot(p[c + H][0] - p[c - H][0], p[c + H][1] - p[c - H][1]) / (2 * H); for (let k = -H; k <= H; k++) { const ox = p[c + k][0] - mx, oz = p[c + k][1] - mz; dev = Math.max(dev, Math.abs(ox * uz - oz * ux)); p[c + k] = [mx + ux * L0 * k, mz + uz * L0 * k]; fix[c + k] = 1; } } }; 
-  smooth(30); for (let r = 0; r < 220; r++) { dev = 0; st8(6); if (r > 40 && dev < 0.3) break; fix.fill(0); smooth(r < 40 ? 7 : 4); } st8(6);
-  for (let g = 0; g < 14; g++) { let bad = 0; const hd = (i) => Math.atan2(p[i + 1][0] - p[i - 1][0], p[i + 1][1] - p[i - 1][1]); for (let i = 4; i < p.length - 4; i++) { let d = Math.abs(hd(i + 2) - hd(i - 2)); if (d > Math.PI) d = 2 * Math.PI - d; if (d / 40 > 1 / 150) bad++; } if (!bad && dev < 1.2) break; for (let r = 0; r < 6; r++) { fix.fill(0); smooth(20); dev = 0; st8(6); } }
+  if (L.ktx) { smooth(3); for (let r = 0; r < 3; r++) { dev = 0; st8(6); fix.fill(0); smooth(3); } dev = 0; st8(6); } // 고속선은 처음부터 완만하게 깔려 있어요: 역만 곧게 펴요 (수백 km를 수백 번 다듬으면 몇십 초가 걸려요)
+  else {
+    smooth(30); for (let r = 0; r < 220; r++) { dev = 0; st8(6); if (r > 40 && dev < 0.3) break; fix.fill(0); smooth(r < 40 ? 7 : 4); } st8(6);
+    for (let g = 0; g < 14; g++) { let bad = 0; const hd = (i) => Math.atan2(p[i + 1][0] - p[i - 1][0], p[i + 1][1] - p[i - 1][1]); for (let i = 4; i < p.length - 4; i++) { let d = Math.abs(hd(i + 2) - hd(i - 2)); if (d > Math.PI) d = 2 * Math.PI - d; if (d / 40 > 1 / 150) bad++; } if (!bad && dev < 1.2) break; for (let r = 0; r < 6; r++) { fix.fill(0); smooth(20); dev = 0; st8(6); } }
+  }
   fix.fill(0); smooth(2); st8(6); smooth(10); // 마지막: 역 안(앞뒤 60m)은 꼭 곧게 두고, 역 밖만 부드럽게 이어요 (승강장과 선로가 어긋나지 않게)
   const ce = at.map((i) => p[clamp(i, 6, p.length - 7)]); // 곧게 편 구간의 한가운데 = 역 가운데
   p = resample(p, STEP);
@@ -89,7 +92,11 @@ export function metroLine(L) {
   }
   if (L.ktx) { // 🚄 고속선: 땅 위를 달리다가 역 사이 긴 구간에서는 높은 다리(고가)와 터널을 지나요
     R.length = 0; const tun = [];
-    for (let i = 0; i + 1 < st.length; i++) { const a = st[i].s, g = st[i + 1].s - a; if (g > 5200) { const c = a + g * 0.58, h = Math.min(1500, g * 0.22) / 2; tun.push([c - h, c + h]); const v = a + g * 0.27, w = Math.min(1300, g * 0.2) / 2; R.push([v - w, v + w, 1]); } else if (g > 3600) { const v = a + g * 0.5; R.push([v - 450, v + 450, 1]); } }
+    for (let i = 0; i + 1 < st.length; i++) { const a = st[i].s, g = st[i + 1].s - a;
+      if (g > 14000) { // 실제 거리의 긴 구간: 몇 km마다 터널 · 높은 다리가 번갈아 나와요 (우리나라 고속선은 터널과 다리가 절반쯤)
+        let c = a + 2600, k = 0; const rnd = (q) => { const v = Math.sin((i + 1) * 91.7 + q * 37.3 + L.id.charCodeAt(1)) * 43758.5; return v - Math.floor(v); };
+        while (c < a + g - 4200) { const r = rnd(k), len = k % 2 ? 700 + rnd(k + 0.5) * 2600 : 500 + rnd(k + 0.5) * 1300; if (c + len > a + g - 2600) break; if (k % 2) tun.push([c, c + len]); else R.push([c, c + len, 1]); c += len + 1500 + r * 4200; k++; }
+      } else if (g > 5200) { const c = a + g * 0.58, h = Math.min(1500, g * 0.22) / 2; tun.push([c - h, c + h]); const v = a + g * 0.27, w = Math.min(1300, g * 0.2) / 2; R.push([v - w, v + w, 1]); } else if (g > 3600) { const v = a + g * 0.5; R.push([v - 450, v + 450, 1]); } }
     let from = -1e9; for (const [a, b] of tun) { R.push([from, a, 0]); from = b; } R.push([from, 1e9, 0]);
   }
   const base = (s) => { for (const [a, b, el] of R) if (s >= a && s <= b) return el ? 9 : 0; return -17; };
@@ -113,5 +120,5 @@ export function metroLine(L) {
     limit: (s) => { const top = L.vmax || 80; let k = 0; for (let d = -10; d <= (top > 100 ? 400 : 80); d += top > 100 ? 40 : 10) k = Math.max(k, f(K, s + d)); const v = k < 0.72 / ((top / 3.6) ** 2) ? top : 3.6 * Math.sqrt(0.72 / k); return clamp(Math.floor(v / 5) * 5, 35, top); },
     curve: (s) => f(K, s),
   };
-  cache.set(id, M); return M;
+  cache.set(ck, M); return M;
 }

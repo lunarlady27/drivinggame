@@ -2,13 +2,16 @@
 // - 갈아타는 곳(환승): 같은 도시의 같은 이름 역, 그리고 지하철 ↔ KTX · SRT 역
 // - 길 찾기: 어느 역에서든 목적지 역까지 '몇 호선 어느 방면을 타고 어디서 갈아타는지'
 // - 급행: 실제로 급행이 다니는 노선만 (9호선 · 경의중앙선 · 공항철도 · 경인선), KTX · SRT 는 큰 역만 서는 열차
-// 노선 · 역 이름 · 순서는 실제대로, KTX · SRT 의 역 사이 거리는 게임에서 타기 좋게 1/8로 줄였어요 (요금 · 안내는 실제 거리로).
+// 노선 · 역 이름 · 순서 · 역 사이 거리 모두 실제대로 (서울 → 부산 417km, 실제처럼 2시간 반쯤). 빨리 가고 싶으면 타는 곳 고르는 판에서 ½ · ¼ · ⅛ 로 줄일 수 있어요 (요금 · 안내는 늘 실제 거리로).
 import { SUBWAY } from './subway.js';
 import { HUBS } from './travel.js';
 
 const RX = (lon) => -(lon - 126.885) * 91060, RZ = (lat) => (lat - 35.155) * 110950; // 지도 좌표 (travel.js 와 같음)
-export const HSR_SCALE = 8;            // 고속선: 실제 거리 ÷ 8
+let HS = 1;                            // 고속선 거리: 1 = 실제 그대로 · 2 · 4 · 8 = 그만큼 줄임
 const MIN_GAP = 2600;                  // 그래도 역 사이는 이만큼은 (m)
+export const hsrScale = () => HS;
+export function setHsrScale(k) { k = [1, 2, 4, 8].includes(+k) ? +k : 1; if (k === HS) return false; HS = k; hsr = null; return true; } // (바꾸면 고속선을 새로 깔아요 — 타기 전에만)
+export const dur = (sec) => { const m = Math.max(1, Math.round(sec / 60)); return m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 60) + '분' : ''}` : `${m}분`; };
 
 // [역 이름, 위도, 경도, 서울(수서) 기준 실제 거리 km, 나가는 곳(travel.js HUBS id)]
 const HSR_DEF = [
@@ -55,9 +58,9 @@ let hsr = null;
 function buildHsr() {
   const out = [];
   for (const D of HSR_DEF) {
-    // 역 자리 (게임 선로 위): 실제 거리 ÷ 8, 너무 붙지 않게
+    // 역 자리 (게임 선로 위): 실제 거리 (÷ 줄임), 너무 붙지 않게
     const S = []; let s = 0;
-    D.st.forEach((q, i) => { if (i) s += Math.max(MIN_GAP, (q[3] - D.st[i - 1][3]) * 1000 / HSR_SCALE); S.push(s); });
+    D.st.forEach((q, i) => { if (i) s += Math.max(MIN_GAP, (q[3] - D.st[i - 1][3]) * 1000 / HS); S.push(s); });
     // 완만하게 굽은 선로 (시속 300km로 달릴 수 있는 굽이)
     const seed = D.id.charCodeAt(1) * 0.7 + D.id.charCodeAt(2) * 0.3, pts = [], len = S[S.length - 1], hd = (u) => 0.24 * Math.sin(u / 3700 + seed) + 0.11 * Math.sin(u / 9100 + seed * 1.7);
     let x = 0, z = 0; const at = [];
@@ -65,8 +68,8 @@ function buildHsr() {
     while (at.length < S.length) at.push(pts[pts.length - 1]);
     const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + 50);
     const st = D.st.map((q, i) => { const hub = q[4] ? HUBS.find((h) => h.id === q[4]) : null; return { name: q[0], x: at[i][0], z: at[i][1], d: Math.min(S[i], cum[cum.length - 1]), km: q[3], hub: hub || null, rx: RX(q[2]), rz: RZ(q[1]) }; });
-    const V = 55, DW = 40, arr = st.map((q, i) => q.d / V + i * DW);
-    out.push({ id: D.id, name: D.name, svc: D.svc, color: D.color, city: 'ktx', cityKo: D.svc, org: D.svc === 'SRT' ? 'SRT 수서고속철도' : 'KTX 한국고속철도', ktx: true, vmax: D.vmax || 300, pts, cum, len: cum[cum.length - 1], st, arr, T: arr[arr.length - 1], hw0: 600, hw: 600, off: false, exp: D.exp });
+    const V = HS > 2 ? 55 : 62, DW = HS > 2 ? 40 : 75, arr = st.map((q, i) => q.d / V + i * DW);
+    out.push({ id: D.id, name: D.name, svc: D.svc, color: D.color, city: 'ktx', cityKo: D.svc, org: D.svc === 'SRT' ? 'SRT 수서고속철도' : 'KTX 한국고속철도', ktx: true, real: HS <= 2, scale: HS, vmax: D.vmax || 300, pts, cum, len: cum[cum.length - 1], st, arr, T: arr[arr.length - 1], hw0: 600, hw: 600, off: false, exp: D.exp });
   }
   return out;
 }
@@ -144,7 +147,7 @@ export function planTrip(from, to) {
   while (open.length) {
     let bi = 0; for (let j = 1; j < open.length; j++) if (open[j][0] < open[bi][0]) bi = j;
     const [d, k] = open.splice(bi, 1)[0]; if (d > (D.get(k) ?? 1e18)) continue; if (goal.has(k)) { hit = k; break; }
-    const { L, i } = ND.get(k), v = L.ktx ? 52 : 11.5, dw = L.ktx ? 45 : 25;
+    const { L, i } = ND.get(k), v = L.ktx ? (L.real ? 62 : 52) : 11.5, dw = L.ktx ? (L.real ? 80 : 45) : 30;
     for (const j of [i - 1, i + 1]) if (L.st[j]) relax(nodeKey(L, j), { L, i: j }, d + Math.abs(L.st[j].d - L.st[i].d) / v + dw, k);
     for (const t of transfersAt(L, i)) if (t.L && lines.includes(t.L)) relax(nodeKey(t.L, t.i), { L: t.L, i: t.i }, d + (t.seam ? 70 : L.ktx || t.L.ktx ? 330 : 270), k);
   }

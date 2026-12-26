@@ -687,16 +687,18 @@ function cfgFx(P, dt) {
   if (sim.cfg.nitro && G.frame % 6 === 0) { const b = $('#pedal-nos'); if (b) { b.style.setProperty('--nos', Math.round(sim.nitroTank * 100) + '%'); b.classList.toggle('on', sim.nitroOn); } }
 }
 // 🛟 자율주행이 오래 꼼짝 못 할 때 (사고로 엉킨 차 · 모퉁이에 낀 버스): 먼저 둘레 차를 비키게 하고, 그래도 안 되면 노선 차로 가운데로 옮겨요
-// 📟 '앞길 그림' 계기판에 보낼 둘레 차: 내 차 기준 [옆(오른쪽 +), 앞뒤(앞 +), 길이, 너비, 내 방향 속도, 표시] × 대수 · 차로 [왼쪽 수, 오른쪽 수, 일방통행]
+// 📟 '앞길 그림' 계기판에 보낼 둘레 차: 내 차 기준 [옆(오른쪽 +), 앞뒤(앞 +), 길이, 너비, 내 방향 속도, 표시, 몸 색(0xRRGGBB, 모르면 -1)] × 대수 · 차로 [왼쪽 수, 오른쪽 수, 일방통행] · 다음 정류장까지 m
+const hexN = (c) => (typeof c === 'number' ? c : typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? parseInt(c.slice(1), 16) : -1);
 function dashAround(P, sim) {
   const fx = Math.sin(sim.heading), fz = Math.cos(sim.heading), out = [], py = P.y || 0;
-  const add = (o, len, wid, v, ofx, ofz, tall, brk) => { if (out.length >= 96 || o.x === undefined) return; const dx = o.x - sim.x, dz = o.z - sim.z, al = dx * fx + dz * fz; if (al > 98 || al < -20) return; const lat = -dx * fz + dz * fx; if (Math.abs(lat) > 6.3) return; const hd = ofx * fx + ofz * fz; out.push(lat, al, len || 4.5, wid || 1.9, (v || 0) * hd, (tall ? 1 : 0) | (hd < -0.45 ? 2 : Math.abs(hd) < 0.45 ? 4 : 0) | (brk ? 8 : 0)); };
-  for (const a of traffic.cars) { if (!a.active || Math.abs((a.y || 0) - py) > 3) continue; add(a, a.len, a.wid, a.v, a.fx, a.fz, a.isBus || a.len > 7, a.braking && a.v > 0.5); }
-  const m = G.mission; if (m && m.obst) for (const q of m.obst) add(q, q.len, q.wid, 0, q.fx ?? fx, q.fz ?? fz, false, false);
-  try { if (mp.active) for (const q of mp.agents()) add(q, q.len, q.wid, q.v, q.fx ?? Math.sin(q.heading || 0), q.fz ?? Math.cos(q.heading || 0), (q.len || 0) > 7, false); } catch (e) { /* 무시 */ }
+  const add = (o, len, wid, v, ofx, ofz, tall, brk, col) => { if (out.length >= 112 || o.x === undefined) return; const dx = o.x - sim.x, dz = o.z - sim.z, al = dx * fx + dz * fz; if (al > 98 || al < -20) return; const lat = -dx * fz + dz * fx; if (Math.abs(lat) > 9.6) return; const hd = ofx * fx + ofz * fz; out.push(lat, al, len || 4.5, wid || 1.9, (v || 0) * hd, (tall ? 1 : 0) | (hd < -0.45 ? 2 : Math.abs(hd) < 0.45 ? 4 : 0) | (brk ? 8 : 0), hexN(col)); };
+  for (const a of traffic.cars) { if (!a.active || Math.abs((a.y || 0) - py) > 3) continue; add(a, a.len, a.wid, a.v, a.fx, a.fz, a.isBus || a.len > 7, a.braking && a.v > 0.5, a.col); }
+  const m = G.mission; if (m && m.obst) for (const q of m.obst) add(q, q.len, q.wid, 0, q.fx ?? fx, q.fz ?? fz, false, false, q.col);
+  try { if (mp.active) for (const q of mp.agents()) add(q, q.len, q.wid, q.v, q.fx ?? Math.sin(q.heading || 0), q.fz ?? Math.cos(q.heading || 0), (q.len || 0) > 7, false, q.col); } catch (e) { /* 무시 */ }
   const r = G.road, L = r && r.link; let lanes = [0, 0, 1];
   if (L && r.lane !== undefined) { const same = L.dir.x * fx + L.dir.z * fz >= 0, k = Math.max(0, Math.min(L.n - 1, r.lane)); lanes = same ? [k, L.n - 1 - k, L.edge.oneway ? 1 : 0] : [L.n - 1 - k, k, 1]; }
-  return { around: out, lanes };
+  const A = m && m.ai, sd = A && m.state === 'drive' && Number.isFinite(A.routeDist) && A.routeDist > 0 && A.routeDist < 95 ? A.routeDist : 0;
+  return { around: out, lanes, stopD: sd, isBus: P.spec.type === 'bus', col: hexN(P.spec.paint || P.spec.color || (m && m.route && m.route.color)) };
 }
 function unstick(dt, P, sim) {
   const k = G.stk || (G.stk = { x: sim.x, z: sim.z, t: 0, c: 0 }), m = G.mission, ld = autod.lead, w = ld && ld.who;
