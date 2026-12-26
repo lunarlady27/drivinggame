@@ -795,6 +795,7 @@ HP_I18N.add({
     ['^(.+) 방면$', 'toward $1'], ['^타는 중 (\\d+)명$', '$1 boarding'], ['^내리는 중 (\\d+)명$', '$1 getting off'], ['^정지 위치까지 (.+)$', '$1 to the stop mark'], ['^🎯 멈추세요! (.+)$', '🎯 Stop now! $1'], ['^(.+)m 지나쳤어요$', '$1 m past the mark'], ['^(.+) · 도착까지 (\\d+)초$', '$1 · due in $2 s'],
     ['^이번 역 (.+)$', 'Next: $1'], ['^(.+) — 문 열림$', '$1 — doors open'], ['^💳 카드 찍기 \\((.+)\\)$', '💳 Tap card ($1)'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 왼쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the left.'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 오른쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the right.'],
     ['^E: 🚇 지하철 (.+) (.+)역으로 들어가기$', 'E: 🚇 Enter $2 station ($1)'],
+    ['^(\\d+)km/h · ([\\d.]+)km 남음 · 약 (.+)$', '$1km/h · $2km left · about $3'],
   ],
 });
 

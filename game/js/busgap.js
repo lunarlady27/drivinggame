@@ -202,7 +202,7 @@ export class BusGap {
     const R = this.R;
     let best = null, bd = -1;
     for (const a of traffic.cars) {
-      if (!a.isBus || a.gapOwned) continue;
+      if (!a.isBus || a.coach || a.gapOwned) continue;
       const dd = a.active ? Math.hypot(a.x - px, a.z - pz) : 1e9;
       if (a.active && dd < 450) continue; // 눈앞의 버스는 건드리지 않아요
       if (dd > bd) { bd = dd; best = a; }

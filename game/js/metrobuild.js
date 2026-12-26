@@ -82,6 +82,7 @@ export function disposeGroup(g) { g.traverse((o) => { if (o.geometry && !o.geome
 
 // ---------- 선로 구간 (100m 한 토막) ----------
 const WT = 2.0; // 선로 가운데 ~ 벽
+const KTW = 0.7, ARCH = [[1, 0.55], [1, 3.0], [0.87, 4.6], [0.62, 5.75], [0.32, 6.4], [0, 6.62]]; // 고속선 터널: 옆벽에서 둥근 천장 꼭대기까지 (너비 비율 · 높이)
 export function buildTrack(ML, s0, s1, scene) {
   const g = new THREE.Group(), ox = ML.x(s0), oz = ML.z(s0), oy = ML.y(s0); g.position.set(ox, oy, oz);
   const V = new GB(), B = new GB(), C = new GB(), Gr = new GB(), Bl = new GB(), ds = 2.5, n = Math.max(1, Math.round((s1 - s0) / ds)), rnd = mulberry((s0 * 7 + 13) | 0);
@@ -106,6 +107,15 @@ export function buildTrack(ML, s0, s1, scene) {
     const W = T + WT;
     if (tun) {
       const wl = (sd) => (s) => 0.13 + 0.62 * lamp(s, sd) , lo = (sd) => (s) => 0.1 + 0.22 * lamp(s, sd), hi = (sd) => (s) => 0.12 + 0.42 * lamp(s, sd);
+      if (ML.ktx) { // 🏔️ 고속선 산악 터널: 둥근 천장 하나 아래 두 선로 (가운데 기둥 · 네모 상자 없음)
+        const W2 = W + KTW;
+        for (const sd of [1, -1]) {
+          strip(V, a, b, [sd * (T + 1.75), -0.32], [sd * (W2 - 0.6), -0.32], '#5c5a56', lo(sd), lo(sd));
+          strip(V, a, b, [sd * (W2 - 0.6), -0.32], [sd * (W2 - 0.6), 0.55], '#85827b', lo(sd), wl(sd)); strip(V, a, b, [sd * (W2 - 0.6), 0.55], [sd * W2, 0.55], '#9b988f', wl(sd), wl(sd)); // 대피로
+          for (let k = 0; k < ARCH.length - 1; k++) strip(C, a, b, [sd * W2 * ARCH[k][0], ARCH[k][1]], [sd * W2 * ARCH[k + 1][0], ARCH[k + 1][1]], '#f4f2ec', k < 2 ? wl(sd) : k < 4 ? hi(sd) : lo(sd), k < 1 ? wl(sd) : k < 3 ? hi(sd) : lo(sd), k / 5, (k + 1) / 5);
+          strip(V, a, b, [sd * (W2 - 0.08), 1.55], [sd * (W2 - 0.08), 1.63], '#2a2c2e', wl(sd), wl(sd)); strip(V, a, b, [sd * (W2 - 0.05), 1.18], [sd * (W2 - 0.05), 1.24], '#c8cdd0', wl(sd), wl(sd));
+        }
+      } else {
       for (const sd of [1, -1]) {
         strip(V, a, b, [sd * (T + 1.75), -0.32], [sd * (W - 0.5), -0.32], '#5c5a56', lo(sd), lo(sd));
         strip(V, a, b, [sd * (W - 0.5), -0.32], [sd * (W - 0.5), 0.55], '#85827b', lo(sd), wl(sd)); strip(V, a, b, [sd * (W - 0.5), 0.55], [sd * W, 0.55], '#9b988f', wl(sd), wl(sd)); // 대피로
@@ -114,6 +124,7 @@ export function buildTrack(ML, s0, s1, scene) {
         strip(V, a, b, [sd * (W - 0.05), 1.18], [sd * (W - 0.05), 1.24], '#c8cdd0', wl(sd), wl(sd)); // 손잡이
       }
       strip(C, a, b, [-W, 4.9], [0, 4.9], '#e8e6e0', lo(-1), hi(1), 0, 1, 4); strip(C, a, b, [0, 4.9], [W, 4.9], '#e8e6e0', hi(1), lo(1), 0, 1, 4);
+      }
     } else {
       const gy = -(ML.y(m)) - 0.62; // 땅 높이(절대 0)까지
       if (kd === 'el') { // 고가: 다리 판 · 난간 · 기둥
@@ -121,9 +132,11 @@ export function buildTrack(ML, s0, s1, scene) {
         strip(C, a, b, [-(W + 0.75), -1.5], [W + 0.75, -1.5], '#a5a29a', () => 0.45, () => 0.45);
         if (i % 12 === 6) { const h = ML.hd(m); for (const r of [0]) { const q = P(m, r, 0), H = -gy - 1.5; V.box(q[0], q[1] - 1.5 - H / 2, q[2], 1.9, H, 1.9, '#c4c1b8', 0.85, 60); void h; } }
       } else if (kd === 'cut') { // 파인 길 (터널 입구 앞): 옹벽
+        if (ML.ktx) for (const sd of [1, -1]) { const top = Math.max(0.6, gy + 0.62); strip(V, a, b, [sd * (T + 1.75), -0.32], [sd * (W + 0.5), -0.32], '#6f6c66', lit, lit); strip(V, a, b, [sd * (W + 0.5), -0.32], [sd * (W + 0.5 + 1.5 * top), top], '#6f9450', () => 0.8, () => 1.02); } // 고속선: 옹벽 대신 풀 덮인 비탈 (산을 깎아 낸 길)
+        else
         for (const sd of [1, -1]) { strip(V, a, b, [sd * (T + 1.75), -0.32], [sd * W, -0.32], '#6f6c66', lit, lit); const top = Math.max(0.6, gy + 0.62); strip(C, a, b, [sd * W, -0.32], [sd * W, top], '#e6e3da', () => 0.62, () => 0.98, 0, 1); strip(V, a, b, [sd * W, top], [sd * (W + 0.35), top], '#d8d5cc', lit, lit); }
       } else for (const sd of [1, -1]) { strip(Gr, a, b, [sd * (T + 1.75), -0.34], [sd * (W + 1.2), -0.55], '#e8e2d4', lit, lit); strip(V, a, b, [sd * (W + 0.9), -0.5], [sd * (W + 0.9), 1.3], '#9fb0a8', () => 0.75, () => 0.9); }
-      const gin = kd === 'el' ? 0 : W + (kd === 'cut' ? 0.35 : 0.9); // 둘레 땅
+      const gin = kd === 'el' ? 0 : W + (kd === 'cut' ? (ML.ktx ? 0.5 + 1.5 * Math.max(0.6, gy + 0.62) : 0.35) : 0.9); // 둘레 땅
       if (i % 2 === 0) for (const sd of [1, -1]) { const e2 = Math.min(s1, a + ds * 2), G0 = (q, h) => -ML.y(q) - 0.62 + h, up = kd === 'cut' ? 0.6 : 0; Gr.quad(P(a, sd * gin, G0(a, up)), P(e2, sd * gin, G0(e2, up)), P(e2, sd * 140, G0(e2, 0)), P(a, sd * 140, G0(a, 0)), '#ffffff', [1, 1, 0.94, 0.94], [[0, a / 6], [0, e2 / 6], [22, e2 / 6], [22, a / 6]]); }
       if (ML.ktx) { // 🌾 고속선: 논밭 · 나무 · 시골집 · 먼 산
         if (i % 16 === 3) for (const sd of [1, -1]) { // 논밭 조각 (40m)
@@ -143,11 +156,22 @@ export function buildTrack(ML, s0, s1, scene) {
     }
   }
   // 기둥 · 전등 · 전봇대 · 거리 표지
-  for (let s = Math.ceil(s0 / 6) * 6; s < s1; s += 6) { if (inSt(s) || ML.kind(s) !== 'tun') continue; const T = ML.off(s); if (T < 2.6) { const q = P(s, 0, 2.29); V.box(q[0], q[1], q[2], 0.42, 5.2, 0.42, '#a8a59c', 0.3 + 0.35 * lamp(s, 1), 60); } }
-  for (const sd of [1, -1]) for (let s = Math.ceil((s0 + (sd > 0 ? 0 : 6.25)) / 12.5) * 12.5 - (sd > 0 ? 0 : 6.25); s < s1; s += 12.5) { if (s < s0 || inSt(s) || ML.kind(s) !== 'tun') continue; const W = ML.off(s) + WT, h = ML.hd(s), a = P(s - 0.6, sd * (W - 0.12), 3.35), b = P(s + 0.6, sd * (W - 0.12), 3.35); void h; V.quad(a, b, [b[0], b[1] + 0.13, b[2]], [a[0], a[1] + 0.13, a[2]], [2.2, 2.1, 1.8]); }
+  for (let s = Math.ceil(s0 / 6) * 6; s < s1; s += 6) { if (ML.ktx || inSt(s) || ML.kind(s) !== 'tun') continue; const T = ML.off(s); if (T < 2.6) { const q = P(s, 0, 2.29); V.box(q[0], q[1], q[2], 0.42, 5.2, 0.42, '#a8a59c', 0.3 + 0.35 * lamp(s, 1), 60); } }
+  for (const sd of [1, -1]) for (let s = Math.ceil((s0 + (sd > 0 ? 0 : 6.25)) / 12.5) * 12.5 - (sd > 0 ? 0 : 6.25); s < s1; s += 12.5) { if (s < s0 || inSt(s) || ML.kind(s) !== 'tun') continue; const W = ML.off(s) + WT + (ML.ktx ? KTW : 0), h = ML.hd(s), a = P(s - 0.6, sd * (W - 0.12), 3.35), b = P(s + 0.6, sd * (W - 0.12), 3.35); void h; V.quad(a, b, [b[0], b[1] + 0.13, b[2]], [a[0], a[1] + 0.13, a[2]], [2.2, 2.1, 1.8]); }
   for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const k = ML.kind(s); if (k === 'tun' || inSt(s)) continue; const W = ML.off(s) + WT; for (const sd of [1, -1]) { const q = P(s, sd * (W + 0.3), 2.6); V.box(q[0], q[1], q[2], 0.26, 6.4, 0.26, '#8a9096', 0.9, 60); const u = P(s, sd * (W + 0.3), 5.5), v = P(s, 0, 5.5); V.quad([u[0], u[1], u[2]], [v[0], v[1], v[2]], [v[0], v[1] + 0.22, v[2]], [u[0], u[1] + 0.22, u[2]], '#8a9096', 0.9); } }
   // 터널 입구 벽
-  for (let i = 0; i < n; i++) { const a = s0 + i * ds, b = a + ds, ka = ML.kind(a + 0.1), kb = ML.kind(b + 0.1); if ((ka === 'tun') === (kb === 'tun') || inSt(b)) continue; const W = ML.off(b) + WT, top = -ML.y(b) + 1.2; for (const [r0, r1, y0, y1] of [[-W - 9, -W, -0.3, top], [W, W + 9, -0.3, top], [-W, W, 4.9, top]]) C.quad(P(b, r0, y0), P(b, r1, y0), P(b, r1, y1), P(b, r0, y1), '#e4e0d6', 0.86, [[r0 / 4, y0 / 4], [r1 / 4, y0 / 4], [r1 / 4, y1 / 4], [r0 / 4, y1 / 4]]); }
+  for (let i = 0; i < n; i++) { const a = s0 + i * ds, b = a + ds, ka = ML.kind(a + 0.1), kb = ML.kind(b + 0.1); if ((ka === 'tun') === (kb === 'tun') || inSt(b)) continue; const W = ML.off(b) + WT, top = -ML.y(b) + 1.2;
+    if (ML.ktx) { // 🏔️ 산자락에 뚫린 둥근 입구 + 그 뒤로 솟은 산
+      const W2 = W + KTW, t2 = Math.max(top, 7.7), d = kb === 'tun' ? 1 : -1, G = (q) => -ML.y(q) - 0.62, uv = (r, y) => [r / 4, y / 4];
+      for (const [r0, r1] of [[-W2 - 16, -W2], [W2, W2 + 16]]) C.quad(P(b, r0, -0.3), P(b, r1, -0.3), P(b, r1, t2), P(b, r0, t2), '#e4e0d6', 0.86, [uv(r0, -0.3), uv(r1, -0.3), uv(r1, t2), uv(r0, t2)]);
+      for (const sd of [1, -1]) for (let k = 0; k < ARCH.length - 1; k++) { const r0 = sd * W2 * ARCH[k][0], r1 = sd * W2 * ARCH[k + 1][0], y0 = ARCH[k][1], y1 = ARCH[k + 1][1]; C.quad(P(b, r0, y0), P(b, r1, y1), P(b, r1, t2), P(b, r0, t2), '#e4e0d6', 0.86, [uv(r0, y0), uv(r1, y1), uv(r1, t2), uv(r0, t2)]); }
+      for (const sd of [1, -1]) for (let k = 1; k < ARCH.length - 1; k++) { const r0 = sd * (W2 + 0.5) * ARCH[k][0], r1 = sd * (W2 + 0.5) * ARCH[k + 1][0]; V.quad(P(b - d * 0.05, sd * W2 * ARCH[k][0], ARCH[k][1]), P(b - d * 0.05, sd * W2 * ARCH[k + 1][0], ARCH[k + 1][1]), P(b - d * 0.05, r1, ARCH[k + 1][1] + 0.45), P(b - d * 0.05, r0, ARCH[k][1] + 0.45), '#b9b5aa', 0.95); } // 입구 테두리
+      const sA = b + d * (110 + rnd() * 40), sB = b + d * 330, R = 150 + rnd() * 40, ap = P(sA, (rnd() - 0.5) * 50, G(sA) + 40 + rnd() * 28), fy = Math.max(G(b) + 0.2, 6.95), F1 = P(b + d * 0.4, -R, fy), F2 = P(b + d * 0.4, R, fy), B1 = P(sB, -R, G(sB)), B2 = P(sB, R, G(sB)), c = ['#5f7f52', '#6b8a58', '#557548'][(rnd() * 3) | 0];
+      V.quad(F1, F2, ap, ap, c, [0.96, 0.96, 1.1, 1.1]); V.quad(F2, B2, ap, ap, c, [0.8, 0.8, 1.02, 1.02]); V.quad(B2, B1, ap, ap, c, [0.74, 0.74, 0.98, 0.98]); V.quad(B1, F1, ap, ap, c, [0.86, 0.86, 1.05, 1.05]);
+      for (let k = 0; k < 14; k++) { const u = 0.12 + rnd() * 0.7, w = (rnd() - 0.5) * 1.5, x = F1[0] + (F2[0] - F1[0]) * (0.5 + w * (1 - u) * 0.5), z = F1[2] + (F2[2] - F1[2]) * (0.5 + w * (1 - u) * 0.5), q = [x + (ap[0] - x) * u, F1[1] + (ap[1] - F1[1]) * u, z + (ap[2] - z) * u], h = 0.9 + rnd() * 0.8; V.box(q[0], q[1] + 1.2 * h, q[2], 0.4, 2.4 * h, 0.4, '#6d5238', 0.8); for (const [y, wd] of [[3.2, 3.8], [5, 2.6], [6.4, 1.4]]) V.box(q[0], q[1] + y * h, q[2], wd * h, 1.7 * h, wd * h, '#4f7040', 0.98 - y * 0.02); } // 산자락 나무
+      continue;
+    }
+    for (const [r0, r1, y0, y1] of [[-W - 9, -W, -0.3, top], [W, W + 9, -0.3, top], [-W, W, 4.9, top]]) C.quad(P(b, r0, y0), P(b, r1, y0), P(b, r1, y1), P(b, r0, y1), '#e4e0d6', 0.86, [[r0 / 4, y0 / 4], [r1 / 4, y0 / 4], [r1 / 4, y1 / 4], [r0 / 4, y1 / 4]]); }
   const tn = ML.kind((s0 + s1) / 2) === 'tun', O = tn ? (m) => m : outM; V.mesh(O(matV()), g); C.mesh(O(matMap('conc', () => tx('conc'))), g); Gr.mesh(outM(matMap('grass', () => tx('grass'))), g); Bl.mesh(outM(matMap('bld', () => tx('bld'))), g);
   B.mesh(tn ? matMap('bed', () => tx('bed')) : outM(matMap('ballast', () => tx('ballast'))), g);
   scene.add(g); return g;

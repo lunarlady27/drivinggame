@@ -44,7 +44,7 @@ import { Metro3D } from './metro3d.js';
 import { Hazards } from './hazards.js';
 import { PadInput } from './gamepad.js';
 import { busTurns, hairpins, AutoDrive, manualPath, planPath } from './autodrive.js';
-import { layOf, isCam, setSkin } from './tabviews.js';
+import { layOf, isCam, setSkin, theme as tabTheme, mascot as tabMascot } from './tabviews.js';
 import { openPick, closePick, pickOpen, styleName } from './picker.js';
 import { initUI, show, hideAll, currentScreen, summaryModal, drawWorldMap, modal , openBusSetup, renderConfig } from './ui.js';
 import { BusRouteMission, CheckpointMission, ParkingMission, FreeMission, MODES } from './missions.js';
@@ -3731,6 +3731,12 @@ function paintMap(mg, w, h, K = 1, Z = 1) {
   const U = w / 270, nk = K > 1 ? 1 : 0.62; // 태블릿 지도는 크게, 화면 위 작은 지도는 조금만
   drawNames(mg, TM, near, (wx, wz) => [cx + a * (wx - px) + cc * (wz - pz), cy + b * (wx - px) + d * (wz - pz)], w, h, px, pz, R0, 11.5 * (K > 1 ? Math.min(1.25, U) : U * nk + 0.001), [[cx - 20 * U, cy - 20 * U, cx + 20 * U, cy + 20 * U], K > 1 ? [0, 0, Math.min(w, 270), 84] : [0, 0, 0, 0], K > 1 ? [0, h - 46, w, h] : [0, 0, 0, 0]]);
   // 내 차: 앞을 비추는 부채꼴 + 하얀 테두리 화살표
+  const cuteT = K > 1 ? tabTheme() : null;
+  if (cuteT && cuteT.light) { // 🚌 밝은(귀여운) 태블릿 지도: 내 차 자리에 부릉이 얼굴 (가끔 윙크 · 너무 빠르면 놀란 얼굴)
+    const r = 15, q = mg.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 4); q.addColorStop(0, cuteT.acc + '55'); q.addColorStop(1, cuteT.acc + '00'); mg.fillStyle = q; mg.beginPath(); mg.moveTo(cx, cy); mg.arc(cx, cy, r * 4, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); mg.closePath(); mg.fill();
+    mg.fillStyle = 'rgba(0,0,0,.16)'; mg.beginPath(); mg.arc(cx, cy + r * 0.14, r * 1.34, 0, Math.PI * 2); mg.fill(); mg.fillStyle = '#fff'; mg.beginPath(); mg.arc(cx, cy, r * 1.3, 0, Math.PI * 2); mg.fill(); mg.strokeStyle = cuteT.acc; mg.lineWidth = 2.2; mg.beginPath(); mg.arc(cx, cy, r * 1.3, 0, Math.PI * 2); mg.stroke();
+    const lim0 = G.road && G.road.limit; tabMascot(mg, cx, cy - r * 0.08, r * 1.62, lim0 && Math.abs(sim.kmh) > lim0 + 8 ? 'wow' : G.simT % 6 < 0.35 ? 'wink' : 'happy');
+  } else
   { const r = 13 * (K > 1 ? 1.05 : U * 0.8), q = mg.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 4.2); q.addColorStop(0, TM.me + '66'); q.addColorStop(1, TM.me + '00'); mg.fillStyle = q; mg.beginPath(); mg.moveTo(cx, cy); mg.arc(cx, cy, r * 4.2, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); mg.closePath(); mg.fill();
     mg.fillStyle = 'rgba(0,0,0,.18)'; mg.beginPath(); mg.arc(cx, cy + r * 0.16, r * 1.12, 0, Math.PI * 2); mg.fill(); mg.fillStyle = '#fff'; mg.beginPath(); mg.arc(cx, cy, r * 1.06, 0, Math.PI * 2); mg.fill(); mg.fillStyle = TM.me; mg.beginPath(); mg.arc(cx, cy, r * 0.88, 0, Math.PI * 2); mg.fill();
     mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(cx, cy - r * 0.6); mg.lineTo(cx + r * 0.46, cy + r * 0.46); mg.lineTo(cx, cy + r * 0.2); mg.lineTo(cx - r * 0.46, cy + r * 0.46); mg.closePath(); mg.fill(); }
