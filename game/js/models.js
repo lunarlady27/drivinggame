@@ -1451,6 +1451,9 @@ function busMats(C) {
   const sb = bcol('seat', MAT.seatBlue, C.seat);
   return { ...MAT, seatBlue: sb, seatOrange: C.prio === false ? sb : bcol('prio', MAT.seatOrange, C.prioC), seatPink: C.prio === false ? sb : MAT.seatPink, seat: bcol('dseat', MAT.seat, C.dseat), pole: bcol('pole', MAT.pole, C.pole), handle: bcol('handle', MAT.handle, C.handle), strap: bcol('strap', MAT.strap, C.strap), busFloor: bcol('floor', MAT.busFloor, C.floor), busCeil: bcol('ceil', MAT.busCeil, C.ceil), cabinLight: bcol('light', MAT.cabinLight, C.light), interior: bcol('dash', MAT.interior, C.dash) };
 }
+const DASH_SILVER = new THREE.MeshStandardMaterial({ color: 0xa4a9ae, roughness: 0.68, metalness: 0.05 }); // 버스 대시보드
+const BUMP = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.62, metalness: 0.05 }); // 범퍼 플라스틱
+const AMBER = new THREE.MeshStandardMaterial({ color: 0xff9a1f, emissive: 0x6b2c00, roughness: 0.4 }); // 버스 옆 주황 표시등
 let HOOD_ARCH = null, HOOD_MAT = null;
 // 🚌 계기판 집 (비너클): 계기판이 판때기처럼 떠 보이지 않게, 대시보드에서 솟은 두툼한 몸통 + 앞으로 나온 챙(테두리)
 const POD = {};
@@ -1499,7 +1502,7 @@ export function buildBus(spec, opts = {}) {
   const mdC = country || coach || trailer ? null : zR + 1.85;
   const wTop = topY - 0.1;
   const wBot = low ? 1.12 : country ? 1.25 : coach ? 1.72 : 1.55;
-  const wsBot = country ? 1.15 : coach ? 1.42 : spec.style === 'nd' ? 0.95 : 1.02;
+  const wsBot = country ? 1.15 : coach ? 1.42 : spec.style === 'nd' ? 0.95 : spec.style === 'hb' ? (low ? 1.28 : 1.4) : 1.02; // 시내버스: 앞유리는 대시보드 높이까지만 (그 아래는 사진처럼 차체색 앞판 — 전에는 유리가 너무 아래까지 내려와 검은 대시보드가 비쳤어요)
   const M = new Merger();
   const pxm = 80;
   const dFloor = coach ? floorY - 0.5 : !low && !dd ? floorY - 0.42 : floorY; // 우등·리무진 · 고상버스: 운전석은 객석보다 낮아요 (안 그러면 눈이 앞유리 윗선에 걸려요)
@@ -1606,7 +1609,7 @@ export function buildBus(spec, opts = {}) {
     if (mdC !== null) { gOut(true, d0 + doorW + 0.12, mdFrom, wBot, y1); gOut(true, mdTo, end, wBot + up, y1); } else gOut(true, d0 + doorW + 0.12, end, wBot, y1);
   }
 
-  const hlY = country ? 1.05 : 0.84; // 헤드램프 높이 (앞판 그림과 등화가 같이 씀)
+  const hlY = country ? 1.05 : spec.style === 'hb' ? 0.86 : 0.84; // 헤드램프 높이 (앞판 그림과 등화가 같이 씀)
   // ---- 앞면 (볼록한 통유리 + 둥근 모서리) ----
   const front = busEnd(W, H, skirt, topY, crF, country ? 0.18 : 0.12, country ? 0.3 : 0.16, wsBot, (g, cw, ch, k) => {
     const { X, S, Y } = k;
@@ -1634,18 +1637,22 @@ export function buildBus(spec, opts = {}) {
     // 색 띠: 앞판 아래를 가로지르는 곡선 (노선 색)
     g.fillStyle = liv.top;
     g.beginPath(); g.moveTo(0, Y(0.62)); g.quadraticCurveTo(cw / 2, Y(0.5), cw, Y(0.62)); g.lineTo(cw, Y(0.48)); g.quadraticCurveTo(cw / 2, Y(0.38), 0, Y(0.48)); g.closePath(); g.fill();
-    // 요즘 저상버스 앞모습: 헤드램프 높이로 가로지르는 검은 띠 + 램프 위 LED 주간등 (차체를 길쭉하고 날렵하게 보이게)
-    if (spec.style === 'hb' && !country) {
-      const by = Y(hlY + 0.26), bh = Y(hlY - 0.16) - by;
-      g.fillStyle = '#0f1113'; roundRect(g, S(k.tot * 0.02), by, S(k.tot * 0.96), bh, 22); g.fill();
-      g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(S(k.tot * 0.05), by + 3, S(k.tot * 0.9), 2);
-      for (const side of [-1, 1]) {
-        const cx = X(side * (W / 2 - 0.5));
-        g.fillStyle = '#eaf6ff'; g.shadowColor = '#bfe6ff'; g.shadowBlur = 8;
-        g.beginPath(); g.moveTo(cx - side * 0.42 * 128, by + 6); g.lineTo(cx + side * 0.36 * 128, by + 6); g.lineTo(cx + side * 0.3 * 128, by + 12); g.lineTo(cx - side * 0.38 * 128, by + 12); g.closePath(); g.fill();
-        g.shadowBlur = 0;
+    const city = spec.style === 'hb' && !country; // 요즘 시내버스 앞모습 (보내 주신 사진 기준 · 상표는 빼고)
+    if (city) {
+      const m = 128;
+      for (const side of [-1, 1]) { // 헤드램프: 바깥 모서리로 치켜 올라간 맑은 렌즈 + 바깥쪽 주황 깜빡이
+        const xo = X(side * (W / 2 - 0.1)), xi = X(side * (W / 2 - 0.86)), y = Y(hlY);
+        const shape = () => { g.beginPath(); g.moveTo(xo, y - 0.27 * m); g.quadraticCurveTo(xo + (xi - xo) * 0.2, y - 0.17 * m, xi, y - 0.1 * m); g.quadraticCurveTo(xi - (xo - xi) * 0.04, y + 0.03 * m, xi + (xo - xi) * 0.1, y + 0.13 * m); g.lineTo(xo, y + 0.17 * m); g.closePath(); };
+        const gr = g.createLinearGradient(xi, y - 0.3 * m, xo, y + 0.15 * m); gr.addColorStop(0, '#eef3f7'); gr.addColorStop(0.5, '#c9d3db'); gr.addColorStop(1, '#f6f9fb');
+        g.fillStyle = gr; shape(); g.fill(); g.strokeStyle = '#3a4047'; g.lineWidth = 3; g.stroke();
+        g.save(); shape(); g.clip(); g.fillStyle = '#f08a1c'; g.fillRect(Math.min(xo, xo - side * 0.1 * m), y - 0.3 * m, 0.1 * m, 0.5 * m); g.fillStyle = 'rgba(40,48,56,.5)'; g.fillRect(Math.min(xi, xo), y + 0.11 * m, Math.abs(xo - xi), 0.07 * m); g.restore();
       }
-    }
+      // 가운데 은색 날개 장식 (글자 · 상표 없음)
+      { const w = 0.62 * m, y = Y(hlY + 0.03), gr = g.createLinearGradient(0, y - 12, 0, y + 12); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(0.5, '#c2c9cf'); gr.addColorStop(1, '#e6eaed');
+        g.fillStyle = gr; g.beginPath(); g.moveTo(cw / 2 - w, y - 7); g.quadraticCurveTo(cw / 2, y - 16, cw / 2 + w, y - 7); g.quadraticCurveTo(cw / 2 + w + 10, y + 2, cw / 2 + w - 6, y + 9); g.quadraticCurveTo(cw / 2, y + 16, cw / 2 - w + 6, y + 9); g.quadraticCurveTo(cw / 2 - w - 10, y + 2, cw / 2 - w, y - 7); g.closePath(); g.fill();
+        g.strokeStyle = 'rgba(60,68,76,.55)'; g.lineWidth = 2; g.stroke(); g.fillStyle = 'rgba(40,46,52,.55)'; roundRect(g, cw / 2 - w * 0.55, y - 2, w * 1.1, 4, 2); g.fill(); }
+      if (low) for (let q = 0; q < 3; q++) { const cx = X(-(0.34 + q * 0.15)), cy = Y(wsBot - 0.25); g.fillStyle = '#2a8fd6'; g.beginPath(); g.arc(cx, cy, 0.055 * m, 0, Math.PI * 2); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy - 3, 0.02 * m, 0, Math.PI * 2); g.fill(); g.fillRect(cx - 2.5, cy, 5, 0.035 * m); } // 저상 · 교통약자 표시 (동그라미 그림)
+    } else {
     // 헤드램프 자리 (어두운 둥근 틀)
     for (const side of [-1, 1]) {
       const cx = X(side * (W / 2 - 0.55)), w = 0.78 * 128, h = 0.3 * 128, y = Y(hlY + 0.17);
@@ -1657,6 +1664,7 @@ export function buildBus(spec, opts = {}) {
     g.fillStyle = '#16191c'; roundRect(g, cw / 2 - gw / 2, gy, gw, 0.24 * 128, 10); g.fill();
     g.fillStyle = '#2c3136'; for (let i = 0; i < 4; i++) g.fillRect(cw / 2 - gw / 2 + 10, gy + 6 + i * 7, gw - 20, 3);
     g.fillStyle = '#d9dee3'; roundRect(g, cw / 2 - 0.2 * 128, Y(hlY) - 4, 0.4 * 128, 8, 4); g.fill(); // 무늬 · 글자 없는 은색 띠 (상표 같은 것은 안 그려요)
+    }
     // 범퍼 아래 검은 립 + 견인 고리 덮개
     g.fillStyle = '#1a1c1f'; roundRect(g, cw / 2 - 0.55 * 128, Y(0.3), 1.1 * 128, 0.08 * 128, 6); g.fill();
     if (country) { g.fillStyle = '#1b1d20'; roundRect(g, cw / 2 - 0.55 * 128, Y(1.0), 1.1 * 128, 0.3 * 128, 10); g.fill(); }
@@ -1873,11 +1881,11 @@ export function buildBus(spec, opts = {}) {
       M.add(GEO.cyl, MAT.black, mx(s * xo, hl, z - 0.01, Math.PI / 2, 0, 0, 0.1, 0.05, 0.1));
       M.add(GEO.cyl, lights.head, mx(s * xo, hl, z + 0.012, Math.PI / 2, 0, 0, 0.075, 0.03, 0.075));
     }
-    M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.55), hl + 0.11, frontZ(s * (W / 2 - 0.55), hl + 0.11) - 0.002, 0, s * -0.1, 0, 0.66, 0.022, 0.04));
+    if (!(spec.style === 'hb' && !country)) M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.55), hl + 0.11, frontZ(s * (W / 2 - 0.55), hl + 0.11) - 0.002, 0, s * -0.1, 0, 0.66, 0.022, 0.04));
     M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.2), hl - 0.02, frontZ(s * (W / 2 - 0.2), hl) - 0.004, 0, 0, 0, 0.022, 0.2, 0.04));
     M.add(GEO.box, lights.tail, mx(s * (W / 2 - 0.3), 1.0, rearZ(s * (W / 2 - 0.3), 1) - 0.01, 0, 0, 0, 0.2, 0.62, 0.06));
     M.add(GEO.box, lights.tail, mx(s * (W / 2 - 0.5), H - 0.42, rearZ(s * (W / 2 - 0.5), H - 0.42) - 0.01, 0, 0, 0, 0.14, 0.07, 0.05));
-    M.add(GEO.box, lights.head, mx(s * (W / 2 - 0.5), H - 0.15, frontZ(s * (W / 2 - 0.5), H - 0.15) - 0.02, 0, 0, 0, 0.1, 0.05, 0.06));
+    M.add(GEO.box, AMBER, mx(s * (W / 2 - 0.5), H - 0.15, frontZ(s * (W / 2 - 0.5), H - 0.15) - 0.02, 0, 0, 0, 0.1, 0.05, 0.06)); // 지붕 앞 모서리 주황 표시등
   }
   M.add(GEO.box, lights.indL, mx(W / 2 - 0.25, hl - 0.08, frontZ(W / 2 - 0.25, hl) - 0.02, 0, 0, 0, 0.12, 0.08, 0.06));
   M.add(GEO.box, lights.indR, mx(-(W / 2 - 0.25), hl - 0.08, frontZ(W / 2 - 0.25, hl) - 0.02, 0, 0, 0, 0.12, 0.08, 0.06));
@@ -2008,7 +2016,7 @@ export function buildBus(spec, opts = {}) {
     // ===== 운전석: 넓은 대시보드 · 계기판 후드 · 스위치 판 · 요금 단말기 · 운전대 =====
     const dx = W / 2 - 0.62, fz = L / 2;
     const cockpit = new Merger();
-    const dashM = MAT.interior;
+    const dashM = DASH_SILVER; // 사진 속 운전석처럼 은회색 대시보드
     // 앞 유리 아래 대시보드 (차 폭 전체)
     cockpit.add(GEO.box, dashM, mx(0.05, dFloor + 0.98, fz - 0.4, -0.18, 0, 0, W - 0.3, 0.12, 0.42));
     cockpit.add(GEO.box, dashM, mx(0.05, dFloor + 0.6, fz - 0.36, 0, 0, 0, W - 0.3, 0.7, 0.36));
@@ -2017,7 +2025,7 @@ export function buildBus(spec, opts = {}) {
     // 계기판 테두리(검은 판) · 위쪽 갓은 계기판보다 앞(차 앞쪽) · 위로 — 운전석 눈높이에서 바늘이 가리지 않게
     hoodM.add(GEO.box, MAT.black, mx(dx, dFloor + 1.17, fz - 0.47, 0.42, 0, 0, 0.74, 0.31, 0.03));
     // 계기판 집: 대시보드에서 솟은 두툼한 몸통(뒤가 막힘) + 앞으로 나온 챙 — 계기판이 그 안에 쏙 들어가 보이게
-    if (!HOOD_MAT) HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.8, side: THREE.DoubleSide });
+    if (!HOOD_MAT) HOOD_MAT = new THREE.MeshStandardMaterial({ color: 0x9da2a8, roughness: 0.7, side: THREE.DoubleSide }); // 계기판 집도 은회색
     const hoodK = BC && BC.hood, pod = podGeo(hoodK === 'box' ? 'box' : 'round'), podMat = BC && BC.dash ? bcol('hood', HOOD_MAT, BC.dash) : HOOD_MAT;
     hoodM.add(pod.body, podMat, mx(dx, dFloor + 1.1618, fz - 0.4817, 0.42, 0, 0, 1, 1, 1)); // 앞면이 계기판 바로 뒤 2cm
     if (hoodK !== 'none') hoodM.add(pod.lip, podMat, mx(dx, dFloor + 1.1924, fz - 0.5502, 0.42, 0, 0, 1, 1, 1)); // 챙: 계기판 앞으로 5.5cm
@@ -2044,6 +2052,18 @@ export function buildBus(spec, opts = {}) {
     obj.dash = dash; obj.dashMesh = dm;
     // 🚌 운전석 오른쪽 태블릿 (운행 단말기 · 옆 카메라)
     { const tab = makeBusTablet(), t = addBusTablet(body, tab, { dx, y: dFloor, z: fz, top: roofY, id: spec.id }); obj.tablet = Object.assign(tab, { mesh: t.mesh, group: t.group, fit: t.fit, setMount: t.set, mapRect: t.map }); }
+    // ⚙️ 버튼식 변속기 (사진 속 실제 버스처럼 1 2 3 D N R — 지금 단에 파란 불). 운전대 왼쪽 판에 달려요
+    {
+      const gt = canvasTex(512, 128, () => {}), gm = new THREE.Mesh(GEO.plane, crispTex(new THREE.MeshBasicMaterial({ map: gt, toneMapped: false, fog: false })));
+      const drawPad = (cur) => { const g = gt.image.getContext('2d'), w = 512, h = 128; g.clearRect(0, 0, w, h); g.fillStyle = '#131518'; roundRect(g, 0, 0, w, h, 18); g.fill(); g.fillStyle = '#23262b'; roundRect(g, 8, 8, w - 16, h - 16, 12); g.fill();
+        g.fillStyle = '#3a3e45'; roundRect(g, 22, 40, 40, 48, 6); g.fill(); g.strokeStyle = '#8e949b'; g.lineWidth = 3; g.strokeRect(32, 52, 20, 24);
+        ['1', '2', '3', 'D', 'N', 'R'].forEach((k, i) => { const x = 74 + i * 71, on = k === cur; g.fillStyle = on ? '#2f6fe0' : '#34383e'; roundRect(g, x, 22, 64, 84, 9); g.fill(); if (on) { g.strokeStyle = '#9cc2ff'; g.lineWidth = 3; g.stroke(); }
+          g.fillStyle = on ? '#fff' : '#e6e9ec'; g.font = '800 52px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k, x + 32, 66); });
+        gt.needsUpdate = true; };
+      let last = null; obj.setGearPad = (k) => { if (k !== last) { last = k; drawPad(k); } }; obj.setGearPad('N');
+      gm.scale.set(0.3, 0.075, 1); gm.position.set(dx + 0.53, dFloor + 1.1, fz - 0.6); gm.rotation.set(-0.62, Math.PI + 0.5, 0, 'YXZ'); body.add(gm);
+      const back = new THREE.Mesh(GEO.box, DASH_SILVER); back.scale.set(0.36, 0.13, 0.05); back.position.set(dx + 0.545, dFloor + 1.085, fz - 0.57); back.rotation.copy(gm.rotation); body.add(back);
+    }
     // 스위치 판 그림 (로커 스위치 · 라벨)
     {
       const st = canvasTex(512, 384, (g, w, h) => {
@@ -2077,9 +2097,42 @@ export function buildBus(spec, opts = {}) {
     obj.defaultPitch = -0.27;
   }
 
+  // ---- 겉 부품 (도드라진 범퍼 · 램프 틀 · 고무 몰딩 · 빗물받이 · 옆 표시등 · 뒤 램프 틀 · 배기구) ----
+  // 전에는 앞 · 뒤가 그림 한 장 붙인 판이라 밋밋했어요. 실제 버스처럼 튀어나온 부품을 달아 입체로 보이게 해요
+  const D = new Merger(); // (몸통 메시는 위에서 이미 합쳐서, 겉 부품은 따로 한 덩어리로)
+  if (!trailer) {
+    const fz = (x, y) => frontZ(x, y), bw = W - 0.04;
+    // 앞 범퍼: 짙은 회색 플라스틱 — 가운데 + 차체 곡면을 따라 뒤로 꺾인 양옆 (두껍게 튀어나오면 삽날처럼 보여서 얇게)
+    D.add(GEO.box, BUMP, mx(0, 0.43, fz(0, 0.43) + 0.005, 0, 0, 0, W * 0.5, 0.2, 0.08));
+    for (const sx of [1, -1]) { const x = sx * W * 0.365; D.add(GEO.box, BUMP, mx(x, 0.43, fz(x, 0.43) - 0.002, 0, sx * 0.2, 0, W * 0.25, 0.2, 0.08)); }
+    for (const sx of [1, -1]) { // 안개등 (범퍼에 박힌 네모 렌즈)
+      const x = sx * W * 0.365, z = fz(x, 0.43) + 0.04;
+      D.add(GEO.box, MAT.black, mx(x, 0.43, z, 0, sx * 0.2, 0, 0.26, 0.1, 0.012));
+      D.add(GEO.box, lights.head, mx(x, 0.43, z + 0.008, 0, sx * 0.2, 0, 0.19, 0.06, 0.012));
+    }
+    // 헤드램프 아래 은색 테 (렌즈는 가리지 않게 테만)
+    if (!(spec.style === 'hb' && !country)) for (const sx of [1, -1]) { const x = sx * (W / 2 - 0.5); D.add(GEO.box, MAT.chrome, mx(x, hlY - 0.125, fz(x, hlY) + 0.006, 0, sx * -0.1, 0, 0.7, 0.012, 0.02)); }
+    // 앞유리 아래 검은 받침 (와이퍼가 달린 자리)
+    D.add(GEO.box, MAT.black, mx(0, wsBot - 0.05, fz(0, wsBot - 0.05) + 0.012, 0, 0, 0, W - 0.5, 0.07, 0.04));
+  }
+  // 뒤 범퍼 + 램프 틀 + 배기구
+  D.add(GEO.box, BUMP, mx(0, 0.44, rearZ(0, 0.44) - 0.005, 0, 0, 0, W - 0.16, 0.2, 0.08));
+  for (const sx of [1, -1]) D.add(GEO.box, MAT.black, mx(sx * (W / 2 - 0.3), 1.1, rearZ(sx * (W / 2 - 0.3), 1.1) + 0.012, 0, 0, 0, 0.27, 0.9, 0.04));
+  if (!spec.ev) D.add(GEO.cyl, MAT.chrome, mx(W / 2 - 0.45, 0.27, rearZ(W / 2 - 0.45, 0.3) - 0.05, Math.PI / 2, 0, 0, 0.045, 0.16, 0.045));
+  // 옆: 아래 고무 몰딩 (바퀴 · 문 자리는 비워요) · 창 위 빗물받이 · 주황 옆 표시등
+  {
+    const zs = L / 2 - crF - 0.05, ze = -(L / 2 - crR - 0.05), ar = r + 0.16, strip = (sx, za, zb) => { if (za - zb > 0.25) D.add(GEO.box, MAT.black, mx(sx * (W / 2 + 0.006), skirt + 0.05, (za + zb) / 2, 0, 0, 0, 0.022, 0.085, za - zb)); };
+    strip(1, zs, zF + ar); strip(1, zF - ar, zR + ar); strip(1, zR - ar, ze); // 왼쪽 (문 없는 쪽)
+    const fdB = fdC - doorW / 2 - 0.06;
+    if (mdC !== null) { strip(-1, Math.min(fdB, zF - ar), mdC + doorW / 2 + 0.06); strip(-1, Math.min(mdC - doorW / 2 - 0.06, zR - ar), ze); } else { strip(-1, Math.min(fdB, zF - ar), zR + ar); strip(-1, zR - ar, ze); }
+    if (!dd) for (const sx of [1, -1]) D.add(GEO.box, MAT.black, mx(sx * (W / 2 + 0.004), wTop + 0.075, sideZ, 0, 0, 0, 0.02, 0.03, sideL - 0.2));
+    if (!lod) for (const sx of [1, -1]) for (const z of [zF - ar - 0.25, (zF + zR) / 2 - 0.4, zR - ar - 0.3]) if (sx > 0 || mdC === null || Math.abs(z - mdC) > doorW / 2 + 0.2) D.add(GEO.box, AMBER, mx(sx * (W / 2 + 0.008), 0.66, z, 0, 0, 0, 0.02, 0.045, 0.11));
+  }
+  D.build(body, { cast: true });
+
   // 번호판
   const pm = plateMat(opts.plate || randomPlate('bus'), 'bus');
-  const pf = new THREE.Mesh(GEO.plane, pm); pf.scale.set(0.52, 0.11, 1); pf.position.set(0, 0.48, frontZ(0, 0.48) + 0.02); if (!trailer) body.add(pf);
+  const pf = new THREE.Mesh(GEO.plane, pm); pf.scale.set(0.52, 0.11, 1); pf.position.set(0, 0.43, frontZ(0, 0.43) + 0.05); if (!trailer) body.add(pf);
   const pr = new THREE.Mesh(GEO.plane, pm); pr.scale.set(0.52, 0.11, 1); pr.position.set(-0.4, 0.62, rearZ(0.4, 0.62) - 0.02); pr.rotation.y = Math.PI; body.add(pr);
   obj.plates = [pf, pr];
 
