@@ -186,7 +186,7 @@ export class Traffic {
       let w = t === 'S' ? 0.56 : t === 'U' ? 0.01 : 0.22;
       if (o.edge.kind === 'alley') w *= o.edge.parked ? 0.01 : 0.2; // 주차 차 있는 골목은 거의 안 들어감
       if (o.edge.kind === 'ic') w *= 0.35;
-      if (o.edge.kind === 'highway') w *= a.coach ? 6 : a.isBus ? 0.2 : 0.8;
+      if (o.edge.kind === 'highway') w *= a.hwOnly ? 6 : a.isBus ? 0.2 : 0.8;
       if (o.edge.kind === 'mountain' || o.edge.kind === 'coast') w *= 0.6;
       return { o, t, w };
     });
@@ -201,12 +201,21 @@ export class Traffic {
     else a.laneTarget = Math.min(a.lane, L.bus ? n - 2 : n - 1);
   }
 
-  addCoach() {
-    const C = [['km_coach', 'orange', '시외', '#ee7d22'], ['hb_coach', 'red', '고속', '#d8383a'], ['hb_coach', 'sky', '공항', '#58b4e8']][this.coaches.length], spec = BY_ID[C[0]] || BY_ID.hb_coach; if (!spec) { this.coaches.push(null); return; }
-    const obj = buildVehicle(spec, { livery: C[1], route: '', dest: C[2], lod: true }); obj.group.visible = false; this.scene.add(obj.group);
-    const a = { R: null, busType: 'seat', company: null, ri: 0, col: C[3], obj, spec, isBus: true, coach: true, len: spec.len, wid: spec.wid, active: false, x: 0, z: 0, heading: 0, fx: 0, fz: 1,
-      v: 0, link: null, lane: 0, laneF: 0, laneTarget: 0, s: 0, state: 'road', cross: null, next: null, turn: 'S', pers: 0.9 + Math.random() * 0.2, stuck: 0, ghost: 0, dwell: 0, served: -1, braking: false, blinkDir: 0, brakeLit: -1, steer: 0 };
-    this.coaches.push(a); this.cars.push(a);
+  // 🛣️ 고속도로에만 다니는 차: 고속 · 시외버스 셋 + 큰 화물차 셋 (고속도로에 올라오면 한 대씩 만들어요 — 시내 · 태블릿은 그대로 가볍게)
+  addHw() {
+    const k = this.coaches.length, rec = (obj, spec, x) => ({ R: null, busType: null, company: null, ri: 0, obj, spec, isBus: false, hwOnly: true, len: spec.len, wid: spec.wid, active: false, x: 0, z: 0, heading: 0, fx: 0, fz: 1,
+      v: 0, link: null, lane: 0, laneF: 0, laneTarget: 0, s: 0, state: 'road', cross: null, next: null, turn: 'S', pers: 0.9 + Math.random() * 0.2, stuck: 0, ghost: 0, dwell: 0, served: -1, braking: false, blinkDir: 0, brakeLit: -1, steer: 0, ...x });
+    let a = null;
+    if (k % 2 === 0) { // 버스
+      const C = [['km_coach', 'orange', '시외', '#ee7d22'], ['hb_coach', 'red', '고속', '#d8383a'], ['hb_coach', 'sky', '공항', '#58b4e8']][k >> 1], spec = BY_ID[C[0]] || BY_ID.hb_coach;
+      if (spec) { const obj = buildVehicle(spec, { livery: C[1], route: '', dest: C[2], lod: true }); a = rec(obj, spec, { isBus: true, coach: true, busType: 'seat', col: C[3] }); }
+    } else if (BY_ID.tk_one) { // 큰 화물차: 1톤 트럭 틀을 길게 뽑아 1.42배로 키운 모습 (길이 10m 남짓 · 탑차 · 천막) — 속도 제한 장치가 있어 90 안팎
+      const T = [['#f2f2f0', 'box'], ['#1f4fa3', 'tarp'], ['#2a6b4a', 'box']][k >> 1], K = 1.42, spec = { ...BY_ID.tk_one, id: 'tk_big' + (k >> 1), name: '화물차', len: 7.3, hei: 2.2 };
+      const obj = buildVehicle(spec, { color: T[0], cargo: T[1], tarp: 0x2c5d9a, seed: k, lod: true }); obj.group.scale.setScalar(K);
+      a = rec(obj, spec, { len: spec.len * K, wid: spec.wid * K, col: T[1] === 'box' ? '#f1f2f0' : '#2c5d9a', slowHw: 2, big: true });
+    }
+    if (a) { a.obj.group.visible = false; this.scene.add(a.obj.group); this.cars.push(a); }
+    this.coaches.push(a);
   }
 
   spawnOnLink(a, L, s, lane) {
@@ -256,7 +265,7 @@ export class Traffic {
       if (L.bus && !a.isBus && lane === L.n - 1 && L.n > 1) lane = L.n - 2;
       if (a.isBus || (a.slowHw && L.limit >= 80)) lane = L.n - 1;
       lane = cbLane(a, L, lane);
-      if (a.coach ? L.edge.kind !== 'highway' || L.edge.ramp : a.isBus && !a.R && L.edge.kind === 'highway') continue; /* 고속 · 시외버스는 고속도로 본선에서만 */
+      if (a.hwOnly ? L.edge.kind !== 'highway' || L.edge.ramp : a.isBus && !a.R && L.edge.kind === 'highway') continue; /* 고속 · 시외버스는 고속도로 본선에서만 */
       const p = lanePos(L, lane, s);
       const d = Math.hypot(p.x - px, p.z - pz);
       if (jf ? d < 25 || d > (this.regNow === 'seoul' ? 150 : 210) : d < minD || d > maxD) continue; // 막히는 길: 가까이에도 줄을 세워요 (화면 앞쪽은 아래에서 피함)
@@ -447,7 +456,7 @@ export class Traffic {
       for (const e0 of edgesNear(px, pz)) { this.regNow = e0.reg; break; }
       // 🚌 고속도로에 올라오면 고속 · 시외버스도 다녀요 (그때 한 대씩 만들어요: 처음부터 만들어 두면 태블릿이 무거워요)
       this.onHw = edgesNear(px, pz).some((e) => e.kind === 'highway' && !e.ramp);
-      if (this.onHw && this.coaches.length < 3 && desired > 8) this.addCoach();
+      if (this.onHw && this.coaches.length < 6 && desired > 8) this.addHw();
       const rMax = this.regNow === 'seoul' ? 140 : 280; // 서울: 더 가까이에 몰아 세워 빽빽하게
       if (jamLevel(this.regNow, this.hour, this.dow) > 0.45) for (let r = 0; r <= rMax; r += 70) for (let k = 0; k < (r ? 8 : 1); k++) {
         const an = (k / 8) * Math.PI * 2;
@@ -465,20 +474,21 @@ export class Traffic {
     this.respawnT -= dt;
     if (this.respawnT <= 0) {
       this.respawnT = 0.4;
-      let active = this.cars.filter((a) => a.active).length;
+      let active = this.cars.filter((a) => a.active && !a.hwOnly).length; // (고속도로 전용 차는 따로 세요)
       for (const a of this.cars) {
         if (!a.active || a.keep) continue;
         const d = Math.hypot(a.x - (player.cx ?? player.x), a.z - (player.cz ?? player.z));
         if (d > (a.gapOwned ? 950 : this.jamFocus && this.jamFocus.length > 4 ? (this.regNow === 'seoul' ? 190 : 240) : 620)) {
           a.gapOwned = false; // 내 노선 앞차 · 뒷차 역할 끝
-          if (active > desired || (a.coach && !this.onHw)) { a.active = false; a.obj.group.visible = false; active--; }
+          if (a.hwOnly) { if (!this.onHw || !this.placeNear(a, player.x, player.z, cam, 150, 520)) { a.active = false; a.obj.group.visible = false; } continue; }
+          if (active > desired) { a.active = false; a.obj.group.visible = false; active--; }
           else this.placeNear(a, player.x, player.z, cam, 150, 520);
         }
       }
-      if (this.onHw && desired > 8) if (this.coaches.filter((c) => c && c.active).length < 2) for (const a of this.coaches) if (a && !a.active && Math.random() < 0.12 && this.placeNear(a, player.cx ?? player.x, player.cz ?? player.z, cam, 150, 500)) { active++; break; } // 고속 · 시외버스 (대수와 따로 · 드문드문)
+      if (this.onHw && desired > 8) if (this.coaches.filter((c) => c && c.active).length < 4) for (const a of this.coaches) if (a && !a.active && Math.random() < 0.14 && this.coaches.filter((c) => c && c.active && !!c.coach === !!a.coach).length < (a.coach ? 2 : 3) && this.placeNear(a, player.cx ?? player.x, player.cz ?? player.z, cam, 150, 500)) break; // 고속 · 시외버스 (대수와 따로 · 드문드문)
       let budget = 3;
       for (const a of this.cars) {
-        if (active >= desired || budget <= 0) break; if (a.coach) continue;
+        if (active >= desired || budget <= 0) break; if (a.hwOnly) continue;
         if (!a.active) { const jam = desired > 130; if (this.placeNear(a, player.cx ?? player.x, player.cz ?? player.z, cam, jam ? 70 : 120, jam ? 380 : 480)) { active++; budget--; } }
       }
     }
@@ -493,7 +503,7 @@ export class Traffic {
     const bp = a.isBus ? busPace(a) : null;
     let vDes;
     if (bp) { const ov = lerp(bp.over[0], bp.over[1], clamp((a.pers - 0.88) / 0.22, 0, 1)); vDes = Math.min(L.limit + (L.limit <= 30 ? Math.min(ov, 1) * 0.5 : L.limit < 50 ? ov * 0.6 : ov), bp.top[L.edge.kind === 'highway' ? 1 : 0]) / 3.6; }
-    else if (L.limit >= 80) { /* 🛣️ 고속도로 · 자동차전용도로: 실제 흐름처럼 제한속도 안팎으로 (승용차 98~116 · 1톤 트럭 · 통학차는 90~100, 제한 100 기준) */ const k = clamp((a.pers - 0.88) / 0.22, 0, 1); vDes = (L.limit + (a.slowHw ? lerp(-10, 0, k) : lerp(-2, 16, k))) / 3.6; }
+    else if (L.limit >= 80) { /* 🛣️ 고속도로 · 자동차전용도로: 실제 흐름처럼 제한속도 안팎으로 (승용차 98~116 · 1톤 트럭 · 통학차는 90~100, 제한 100 기준) */ const k = clamp((a.pers - 0.88) / 0.22, 0, 1); vDes = (L.limit + (a.slowHw === 2 ? lerp(-17, -9, k) : a.slowHw ? lerp(-10, 0, k) : lerp(-2, 16, k))) / 3.6; }
     else vDes = (L.limit / 3.6) * a.pers;
     // 내 노선 앞차 · 뒷차 (busgap.js): 뒷차는 간격을 두려고 조금 천천히, 앞차는 내가 따라붙으면 조금 서둘러요 (제한속도 +10 안에서)
     const gk = bp && a.gapOwned && a.gapK ? a.gapK : 1;
@@ -527,6 +537,8 @@ export class Traffic {
 
     if (a.state === 'road') {
       const toEnd = L.s1 - a.s;
+      // 🚗 오른쪽으로 돌 차가 끝내 길가 차로로 못 들어갔으면 (옆에 버스 · 다른 차가 있어서), 안쪽 차로에서 옆 차 앞을 가로질러 돌지 않고 그냥 곧게 가요 (실제 운전자처럼 다음에서 돌아요)
+      if (a.turn === 'R' && !a.R && L.n > 1 && Math.round(a.laneF) < L.n - 1 && toEnd < 24 && toEnd > 3 && !(a.dwell > 0)) { const o = L.to.out.find((q) => q !== L.rev && !q.edge.parked && turnType(L, q) === 'S'); if (o) { a.next = o; a.turn = 'S'; a.nextRi = -1; a.laneTarget = Math.round(a.laneF); } }
       if (a.turn !== 'S') vDes = Math.min(vDes, (a.isBus ? 6.5 : 7.5) + Math.max(0, toEnd - 10) * 0.12);
       // 신호
       if (a.s < L.stopS + 0.3) {
