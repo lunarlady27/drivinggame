@@ -7,6 +7,7 @@ import { ROUTE_COLORS, COMPANY_INFO, REGION_COMPANIES, CARS, TRAFFIC_PAINTS } fr
 import { hasOpt, S as SAVE } from './state.js';
 import { BusGap } from './busgap.js';
 import { bestTime } from './daily.js';
+const PADS = () => typeof document !== 'undefined' && document.body.classList.contains('pads'); // 화면 버튼으로 하는 기기 (태블릿): 자판 글쇠 이름 대신 버튼으로 알려 줘요
 
 // 관리자 이벤트: 축제(승객 2~3배) · 무료 승차(1.5배)
 function evMul() { const L = (SAVE.events || []), now = Date.now(), on = (id) => L.some((e) => e.id === id && e.until > now); return on('festival') ? 2 + Math.random() : on('free') ? 1.5 : 1; }
@@ -349,7 +350,7 @@ export class BusRouteMission {
           const score = Math.round(clamp(100 - err * 40 - Math.max(0, -lat - 1.2) * 20, 0, 100));
           this.stats.prec.push(score);
           ctx.toast(`정차 정확도 ${err.toFixed(2)}m — ${score}점 ${score >= 90 ? '완벽해요! 🎯' : score >= 70 ? '좋아요!' : '조금 더 정확하게!'}`, score >= 70 ? 'good' : 'warn');
-        } else ctx.toast(`🚏 ${st.name} 정차! 1: 앞문(승차)  2: 뒷문(하차)`, 'info');
+        } else ctx.toast(PADS() ? `🚏 ${st.name} 정차! 아래 문 버튼을 눌러요 — 첫째 앞문(승차) · 둘째 뒷문(하차)` : `🚏 ${st.name} 정차! 1: 앞문(승차)  2: 뒷문(하차)`, 'info');
         if (this.parked && this.parked.idx === this.idx && lat < -1.6) { this.stats.sat -= 3; ctx.toast('😟 불법 주차 차 때문에 2차로에 섰어요 — 손님들이 차도로 내려와서 타요', 'warn', 2600); }
         if (this.opts.schedule) {
           const diff = this.t - this.schedule[this.idx];
@@ -462,9 +463,9 @@ export class BusRouteMission {
       }
       if (this.runner) this.updateRunner(dt, ctx, st, fd, front);
       if (pending === 0 && !this.runner && front.t < 0.05 && rear.t < 0.05 && this.stopT > 1.5) this.serve(false);
-      else if (this.runner) ctx.hint(front.t > 0.5 ? '🏃 손님이 뛰어오고 있어요 — 조금만 기다려 주세요' : '🏃 뛰어오는 손님! 1: 앞문 열고 기다리기 · 그냥 출발해도 돼요');
-      else if (pending === 0 && this.stopT > 2 && (front.t > 0.5 || rear.t > 0.5)) ctx.hint('승객이 모두 타고 내렸어요. 문을 닫고(1, 2) 출발하세요');
-      else if (st.waiting > 0 && front.t < 0.5) ctx.hint('1: 앞문 열기 (승차)');
+      else if (this.runner) ctx.hint(front.t > 0.5 ? '🏃 손님이 뛰어오고 있어요 — 조금만 기다려 주세요' : (PADS() ? '🏃 뛰어오는 손님! 앞문을 열고 기다려요 · 그냥 출발해도 돼요' : '🏃 뛰어오는 손님! 1: 앞문 열고 기다리기 · 그냥 출발해도 돼요'));
+      else if (pending === 0 && this.stopT > 2 && (front.t > 0.5 || rear.t > 0.5)) ctx.hint(PADS() ? '승객이 모두 타고 내렸어요. 문 버튼으로 문을 닫고 출발하세요' : '승객이 모두 타고 내렸어요. 문을 닫고(1, 2) 출발하세요');
+      else if (st.waiting > 0 && front.t < 0.5) ctx.hint(PADS() ? '아래 앞문 버튼을 눌러 문을 열어요 (승차)' : '1: 앞문 열기 (승차)');
       else if (this.onboard.includes(this.idx) && rear.t < 0.5) ctx.hint('2: 뒷문 열기 (하차)');
     }
     // 걸어가는 승객 애니메이션
@@ -524,7 +525,7 @@ export class BusRouteMission {
       <div class="m-route" style="background:${this.route.color}">${this.no}</div>
       <div class="m-body">
         <div class="m-title">${this.title} · ${this.route.name}</div>
-        <div class="m-main">다음 정류장 <b>${st.name}</b> <span class="m-dist">${this.state === 'stopped' ? '정차 중' : Math.max(0, Math.round(-along)) + 'm'}</span>${this.bell ? ' <span class="bell bell-s">🔔 내려요</span>' : ''}</div>
+        <div class="m-main">다음 정류장 <b>${st.name}</b> <span class="m-dist">${this.state === 'stopped' ? '정차 중' : (() => { const rd = this.ai && this.ai.routeDist, d = rd > 0 ? rd : ctx.road && ctx.road.link ? Math.max(0, -along) : dist; return d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d) + 'm'; })()}</span>${this.bell ? ' <span class="bell bell-s">🔔 내려요</span>' : ''}</div>
         <div class="m-sub">${guide}</div>
         <div class="m-stats">💳 ${won(busFare())} · 🧍 대기 ${st.waiting} · 🚌 탑승 ${this.onboard.length} · 정류장 ${this.idx}/${this.maxStops}${this.bell ? ' · <span class="bell">🔔 하차벨</span>' : ''}${sched !== null ? ` · ⏱️ ${sched > 0 ? '+' : ''}${Math.round(sched)}초` : ''}${this.opts.schedule ? ` · 😊 ${Math.round(this.stats.sat)}%` : ''}</div>
         ${this.gap ? this.gap.html() : ''}
@@ -552,7 +553,7 @@ export class BusRouteMission {
       ctx.addMoney(3000, null);
       ctx.toast('🙇 "기사님 감사합니다!" — 기다려 준 친절 보너스 +₩3,000', 'good', 2800);
       if (ctx.careerKind) ctx.careerKind();
-    } else if (!R.said) { R.said = true; ctx.toast('🚪 손님이 앞문 앞에서 기다려요 (1: 앞문 열기)', 'info', 2200); }
+    } else if (!R.said) { R.said = true; ctx.toast(PADS() ? '🚪 손님이 앞문 앞에서 기다려요 (앞문 버튼)' : '🚪 손님이 앞문 앞에서 기다려요 (1: 앞문 열기)', 'info', 2200); }
   }
   missRunner(ctx, L) {
     const R = this.runner; this.runner = null; if (!R) return;
@@ -673,7 +674,7 @@ export class BusRouteMission {
     if (this.home) return `🅿️ 회송 중 — ${this.home.name}까지 ${Math.round(this.homeD || 0)}m (내비를 따라가요)`;
     const info = ctx.road;
     const R = this.route;
-    if (!info || !info.link) return '노선 경로로 돌아가세요 (지도의 노선 색 선을 따라가요)';
+    if (!info || !info.link) return this.idx === 0 && !this.stats.stops ? '🅿️ 차고지에서 나가요 — 지도의 파란 길을 따라 첫 정류장으로' : '노선 경로로 돌아가세요 (지도의 노선 색 선을 따라가요)';
     const k = R.links.indexOf(info.link);
     if (k < 0) return '노선을 벗어났어요! 지도의 노선 색 선으로 돌아가세요';
     if (info.link.cbus && info.lane !== 0) return '🔴 1차로(빨간 중앙버스전용차로)로 들어가세요 — 정류장이 도로 가운데 섬에 있어요';

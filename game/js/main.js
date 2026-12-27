@@ -494,7 +494,7 @@ async function boot() {
     let MYMAP = null; try { MYMAP = myMapToPlay(); } catch (e) { console.warn('mymap', e); }
     G.myMap = MYMAP;
     if (MYMAP) { document.body.classList.add('mymap'); const b = $('#t-mymap'); if (b) { b.classList.remove('hidden'); b.querySelector('b').textContent = MYMAP.name; } }
-    globalThis.__rkSeason = S.settings.season;
+    globalThis.__rkSeason = S.settings.season || 'summer'; // 따로 고르지 않았으면 잎이 푸른 여름 (겨울 앙상한 가지는 '오늘 계절'을 골랐을 때만)
     await buildWorld(scene, prog, { extraRoutes: MYMAP ? [] : customRoutesForWorld(), quality: Q, lite: LITE, terrain: S.settings.terrain !== false, liteCenter: S.world && S.world.lastPos, liteHome: S.world && S.world.cityPos, customMap: MYMAP, liteRoute: AS0 ? (AS0.route && !AS0.region && AS0.mode !== 'express' ? AS0.route : null) : (MYMAP ? null : PRE0), liteRouteHome: !AS0 && !!PRE0 && !MYMAP });
     initRealSigns(scene, LITE).then((n) => { if (n) console.log('real places', n); });
     W.customRegionRoutes = customRoutesForRegion;
@@ -854,6 +854,7 @@ $('#btn-scc').onclick = () => { if (G.state === 'play') action('KeyO'); };
 $('#btn-auto').onclick = () => { if (G.state === 'play') action('KeyU'); };
 $('#adas').onclick = (e) => { if (e.target.closest('[data-ad]')) return; if (G.state === 'play' && autod.on) { autod.cycleGap(); assistToast(); } };
 $('#prompt').onclick = () => { if (G.state === 'play' && G.P) interact(); };
+$('#hint').style.pointerEvents = 'auto'; $('#hint').onclick = () => { if (G.state === 'play' && G.P && /^👆/.test($('#hint').textContent)) interact(); }; // 태블릿: 알림을 눌러도 돼요
 $('#nav-stop').onclick = () => { if (nav) { nav.stop(); G.navKey = 'user-stopped'; } };
 $('#camname').onclick = () => { if (G.state === 'play') action('KeyC'); };
 $('#btn-help').onclick = () => { pause(); show('help'); };
@@ -1629,7 +1630,10 @@ function exitFoot(silent) {
 }
 
 // ===================== 메시지 =====================
+// 📱 화면 버튼으로 하는 기기(태블릿)에서는 자판 글쇠 이름을 빼고 알려 줘요: 'E: 가게 들어가기' → '👆 가게 들어가기' · '시동 버튼(I)' → '시동 버튼'
+const padTxt = (t) => (typeof t === 'string' && document.body.classList.contains('pads') ? t.replace(/\bE: /g, '👆 ').replace(/ ?\(([A-Z])\)/g, '').replace(/ · C: 카메라/, '') : t);
 function toast(msg, kind = 'info', ms = 3200) {
+  msg = padTxt(msg);
   const box = $('#toasts');
   const d = document.createElement('div');
   d.className = 'toast ' + kind; d.innerHTML = msg;
@@ -1639,7 +1643,7 @@ function toast(msg, kind = 'info', ms = 3200) {
   while (box.children.length > 2) box.firstChild.remove();
   setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, ms);
 }
-function hint(t) { const h = $('#hint'); if (h.textContent !== t) h.textContent = t; h.classList.remove('hidden'); G.hintT = 0.4; }
+function hint(t) { t = padTxt(t); const h = $('#hint'); if (h.textContent !== t) h.textContent = t; h.classList.remove('hidden'); G.hintT = 0.4; }
 // 돈 쉽게 벌기: 모든 보상 3배
 const EARN_MULT = 3;
 function addMoney(n, reason) { n = Math.round(n * EARN_MULT * (n > 0 ? (evOn('double') ? 2 : 1) * (S.gm && S.gm.tip && isAdmin() ? 2 : 1) * ((evOn('rain') || evOn('snow')) && G.mission && G.mission.route ? 1.5 : 1) * (evOn('night') && G.mission && G.mission.route ? 1.3 : 1) : 1)); S.money += n; if (reason) toast(`<b>+${won(n)}</b> ${reason}`, 'money'); saveSoon(); return n; }
@@ -2606,7 +2610,7 @@ function updatePlay(dt) {
     else if (fz && P.own.fuel < 99 && !G.refuel) prompt = `E: ${P.spec.ev ? '충전하기' : '주유하기'} (${fz.name})`;
     else if (G.refuel) prompt = `${P.spec.ev ? '충전' : '주유'} 중... ${Math.round(P.own.fuel)}%`;
   } else if (P.own.fuel < 12) prompt = `⚠️ ${P.spec.ev ? '배터리' : '연료'}가 얼마 남지 않았어요 — 주유소/충전소를 찾아가세요`;
-  const pe = $('#prompt'); if (pe.textContent !== prompt) { pe.textContent = prompt; pe.classList.toggle('hidden', !prompt); }
+  prompt = padTxt(prompt); const pe = $('#prompt'); if (pe.textContent !== prompt) { pe.textContent = prompt; pe.classList.toggle('hidden', !prompt); }
   const riding = !!(transit && transit.riding);
   if (riding !== G.wasRiding) { G.wasRiding = riding; document.body.classList.toggle('riding', riding); }
 

@@ -71,8 +71,9 @@ export class BusGap {
     const now = this.nowH();
     // 이번 차 출발 시각: 첫차부터 배차 간격마다 있는 시각 중, 기점까지 갈 시간을 더한 뒤 가장 가까운 것
     const lead = Math.max(0, s0 - my) / this.V / 60 + 1.5; // 분
-    let dep = this.first + Math.ceil(Math.max(0, (now + lead / 60 - this.first) * 60) / H) * H / 60;
-    if (now + lead / 60 < this.first) dep = this.first;
+    // (전에는 첫차 기준 시간표 칸에 맞추느라 시작하자마자 길게는 배차 간격만큼 — 10분 넘게 — 기다려야 했어요. 이제 기점까지 갈 시간만 지나면 바로 내 차례예요)
+    let dep = Math.ceil((now + lead / 60) * 60 - 1e-6) / 60;
+    if (now + lead / 60 < this.first && (this.first - now) * 60 < 8) dep = this.first; // 첫차 시각이 코앞이면 첫차로
     this.dep = dep; this.firstBus = Math.abs(dep - this.first) < 1e-6; this.lastBus = dep + H / 60 > this.last + 1e-6;
     this.buses = [];
     // 앞차들: 앞 시각에 출발해서 이미 달리는 중 (속도는 버스마다 조금씩 달라요)

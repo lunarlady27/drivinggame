@@ -198,7 +198,7 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
   const W = 512, H = slim ? 88 : 256, SC = globalThis.__rkLite ? 2 : 3; // 태블릿: 그림을 조금 작게 (운전석에서 3D 계기판을 자주 다시 올리므로)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
-  const mat = crispTex(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.4 }));
+  const mat = crispTex(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false })); // 스스로 빛나는 화면: 햇빛 반사 · 색 눌림 없이 그린 그대로 또렷하게 (전에는 해 방향에 따라 뿌옇게 떴어요)
   // 아날로그 게이지 (실제 계기처럼: 크롬 링 · 인쇄된 눈금 · 끝이 뾰족한 바늘 · 포인트 색 띠)
   function gauge(g, cx, cy, r, val, max, label, unit, color) {
     const A0 = Math.PI * 0.75, SW = Math.PI * 1.5, k = clamp(val / max, 0, 1);
@@ -426,7 +426,7 @@ export function makeBusCluster(ev, cfg = {}) {
   const W = 1024, H = 400, SC = globalThis.__rkLite ? 1.25 : 2; // 태블릿은 1280×500 (3D 계기판을 자주 다시 그려도 가볍게)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
-  const mat = crispTex(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.3 }));
+  const mat = crispTex(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false })); // 스스로 빛나는 화면: 햇빛 반사 · 색 눌림 없이 그린 그대로 또렷하게 (전에는 해 방향에 따라 뿌옇게 떴어요)
   const st = { odo: 48213.4, trip: 0, air1: 9.2, air2: 9.0, temp: 40, last: performance.now(), t0: performance.now(), used: 0, page: 0, pageT: 0, spdN: 0, rpmN: 0, a1N: 9, a2N: 9, fN: 80, tN: 40 };
   const T = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t);
   const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
