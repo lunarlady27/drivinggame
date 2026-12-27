@@ -234,7 +234,7 @@ export class Traffic {
 
   // 버스: 플레이어 근처를 지나는 같은 유형의 노선으로 배차 (행선판 교체)
   assignRoute(a, px, pz, maxD) {
-    const near = W.routes.filter((R) => R.type === a.busType && R.links.some((L) => Math.abs((L.from.x + L.to.x) / 2 - px) + Math.abs((L.from.z + L.to.z) / 2 - pz) < maxD + 100));
+    const near = W.routes.filter((R) => R !== this.myRoute && R.type === a.busType && R.links.some((L) => Math.abs((L.from.x + L.to.x) / 2 - px) + Math.abs((L.from.z + L.to.z) / 2 - pz) < maxD + 100));
     if (!near.length) return false;
     const same = near.filter((R) => this.companyOf(R) === a.company);
     const R = this.pickRoute(same.length && Math.random() < 0.8 ? same : near);

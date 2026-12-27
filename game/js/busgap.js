@@ -126,6 +126,12 @@ export class BusGap {
     this.my = this.myPos(x, z, heading);
     this.slow = 1 - 0.38 * rushCurve(this.nowH(), new Date().getDay()); // 출퇴근 정체엔 다른 버스도 느려요
     if (!this.buses) this.initFleet(this.my);
+    // 🚌 내 노선 · 내 방향 버스는 배차표에 있는 앞차 · 뒷차뿐이에요: 그냥 돌아다니던 같은 번호 버스가 바로 앞에 있는데 '앞차 15분'이라고 나오던 문제
+    if (traffic) {
+      if (traffic.myRoute !== R) traffic.myRoute = R; this.tr = traffic;
+      this.pgT = (this.pgT || 0) - dt;
+      if (this.pgT <= 0) { this.pgT = 1.5; for (const a of traffic.cars) if (a.active && a.isBus && a.R === R && !a.gapOwned) { if (Math.hypot(a.x - x, a.z - z) > 170 || !traffic.assignRoute(a, a.x, a.z, 500)) { a.active = false; a.obj.group.visible = false; } } } // 멀면 치우고, 눈앞이면 다른 번호 버스로
+    }
     // ---- 가상 버스 움직이기 ----
     for (const b of this.buses) {
       if (b.real && b.real.active && b.real.gapOwned && b.real.R === R && b.real.link) { // 진짜 버스로 보이는 중이면 그 위치를 따라가요
@@ -220,7 +226,7 @@ export class BusGap {
     traffic.spawnOnLink(best, L, s, L.n - 1);
     best.gapOwned = true; b.real = best;
   }
-  release(traffic) { if (traffic) for (const a of traffic.cars) a.gapOwned = false; }
+  release(traffic = this.tr) { if (traffic) { for (const a of traffic.cars) a.gapOwned = false; if (traffic.myRoute === this.R) traffic.myRoute = null; } }
   // 노선 위 거리 d → 지도 위 점
   pointAt(d) {
     const R = this.R, tot = R._tot; d = ((d % tot) + tot) % tot;

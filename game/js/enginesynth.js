@@ -3,15 +3,17 @@
 //  CNG : 불꽃 점화라 폭발이 부드럽고 노크가 없음 → "우우웅" 매끈한 울림 + 흡기 "쉬이~"
 // 오디오 스레드(AudioWorklet)에서 돌고, 안 되면 ScriptProcessor 로 같은 코드를 씀
 export const ENGINE_PROFILES = {
-  diesel_bus: { cyl: 6, fe: 62, q1: 2.2, f2: 310, q2: 1.4, m1: 1, m2: 1.1, md: 0.35, pw: 0.8, nz: 0.6, knock: 1.0, kf: 2100, kg: 2.6, rough: 0.16, lp: 950, lpT: 2200, lpR: 0.3, turbo: 0.6, tb: 3800, intake: 0.25, inf: 900, pops: 0, gain: 1, nd: 1.6, pre: 0.874 },
-  cng: { cyl: 6, fe: 82, q1: 2.6, f2: 340, q2: 2.2, m1: 0.6, m2: 1.8, md: 0.1, pw: 2.0, nz: 0.14, knock: 0, kf: 2000, kg: 0, rough: 0.03, lp: 950, lpT: 1500, lpR: 0.22, turbo: 0.5, tb: 5200, intake: 0.7, inf: 1300, pops: 0, gain: 1, nd: 3.5, pre: 0.452 },
-  diesel: { cyl: 4, fe: 105, q1: 2, f2: 380, q2: 1.5, m1: 1, m2: 1, md: 0.3, pw: 0.65, nz: 0.5, knock: 0.8, kf: 2900, kg: 2.2, rough: 0.1, lp: 1000, lpT: 2400, lpR: 0.3, turbo: 0.35, tb: 5000, intake: 0.25, inf: 1100, pops: 0, gain: 1, nd: 1.5, pre: 0.921 },
+  diesel_bus: { cyl: 6, fe: 62, q1: 2.2, f2: 310, q2: 1.4, m1: 1, m2: 1.1, md: 0.35, pw: 0.8, nz: 0.42, knock: 0.9, kf: 2100, kg: 1.7, rough: 0.16, lp: 950, lpT: 2200, lpR: 0.3, turbo: 0.6, tb: 3800, intake: 0.25, inf: 900, pops: 0, gain: 0.72, nd: 1.6, pre: 0.874 },
+  cng: { cyl: 6, fe: 82, q1: 2.6, f2: 430, q2: 1.6, m1: 0.6, m2: 2.0, md: 0.3, pw: 1.15, nz: 0.3, knock: 0, kf: 2000, kg: 0, rough: 0.03, lp: 1500, lpT: 2200, lpR: 0.3, turbo: 0.5, tb: 5200, intake: 1.6, inf: 1300, pops: 0, gain: 0.95, nd: 3.5, pre: 0.452 },
+  diesel: { cyl: 4, fe: 105, q1: 2, f2: 380, q2: 1.5, m1: 1, m2: 1, md: 0.3, pw: 0.65, nz: 0.5, knock: 0.8, kf: 2900, kg: 1.5, rough: 0.1, lp: 1000, lpT: 2400, lpR: 0.3, turbo: 0.35, tb: 5000, intake: 0.25, inf: 1100, pops: 0, gain: 0.82, nd: 1.5, pre: 0.921 },
   i4: { cyl: 4, fe: 135, q1: 2.6, f2: 420, q2: 2, m1: 1, m2: 0.9, md: 0.12, pw: 1.6, nz: 0.2, knock: 0, kf: 2000, kg: 0, rough: 0.04, lp: 1000, lpT: 3000, lpR: 0.35, turbo: 0, tb: 5000, intake: 0.4, inf: 1500, pops: 0, gain: 1, nd: 2.5, pre: 0.597 },
   sport: { cyl: 4, fe: 150, q1: 3.2, f2: 480, q2: 2.2, m1: 1, m2: 1, md: 0.2, pw: 1.3, nz: 0.3, knock: 0, kf: 2000, kg: 0, rough: 0.06, lp: 1200, lpT: 4200, lpR: 0.45, turbo: 0.4, tb: 6000, intake: 0.5, inf: 1800, pops: 0.03, gain: 1, nd: 2, pre: 0.383 },
   v8: { cyl: 8, fe: 92, q1: 2.6, f2: 300, q2: 1.8, m1: 1, m2: 1, md: 0.2, pw: 1.5, nz: 0.3, knock: 0, kf: 2000, kg: 0, rough: 0.12, lp: 900, lpT: 2800, lpR: 0.3, turbo: 0, tb: 5000, intake: 0.35, inf: 1200, pops: 0.02, gain: 1, nd: 2, uneven: 1, pre: 0.508 },
   hybrid_ice: { cyl: 4, fe: 150, q1: 2.4, f2: 420, q2: 2, m1: 1, m2: 0.7, md: 0.06, pw: 2.4, nz: 0.12, knock: 0, kf: 2000, kg: 0, rough: 0.03, lp: 800, lpT: 1800, lpR: 0.25, turbo: 0, tb: 5000, intake: 0.35, inf: 1400, pops: 0, gain: 1, nd: 3, pre: 0.519 },
 };
 // pre: 세게 밟았을 때 크기가 비슷해지도록 오프라인으로 맞춘 값
+// (태블릿 · 휴대폰 스피커는 300Hz 아래가 거의 안 나요. 전에는 CNG 소리가 600Hz 아래에만 있어 작은 스피커에선 먹먹한 웅웅거림만 남고, 디젤은 2kHz 쪽 '딱딱' 노크가 유난히 크게 들렸어요.
+//  → CNG 는 300~1200Hz 에 몸통 울림과 흡기 '쏴아'를 더하고, 디젤은 노크와 전체 크기를 줄였어요)
 
 export class EngineCore {
   constructor(sr) {

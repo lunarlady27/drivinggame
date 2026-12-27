@@ -143,7 +143,7 @@ export class GameAudio {
       // 자동변속기(앨리슨 6단): 낮은 단일수록 기어 우는 소리가 크고, 단이 올라갈 때마다 음이 뚝 떨어졌다 다시 올라가요
       const gk = [1, 1, 0.8, 0.5, 0.3, 0.18, 0.12][Math.min(6, st.gear || 1)];
       this.set(this.gw.frequency, Math.max(200, rpm * 0.62), 0.05); this.set(this.gwF.frequency, Math.max(200, rpm * 0.62), 0.05); this.set(this.gw2.frequency, Math.max(300, rpm * 0.925), 0.05);
-      this.set(this.gwG.gain, ice ? 0.015 * gk * (0.3 + throttle * 0.7) * mv : 0, 0.12);
+      this.set(this.gwG.gain, ice ? 0.027 * gk * (0.3 + throttle * 0.7) * mv : 0, 0.12); // (낮은 단에서 '위이잉' 하는 변속기 소리가 실제 버스의 큰 특징이라 더 또렷하게)
       // 뒷차축(차동기어): 속도에 따라 낮게 "우웅"
       this.set(this.ax.frequency, 38 + speed * 11.5, 0.1); this.set(this.axG.gain, Math.min(0.017, speed * 0.0012), 0.2);
       // 리타더: 발을 떼고 브레이크를 밟으면 변속기 안에서 기름이 버티며 "우우웅"
@@ -319,22 +319,15 @@ export class GameAudio {
   //  뒷문(하차문)은 움직이는 동안 "삐익 삐익" 경고 부저
   door(open = true, rear = false) {
     if (!this.ctx) return;
-    const T = 0.9, d0 = rear ? 0.05 : 0, r = () => 0.92 + Math.random() * 0.16;
-    if (rear) this.doorBuzzer(open ? 3 : 4, 0);
-    this.airShot(d0, 0.22);
-    this.airFlow(T, 5400, 2400, open ? 0.11 : 0.095, d0 + 0.03, 0.3);
-    this.doorMech(T - 0.05, d0 + 0.06, open ? 0.085 : 0.095);
-    if (Math.random() < 0.55) this.squeak(d0 + T * (0.3 + Math.random() * 0.2), 0.26, 0.014);
-    if (open) {
-      this.modal([[74 * r(), 0.17, 1], [121 * r(), 0.13, 0.7], [205 * r(), 0.09, 0.45], [330 * r(), 0.06, 0.3], [560, 0.045, 0.16], [910, 0.03, 0.09]], rear ? 0.26 : 0.3, d0 + T);
-      this.modal([[88 * r(), 0.12, 0.8], [150 * r(), 0.08, 0.5], [420, 0.04, 0.2]], 0.14, d0 + T + 0.045); // 다른 쪽 문짝이 조금 늦게 닿아요
-      for (const [dt, g] of [[0.03, 0.07], [0.075, 0.045], [0.115, 0.028], [0.15, 0.016]]) this.burst(0.022, 2300 + Math.random() * 500, 'bandpass', g, 2.5, d0 + T + dt); // 문짝 · 유리가 덜덜
-      this.airFlow(0.42, 3400, 1900, 0.045, d0 + T + 0.06, 0);
-    } else {
-      this.modal([[57 * r(), 0.22, 1], [93 * r(), 0.16, 0.8], [148 * r(), 0.11, 0.5], [236 * r(), 0.07, 0.25], [380, 0.045, 0.1]], rear ? 0.38 : 0.42, d0 + T);
-      this.burst(0.012, 2600, 'bandpass', 0.12, 3, d0 + T + 0.035); this.modal([[1240, 0.03, 0.5], [2100, 0.02, 0.3]], 0.05, d0 + T + 0.035); // 걸쇠 "탁"
-      this.airShot(d0 + T + 0.13, 0.1); this.airFlow(0.2, 4400, 2800, 0.04, d0 + T + 0.14, 0);
-    }
+    const T = 0.9, r = () => 0.94 + Math.random() * 0.12;
+    // ① "삐—": 문이 움직인다는 알림 (열 때 한 번 · 뒷문(하차문)은 움직이는 내내 "삐익 삐익")
+    if (rear) this.doorBuzzer(open ? 3 : 4, 0); else if (open) this.doorBuzzer(1, 0);
+    // ② 공기 "칙—" + 문짝 구르는 소리 (전보다 작게: 잡음만 크게 들렸어요)
+    this.airShot(0.02, 0.13); this.airFlow(T - 0.1, 5200, 2600, open ? 0.055 : 0.05, 0.05, 0.2); this.doorMech(T - 0.1, 0.08, 0.05);
+    // ③ "당! 당!": 두 짝 문이 차례로 끝에 닿는 소리. 낮은 '쿵'만 있으면 태블릿 스피커에선 안 들려서, 300~2000Hz 쇠 울림을 같이 넣어요
+    const clang = (when, g) => { this.modal([[96 * r(), 0.16, 0.8], [310 * r(), 0.13, 1], [520 * r(), 0.1, 0.8], [840 * r(), 0.075, 0.55], [1320 * r(), 0.05, 0.35], [2050, 0.03, 0.2]], g, when); this.burst(0.014, 1800, 'bandpass', g * 0.45, 2, when); };
+    if (open) { clang(T - 0.14, rear ? 0.2 : 0.22); clang(T + 0.06, rear ? 0.18 : 0.2); this.airFlow(0.3, 3400, 2000, 0.03, T + 0.12, 0); }
+    else { clang(T - 0.05, rear ? 0.22 : 0.25); this.modal([[1240, 0.03, 0.5], [2100, 0.02, 0.3]], 0.06, T + 0.03); this.airShot(T + 0.12, 0.08); } // 닫힘: "당" 한 번 + 걸쇠 "탁"
   }
   // 멈춘 뒤: 주차(스프링) 브레이크가 잡히며 "칙— 치이익" (처음 세고 길게 빠져요)
   airBrake() { this.airShot(0, 0.2); this.airFlow(0.8, 6200, 2500, 0.17, 0.02, 0.18); this.modal([[62, 0.13, 0.6], [104, 0.09, 0.35]], 0.1, 0.02); }

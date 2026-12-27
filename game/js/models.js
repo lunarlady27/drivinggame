@@ -10,6 +10,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 // ===== 공용 재질 =====
 export const MAT = {
   glass: new THREE.MeshStandardMaterial({ color: 0x18222a, metalness: 0.4, roughness: 0.05, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
+  glassOut: new THREE.MeshStandardMaterial({ color: 0x0a1016, metalness: 0.55, roughness: 0.06, transparent: true, opacity: 0.56, side: THREE.FrontSide, depthWrite: false }), // 밖에서 본 버스 유리 (바깥 면만: 안에서는 맑게)
   doorGlass: new THREE.MeshStandardMaterial({ color: 0x1b252b, metalness: 0.3, roughness: 0.1, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
   black: new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.75, metalness: 0.1 }),
   trim: new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.45, metalness: 0.4 }),
@@ -58,11 +59,11 @@ export function paintMat(hex) {
 export function applyEnv(map) {
   ENV.map = map;
   for (const m of paintCache.values()) { m.envMap = map; m.needsUpdate = true; }
-  for (const k of ['glass', 'doorGlass', 'chrome', 'trim', 'mirror', 'wheel']) { MAT[k].envMap = map; MAT[k].needsUpdate = true; }
+  for (const k of ['glass', 'glassOut', 'doorGlass', 'chrome', 'trim', 'mirror', 'wheel']) { MAT[k].envMap = map; MAT[k].needsUpdate = true; }
 }
 export function setEnvIntensity(v) {
   for (const m of paintCache.values()) m.envMapIntensity = 1.1 * v;
-  for (const k of ['glass', 'doorGlass', 'chrome', 'trim', 'mirror', 'wheel']) MAT[k].envMapIntensity = v;
+  for (const k of ['glass', 'glassOut', 'doorGlass', 'chrome', 'trim', 'mirror', 'wheel']) MAT[k].envMapIntensity = v;
 }
 function lightMats(shared) {
   return {
@@ -1594,6 +1595,16 @@ export function buildBus(spec, opts = {}) {
     p.castShadow = true;
     body.add(p);
   }
+  // 🪟 밖에서 본 옆 유리: 실제 버스처럼 짙고 하늘이 비치게 (전에는 속이 훤히 비쳐 뼈대만 있는 차 같았어요). 바깥 면만 그려서 안에서 내다볼 때는 그대로 맑아요
+  if (!dd) {
+    const gm = lod ? MAT.glass : MAT.glassOut;
+    const gOut = (isRight, da, db, y0, y1) => { if (db - da < 0.3 || y1 - y0 < 0.2) return; const p = new THREE.Mesh(GEO.plane, gm); p.scale.set(db - da, y1 - y0, 1); p.rotation.y = isRight ? -Math.PI / 2 : Math.PI / 2; p.position.set((isRight ? -1 : 1) * (W / 2 + 0.008), (y0 + y1) / 2, L / 2 - (da + db) / 2); p.renderOrder = 2; body.add(p); };
+    const end = L - crR - 0.3, mdTo = mdC !== null ? L / 2 - mdC + doorW / 2 + 0.08 : 99, mdFrom = mdC !== null ? L / 2 - mdC - doorW / 2 - 0.08 : 99, y1 = wTop - 0.04, up = low && mdC !== null ? 0.22 : 0;
+    let rzL = 99; if (up) for (let d = 1.6; d < end; d += 1.42) if (d + 0.71 > mdTo - 0.08) { rzL = d; break; } // 왼쪽: 뒤쪽 높은 창이 시작하는 자리
+    gOut(false, crF + 0.05, Math.min(rzL, end), wBot, y1); if (rzL < end) gOut(false, rzL, end, wBot + up, y1);
+    if (!trailer) gOut(false, crF + 0.05, 1.56, wBot - 0.3, wBot); // 운전석 옆 창 아래쪽
+    if (mdC !== null) { gOut(true, d0 + doorW + 0.12, mdFrom, wBot, y1); gOut(true, mdTo, end, wBot + up, y1); } else gOut(true, d0 + doorW + 0.12, end, wBot, y1);
+  }
 
   const hlY = country ? 1.05 : 0.84; // 헤드램프 높이 (앞판 그림과 등화가 같이 씀)
   // ---- 앞면 (볼록한 통유리 + 둥근 모서리) ----
@@ -1604,7 +1615,8 @@ export function buildBus(spec, opts = {}) {
     const gx0 = S(k.tot * 0.03), gx1 = S(k.tot * 0.97);
     if (spec.style === 'nd') { g.fillStyle = '#111316'; roundRect(g, 0, Y(H - 0.55), cw, Y(0.7) - Y(H - 0.55), 24); g.fill(); }
     g.fillStyle = '#111417'; roundRect(g, gx0 - 6, Y(H - 0.6) - 4, gx1 - gx0 + 12, Y(wsBot - 0.04) - Y(H - 0.6) + 8, 26); g.fill();
-    cut(g, gx0, Y(H - 0.6), gx1 - gx0, Y(wsBot) - Y(H - 0.6), country ? 40 : 26, 'rgba(12,20,26,0.5)');
+    cut(g, gx0, Y(H - 0.6), gx1 - gx0, Y(wsBot) - Y(H - 0.6), country ? 40 : 26, 'rgba(10,17,23,0.74)'); // 밖에서 본 앞유리: 짙게 (운전석 시점에서는 이 판을 숨겨요)
+    { const y0 = Y(H - 0.6), hh = Y(wsBot) - y0, gr = g.createLinearGradient(0, y0, 0, y0 + hh * 0.6); gr.addColorStop(0, 'rgba(170,205,235,0.20)'); gr.addColorStop(1, 'rgba(170,205,235,0)'); g.save(); roundRect(g, gx0, y0, gx1 - gx0, hh, country ? 40 : 26); g.clip(); g.fillStyle = gr; g.fillRect(gx0, y0, gx1 - gx0, hh * 0.6); g.fillStyle = 'rgba(255,255,255,0.05)'; g.beginPath(); g.moveTo(gx0 + (gx1 - gx0) * 0.58, y0); g.lineTo(gx0 + (gx1 - gx0) * 0.72, y0); g.lineTo(gx0 + (gx1 - gx0) * 0.5, y0 + hh); g.lineTo(gx0 + (gx1 - gx0) * 0.36, y0 + hh); g.closePath(); g.fill(); g.restore(); } // 하늘이 비친 빛
     if (spec.style === 'km') { g.fillStyle = '#15171a'; g.fillRect(cw / 2 - 4, Y(H - 0.6), 8, Y(wsBot) - Y(H - 0.6)); }
     if (dd) { g.fillStyle = liv.top; g.fillRect(0, Y(DK1), cw, Y(DK0) - Y(DK1)); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(0, Y(DK0 + 0.04), cw, 3); }
     g.fillStyle = '#121416'; g.fillRect(S(k.tot * 0.1), Y(wsBot), S(k.tot * 0.8), Y(wsBot - 0.16) - Y(wsBot));
@@ -1644,10 +1656,7 @@ export function buildBus(spec, opts = {}) {
     const gw = 0.95 * 128, gy = Y(hlY + 0.12);
     g.fillStyle = '#16191c'; roundRect(g, cw / 2 - gw / 2, gy, gw, 0.24 * 128, 10); g.fill();
     g.fillStyle = '#2c3136'; for (let i = 0; i < 4; i++) g.fillRect(cw / 2 - gw / 2 + 10, gy + 6 + i * 7, gw - 20, 3);
-    // 엠블럼 (가상 브랜드 첫 글자)
-    const em = spec.brand === 'kmobil' ? 'K' : spec.brand === 'nord' ? 'N' : 'H';
-    g.fillStyle = '#d9dee3'; g.beginPath(); g.arc(cw / 2, Y(hlY), 0.085 * 128, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#2a2f35'; g.font = `900 ${Math.round(0.11 * 128)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(em, cw / 2, Y(hlY) + 1);
+    g.fillStyle = '#d9dee3'; roundRect(g, cw / 2 - 0.2 * 128, Y(hlY) - 4, 0.4 * 128, 8, 4); g.fill(); // 무늬 · 글자 없는 은색 띠 (상표 같은 것은 안 그려요)
     // 범퍼 아래 검은 립 + 견인 고리 덮개
     g.fillStyle = '#1a1c1f'; roundRect(g, cw / 2 - 0.55 * 128, Y(0.3), 1.1 * 128, 0.08 * 128, 6); g.fill();
     if (country) { g.fillStyle = '#1b1d20'; roundRect(g, cw / 2 - 0.55 * 128, Y(1.0), 1.1 * 128, 0.3 * 128, 10); g.fill(); }
@@ -1913,6 +1922,7 @@ export function buildBus(spec, opts = {}) {
     for (const sgn of [1, -1]) {
       const leaf = new THREE.Group();
       const gl = new THREE.Mesh(GEO.box, MAT.doorGlass); gl.scale.set(0.03, doorH - 0.1, doorW / 2 - 0.06); leaf.add(gl);
+      if (!lod) { const go = new THREE.Mesh(GEO.plane, MAT.glassOut); go.scale.set(doorW / 2 - 0.06, doorH - 0.1, 1); go.rotation.y = -Math.PI / 2; go.position.x = -0.02; go.renderOrder = 2; leaf.add(go); } // 밖에서 본 문 유리도 짙게 (닫힌 문이 뻥 뚫린 것처럼 보였어요)
       const fr = new Merger();
       fr.add(GEO.box, MAT.black, mx(0, doorH / 2 - 0.04, 0, 0, 0, 0, 0.05, 0.08, doorW / 2 - 0.02));
       fr.add(GEO.box, MAT.black, mx(0, -doorH / 2 + 0.04, 0, 0, 0, 0, 0.05, 0.08, doorW / 2 - 0.02));

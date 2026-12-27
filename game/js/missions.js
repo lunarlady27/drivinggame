@@ -812,6 +812,7 @@ export class BusRouteMission {
     return { path: this.route.drawLinks || this.route.links, color: this.route.color, stops: this.route.stops, current: this.stop, target: this.stop.door };
   }
   dispose(scene) {
+    if (this.gap && this.gap.release) this.gap.release(); // 내 노선 버스 막아 둔 것 풀기
     if (this.marker) scene.remove(this.marker);
     this.clearParked(scene);
     if (this.runner) { scene.remove(this.runner.mesh); this.runner = null; }
