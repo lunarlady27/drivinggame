@@ -457,8 +457,8 @@ export const LIVERY_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));
 // models: 이 유형 노선에 투입되는 차종 / stopEvery: 정류장 간격(급행은 건너뜀)
 export const BUS_TYPES = {
   express: { ko: '급행', color: '#d8383a', livery: 'red', models: ['hb_super_high', 'km_high', 'hb_ecity_high', 'hb_double'], fare: 1500, stopEvery: 2, interval: 15, desc: '주요 거점만 서는 빠른 노선 · 고상버스' },
-  trunk: { ko: '간선', color: '#2a63d4', livery: 'blue', models: ['hb_ecity_low', 'hb_super_low', 'nd_low', 'km_low', 'hb_h2_low', 'nd_ev_low'], fare: 1250, stopEvery: 1, interval: 10, desc: '생활권과 도심을 잇는 큰 길 노선 · 대형 저상버스' },
-  branch: { ko: '지선', color: '#4bb048', livery: 'green', models: ['hb_ecity_low', 'km_low', 'hb_super_low', 'km_ev_low'], fare: 1250, stopEvery: 1, interval: 12, desc: '동네 안쪽까지 들어가는 노선 · 저상버스' },
+  trunk: { ko: '간선', color: '#2a63d4', livery: 'blue', models: ['hb_super_low', 'hb_ecity_low', 'nd_low', 'km_low', 'hb_h2_low', 'nd_ev_low'], fare: 1250, stopEvery: 1, interval: 10, desc: '생활권과 도심을 잇는 큰 길 노선 · 대형 저상버스' },
+  branch: { ko: '지선', color: '#4bb048', livery: 'green', models: ['hb_super_low', 'hb_ecity_low', 'km_low', 'km_ev_low'], fare: 1250, stopEvery: 1, interval: 12, desc: '동네 안쪽까지 들어가는 노선 · 저상버스' },
   village: { ko: '마을', color: '#e0a800', livery: 'yellow', models: ['hb_country', 'hb_country_e'], fare: 1000, stopEvery: 1, interval: 15, desc: '아파트·골목을 도는 짧은 순환 · 중형버스' },
   seat: { ko: '직행', color: '#8a5cc6', livery: 'purple', models: ['nd_high', 'hb_super_high', 'hb_double', 'hb_coach', 'km_coach'], fare: 2000, stopEvery: 2, interval: 20, desc: '출발지에서 도착지까지 중간에 서지 않고 바로 · 고속도로 경유' },
 };

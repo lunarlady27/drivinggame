@@ -4,7 +4,7 @@
 // 오디오 스레드(AudioWorklet)에서 돌고, 안 되면 ScriptProcessor 로 같은 코드를 씀
 export const ENGINE_PROFILES = {
   diesel_bus: { cyl: 6, fe: 62, q1: 2.2, f2: 310, q2: 1.4, m1: 1, m2: 1.1, md: 0.35, pw: 0.8, nz: 0.42, knock: 0.9, kf: 2100, kg: 1.7, rough: 0.16, lp: 950, lpT: 2200, lpR: 0.3, turbo: 0.6, tb: 3800, intake: 0.25, inf: 900, pops: 0, gain: 0.72, nd: 1.6, pre: 0.874 },
-  cng: { cyl: 6, fe: 82, q1: 2.6, f2: 430, q2: 1.6, m1: 0.6, m2: 2.0, md: 0.3, pw: 1.15, nz: 0.3, knock: 0, kf: 2000, kg: 0, rough: 0.03, lp: 1500, lpT: 2200, lpR: 0.3, turbo: 0.5, tb: 5200, intake: 1.6, inf: 1300, pops: 0, gain: 0.95, nd: 3.5, pre: 0.452 },
+  cng: { cyl: 6, fe: 95, q1: 1.6, f2: 250, q2: 0.9, m1: 1.2, m2: 1.2, md: 2.6, pw: 1.1, nz: 0.85, knock: 0, kf: 2000, kg: 0, rough: 0.07, lp: 2100, lpT: 2600, lpR: 0.4, turbo: 0.5, tb: 5200, intake: 1.6, inf: 1300, pops: 0, gain: 0.6, nd: 3.5, pre: 0.452 },
   diesel: { cyl: 4, fe: 105, q1: 2, f2: 380, q2: 1.5, m1: 1, m2: 1, md: 0.3, pw: 0.65, nz: 0.5, knock: 0.8, kf: 2900, kg: 1.5, rough: 0.1, lp: 1000, lpT: 2400, lpR: 0.3, turbo: 0.35, tb: 5000, intake: 0.25, inf: 1100, pops: 0, gain: 0.82, nd: 1.5, pre: 0.921 },
   i4: { cyl: 4, fe: 135, q1: 2.6, f2: 420, q2: 2, m1: 1, m2: 0.9, md: 0.12, pw: 1.6, nz: 0.2, knock: 0, kf: 2000, kg: 0, rough: 0.04, lp: 1000, lpT: 3000, lpR: 0.35, turbo: 0, tb: 5000, intake: 0.4, inf: 1500, pops: 0, gain: 1, nd: 2.5, pre: 0.597 },
   sport: { cyl: 4, fe: 150, q1: 3.2, f2: 480, q2: 2.2, m1: 1, m2: 1, md: 0.2, pw: 1.3, nz: 0.3, knock: 0, kf: 2000, kg: 0, rough: 0.06, lp: 1200, lpT: 4200, lpR: 0.45, turbo: 0.4, tb: 6000, intake: 0.5, inf: 1800, pops: 0.03, gain: 1, nd: 2, pre: 0.383 },
@@ -14,6 +14,8 @@ export const ENGINE_PROFILES = {
 // pre: 세게 밟았을 때 크기가 비슷해지도록 오프라인으로 맞춘 값
 // (태블릿 · 휴대폰 스피커는 300Hz 아래가 거의 안 나요. 전에는 CNG 소리가 600Hz 아래에만 있어 작은 스피커에선 먹먹한 웅웅거림만 남고, 디젤은 2kHz 쪽 '딱딱' 노크가 유난히 크게 들렸어요.
 //  → CNG 는 300~1200Hz 에 몸통 울림과 흡기 '쏴아'를 더하고, 디젤은 노크와 전체 크기를 줄였어요)
+// (그 뒤: 430Hz 울림을 세게 넣었더니 300~600Hz 만 불룩해 '앵앵' 콧소리가 났어요 → 울림을 250Hz 로 내리고 넓게, 폭발음 자체와 연소 잡음을 키워서
+//  낮은 음부터 2kHz 까지 고르게 줄어드는 '부우웅' 으로. 실린더마다 세기도 조금씩 다르게 해 밋밋한 '삐—' 느낌을 줄였어요)
 
 export class EngineCore {
   constructor(sr) {
