@@ -815,7 +815,7 @@ function action(code) {
     case 'KeyR': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(1); break;
     case 'KeyF': if (G.P && G.P.sim.manual && !G.P.onFoot && G.cam !== 'free') mShift(-1); break;
     case 'KeyI': engineButton(); break;
-    case 'KeyB': P.park = !P.park; toast(P.park ? '🅿️ 사이드브레이크 채움' : '사이드브레이크 풂', 'info', 1000); break;
+    case 'KeyB': P.park = !P.park; if (P.obj && P.obj.isBus && audio) { if (P.park) audio.airBrake(); else if (audio.airRelease) audio.airRelease(); } toast(P.park ? '🅿️ 사이드브레이크 채움' : '사이드브레이크 풂', 'info', 1000); break; // 버스: 공기 브레이크 "칙— 치이익" / 풀 때 "칙"
     case 'KeyJ': P.cabin = !P.cabin; toast(P.cabin ? '🔆 실내등 켜짐' : '실내등 꺼짐', 'info', 1000); break;
     case 'KeyG': { const order = ['auto', 'P', 'R', 'N', 'D']; setGear(order[(order.indexOf(P.gearMode) + 1) % order.length]); break; }
     case 'Digit0': toggleMute(); break;
