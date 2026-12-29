@@ -276,7 +276,10 @@ export class VehicleSim {
       if (spd < 0.5) g = 0;
       this.ag = g; this.gearN = g + 1;
       const idle = this.isBus ? 600 : 800;
-      const f = Math.max(clamp(frac(g), 0, 1.02), spd < 4 ? thr * 0.3 : 0); // 출발할 땐 토크컨버터가 살짝 미끄러짐
+      // 토크컨버터: 밟으면 차가 아직 느려도 엔진이 먼저 "부아앙" 하고 올라가요 (버스는 최고 회전의 절반 남짓까지) — 1단에서 가장 크고, 2단에서 절반, 그 위는 맞물려서 속도 따라
+      // (전에는 출발할 때 회전수가 거의 공회전에 머물다 속도만큼만 올라가서, 악셀을 밟아도 엔진 소리가 밋밋했어요)
+      const slip = clamp(thr, 0, 1) * (this.isBus ? 0.56 : 0.36) * (g === 0 ? 1 : g === 1 ? 0.5 : 0);
+      const f = Math.max(clamp(frac(g), 0, 1.02), slip);
       let target = Math.max(idle, f * this.redline);
       if (this.cutOn) target -= this.redline * 0.06;
       this.rpm = lerp(this.rpm, target, this.aShiftT > 0.15 ? 0.3 : 0.15);
