@@ -9,8 +9,9 @@ export const FLOOR = 1.1, CEIL = 5.0, CONC = 6.0, WALL = 8.65; // 승강장 바�
 export const HL = { value: 0 }; // 전조등 세기
 const FONT = '"Noto Sans KR", "Apple SD Gothic Neo", sans-serif';
 const DOORZ = [-6.75, -2.25, 2.25, 6.75], DOORZ_HS = [-6.75, 6.75]; // 고속열차는 한 칸에 문이 앞뒤 둘
-export const TRAIN_DOORS_HS = []; for (let c = 0; c < 4; c++) for (const z of DOORZ_HS) TRAIN_DOORS_HS.push(-27 + c * 18 + z);
-export const trainDoors = (hs) => (hs ? TRAIN_DOORS_HS : TRAIN_DOORS), carDoors = (hs) => (hs ? DOORZ_HS : DOORZ);
+export const hsN = () => (globalThis.__hsN === 18 ? 18 : 8); // 🚄 고속열차 칸 수: 8칸(기본) 또는 18칸 — 지하철은 4칸
+const TDH = {}, doorsHS = () => { const n = hsN(); if (!TDH[n]) { const a = TDH[n] = []; for (let c = 0; c < n; c++) for (const z of DOORZ_HS) a.push(-(n - 1) * 9 + c * 18 + z); } return TDH[n]; };
+export const trainDoors = (hs) => (hs ? doorsHS() : TRAIN_DOORS), carDoors = (hs) => (hs ? DOORZ_HS : DOORZ);
 export const TRAIN_DOORS = []; for (let c = 0; c < 4; c++) for (const z of DOORZ) TRAIN_DOORS.push(-27 + c * 18 + z); // 열차 가운데 기준 문 16곳
 
 // ---------- 재질 ----------
@@ -87,7 +88,7 @@ export function buildTrack(ML, s0, s1, scene) {
   const g = new THREE.Group(), ox = ML.x(s0), oz = ML.z(s0), oy = ML.y(s0); g.position.set(ox, oy, oz);
   const V = new GB(), B = new GB(), C = new GB(), Gr = new GB(), Bl = new GB(), ds = 2.5, n = Math.max(1, Math.round((s1 - s0) / ds)), rnd = mulberry((s0 * 7 + 13) | 0);
   const P = (s, r, y) => { const h = ML.hd(s); return [ML.x(s) - ox - Math.cos(h) * r, ML.y(s) - oy + y, ML.z(s) - oz + Math.sin(h) * r]; };
-  const inSt = (s) => ML.st.some((q) => Math.abs(q.s - s) < 50);
+  const inSt = (s) => ML.st.some((q) => Math.abs(q.s - s) < (ML.ktx ? hsN() * 9 + 18 : 50));
   const lamp = (s, sd) => { const L = 12.5, o = sd > 0 ? 0 : L / 2, u = ((s + o) % L + L) % L, d = Math.min(u, L - u); return Math.exp(-(d * d) / 12); };
   // 띠: r 자리들을 s 방향으로 죽 이은 면
   const strip = (gb, sa, sb, pa, pb, col, ka, kb, ua = 0, ub = 1, vt = 4) => gb.quad(P(sa, pa[0], pa[1]), P(sb, pa[0], pa[1]), P(sb, pb[0], pb[1]), P(sa, pb[0], pb[1]), col, [ka(sa), ka(sb), kb(sb), kb(sa)], [[ua, sa / vt], [ua, sb / vt], [ub, sb / vt], [ub, sa / vt]]);
@@ -225,7 +226,7 @@ function holes(rects, hs) { let R = rects; for (const [a, b, c, d] of hs) { cons
 // 역 좌표: x = 왼쪽(+), z = 노선 앞쪽(+). dir +1 열차는 x = -T 선로 (우측통행)
 export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: { lite, hour } // xf: 갈아타는 곳 [{ ts: [{ color, no, label }] }] (많아야 네 곳)
   const st = ML.st[i], s = st.s, open = ML.kind(s) !== 'tun', isl = st.island, g = new THREE.Group(); g.position.set(ML.x(s), ML.y(s), ML.z(s)); g.rotation.y = ML.hd(s);
-  const V = new GB(), F = new GB(), Wl = new GB(), Ce = new GB(), Tc = new GB(), Gl = new GB(), E = isl ? TI - 1.5 : T0 + 1.5, W = isl ? TI + 2.0 : WALL, H = PLAT / 2, HB = 50, K = open ? 1.02 : 1;
+  const V = new GB(), F = new GB(), Wl = new GB(), Ce = new GB(), Tc = new GB(), Gl = new GB(), E = isl ? TI - 1.5 : T0 + 1.5, W = isl ? TI + 2.0 : WALL, H = (ML.ktx ? hsN() * 18 + 16 : PLAT) / 2, HB = H + 10, K = open ? 1.02 : 1, KT = !!ML.ktx && open, TEAL = '#2b8d88', FLC = KT ? '#d1917c' : '#ffffff'; // 🚄 고속열차 지상 역: 청록 철골 지붕 · 붉은 바닥 // 고속열차 역: 8칸(144m)이 다 서게 승강장 160m
   const own = (t) => { const m = signMat(t); m.userData.own = true; return m; }, sign = (t, w, h, x, y, z, ry, keep) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), keep || own(t)); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); m.updateMatrix(); m.matrixAutoUpdate = false; return m; };
   const nav = [], solid = [], out = { g, st, i, isl, E, W, nav, solid, psd: [], exits: [], gates: [], doorsX: [], xfer: [] };
   const sides = isl ? [{ x0: -E, x1: E, isl: 1 }] : [{ sd: 1, x0: E, x1: W }, { sd: -1, x0: -W, x1: -E }];
@@ -247,15 +248,15 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
   };
   for (const p of sides) {
     const { x0, x1 } = p, inX = p.sd ? p.sd * E : 0;
-    for (let z = -H; z < H; z += 10) { const xm = (x0 + x1) / 2; F.flat(x0, xm, z, z + 10, FLOOR, '#ffffff', p.sd > 0 ? [0.8, 0.8, 1, 1] : [0.72, 0.72, 1, 1], 2.4); F.flat(xm, x1, z, z + 10, FLOOR, '#ffffff', p.sd > 0 ? [1, 1, 0.72, 0.72] : [1, 1, 0.8, 0.8], 2.4); }
+    for (let z = -H; z < H; z += 10) { const xm = (x0 + x1) / 2; F.flat(x0, xm, z, z + 10, FLOOR, FLC, p.sd > 0 ? [0.8, 0.8, 1, 1] : [0.72, 0.72, 1, 1], 2.4); F.flat(xm, x1, z, z + 10, FLOOR, FLC, p.sd > 0 ? [1, 1, 0.72, 0.72] : [1, 1, 0.8, 0.8], 2.4); }
     nav.push({ x0: x0 + 0.05, x1: x1 - 0.35, z0: -H + 0.3, z1: H - 0.3, ya: FLOOR, yb: FLOOR, plat: 1 });
     const edges = p.isl ? [-E, E] : [inX];
     for (const e of edges) {
       const d = p.isl ? -Math.sign(e) : p.sd; // 승강장 안쪽 방향
-      V.quad([e, -0.32, -H], [e, -0.32, H], [e, FLOOR, H], [e, FLOOR, -H], '#8c8a84', 0.55); V.box(e + d * 0.09, FLOOR - 0.03, 0, 0.18, 0.08, PLAT, '#e9e7e0', 0.95, 13);
+      V.quad([e, -0.32, -H], [e, -0.32, H], [e, FLOOR, H], [e, FLOOR, -H], '#8c8a84', 0.55); V.box(e + d * 0.09, FLOOR - 0.03, 0, 0.18, 0.08, H * 2, '#e9e7e0', 0.95, 13);
       Tc.flat(Math.min(e + d * 0.62, e + d * 0.92), Math.max(e + d * 0.62, e + d * 0.92), -H, H, FLOOR + 0.006, '#ffffff', 0.95, 0.3);
       // 승강장 안전문 (PSD)
-      const hsr = ML.ktx, px = e + d * 0.16, hy = FLOOR + (hsr ? 1.22 : 2.12), Zs = hsr ? TRAIN_DOORS_HS : TRAIN_DOORS, z00 = -38.4, z11 = 38.4;
+      const hsr = ML.ktx, px = e + d * 0.16, hy = FLOOR + (hsr ? 1.22 : 2.12), Zs = hsr ? doorsHS() : TRAIN_DOORS, z00 = 1.6 - H, z11 = H - 1.6;
       if (hsr) { V.box(px, hy + 0.03, 0, 0.09, 0.06, z11 - z00, '#aeb5ba', 1.0); V.box(px + d * 0.05, hy - 0.12, 0, 0.012, 0.09, z11 - z00, ML.color, 1.05, 12); } // 손잡이 · 노선 색 띠
       else { V.box(px, hy + 0.24, 0, 0.3, 0.48, z11 - z00, '#dfe3e5', 0.95); V.box(px + d * 0.155, hy + 0.4, 0, 0.012, 0.1, z11 - z00, ML.color, 1.05, 12); V.box(px + d * 0.16, hy + 0.06, 0, 0.01, 0.05, z11 - z00, [1.7, 1.7, 1.6], 1, 12); } // 머리판 · 노선 색 · 불빛 줄
       if (CEIL - hy - 0.5 > 0.2 && !open && !hsr) Gl.quad([px, hy + 0.48, z00], [px, hy + 0.48, z11], [px, CEIL, z11], [px, CEIL, z00], '#ffffff');
@@ -267,15 +268,15 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
     }
     // 천장 등 · 이름판 · 벽
     const cx = p.isl ? [-2.6, 2.6] : [p.sd * (E + 1.35), p.sd * (E + 3.6)];
-    cx.forEach((x, k) => { for (const [a, b] of !p.isl && k ? [[-38, -18.6], [-10.8, 10.8], [18.6, 38]] : [[-38, 38]]) { V.box(x, CEIL - 0.05, (a + b) / 2, 0.34, 0.08, b - a, [2.1, 2.1, 2.0], 1, 62); V.box(x, CEIL - 0.03, (a + b) / 2, 0.5, 0.05, b - a + 0.2, '#b9bec2', 0.8, 60); } });
+    cx.forEach((x, k) => { for (const [a, b] of !p.isl && k ? [[2 - H, -18.6], [-10.8, 10.8], [18.6, H - 2]] : [[2 - H, H - 2]]) { V.box(x, CEIL - 0.05, (a + b) / 2, 0.34, 0.08, b - a, [2.1, 2.1, 2.0], 1, 62); V.box(x, CEIL - 0.03, (a + b) / 2, 0.5, 0.05, b - a + 0.2, '#b9bec2', 0.8, 60); } });
     if (!p.isl) {
       const x = p.sd * W, tint = '#ffffff', yb = open ? 2.3 : CEIL;
-      Wl.wall(x, -H, x, H, FLOOR, yb, tint, [0.82 * K, 0.82 * K, 0.98 * K, 0.98 * K], 2); if (open) { Gl.quad([x, yb, -H], [x, yb, H], [x, 4.4, H], [x, 4.4, -H], '#ffffff'); V.box(x, 4.7, 0, 0.12, 0.6, PLAT, '#dfe2e2', 0.95); for (let z = -H; z <= H; z += 4) V.box(x, 3.3, z, 0.1, 2.2, 0.12, '#c2c8cc', 0.9); }
-      V.box(x - p.sd * 0.015, 3.62, 0, 0.02, 0.2, PLAT, ML.color, 1, 12); V.box(x - p.sd * 0.02, FLOOR + 0.07, 0, 0.03, 0.14, PLAT, '#5d5f62', 0.8, 12);
-      const T = own(nameSign(ML, i, -p.sd)); for (const z of [-32, -4, 4 + 20, 34]) if (!(Math.abs(z) > 8 && Math.abs(z) < 19)) sign(null, 4.0, 0.75, x - p.sd * 0.04, 2.75, z, p.sd > 0 ? -Math.PI / 2 : Math.PI / 2, T);
+      Wl.wall(x, -H, x, H, FLOOR, yb, tint, [0.82 * K, 0.82 * K, 0.98 * K, 0.98 * K], 2); if (open) { Gl.quad([x, yb, -H], [x, yb, H], [x, 4.4, H], [x, 4.4, -H], '#ffffff'); V.box(x, 4.7, 0, 0.12, 0.6, H * 2, KT ? TEAL : '#dfe2e2', 0.95); for (let z = -H; z <= H; z += 4) V.box(x, 3.3, z, KT ? 0.16 : 0.1, 2.2, KT ? 0.16 : 0.12, KT ? TEAL : '#c2c8cc', 0.9); }
+      V.box(x - p.sd * 0.015, 3.62, 0, 0.02, 0.2, H * 2, ML.color, 1, 12); V.box(x - p.sd * 0.02, FLOOR + 0.07, 0, 0.03, 0.14, H * 2, '#5d5f62', 0.8, 12);
+      const T = own(nameSign(ML, i, -p.sd)); for (const z of KT ? [-70, -52, -32, -4, 4 + 20, 34, 52, 70] : [-32, -4, 4 + 20, 34]) if (!(Math.abs(z) > 8 && Math.abs(z) < 19)) sign(null, 4.0, 0.75, x - p.sd * 0.04, 2.75, z, p.sd > 0 ? -Math.PI / 2 : Math.PI / 2, T);
       [-36.5, -22.5, 0.4, 28.5].forEach((z, k) => { if (Math.abs(z) > 8 && Math.abs(z) < 19) return; const m = M('ps' + ((k + i) % 6), () => signMat(poster((k + i) % 6))); V.box(x - p.sd * 0.03, 2.55, z, 0.05, 1.42, 1.9, '#3a3e42', 0.9); sign(null, 1.76, 1.3, x - p.sd * 0.065, 2.55, z, p.sd > 0 ? -Math.PI / 2 : Math.PI / 2, m); });
       for (const zd of [1, -1]) stair(p.sd > 0 ? W - 3.3 : -W + 0.1, p.sd > 0 ? W - 0.1 : -W + 3.3, zd);
-      for (const z of [-27, -1.5, 6, 25]) { V.box(x - p.sd * 0.55, FLOOR + 0.44, z, 0.46, 0.07, 1.9, '#b98a55', 0.95); for (const q of [-0.75, 0.75]) V.box(x - p.sd * 0.55, FLOOR + 0.2, z + q, 0.4, 0.4, 0.06, '#6d7277', 0.8); solid.push([Math.min(x, x - p.sd * 0.85), Math.max(x, x - p.sd * 0.85), z - 1, z + 1, FLOOR - 0.5, FLOOR + 0.5]); } // 긴 의자
+      for (const z of KT ? [-66, -48, -27, -1.5, 6, 25, 48, 66] : [-27, -1.5, 6, 25]) { V.box(x - p.sd * 0.55, FLOOR + 0.44, z, 0.46, 0.07, 1.9, '#b98a55', 0.95); for (const q of [-0.75, 0.75]) V.box(x - p.sd * 0.55, FLOOR + 0.2, z + q, 0.4, 0.4, 0.06, '#6d7277', 0.8); solid.push([Math.min(x, x - p.sd * 0.85), Math.max(x, x - p.sd * 0.85), z - 1, z + 1, FLOOR - 0.5, FLOOR + 0.5]); } // 긴 의자
       { const vx = x - p.sd * 0.45, z = -30.2; V.box(vx, FLOOR + 0.95, z, 0.8, 1.9, 1.0, '#c43c3c', 0.95); V.box(vx - p.sd * 0.405, FLOOR + 1.15, z - 0.1, 0.02, 1.1, 0.7, [1.4, 1.45, 1.5], 1, 12); solid.push([Math.min(vx - 0.45, vx + 0.45), vx + 0.45, z - 0.55, z + 0.55, FLOOR - 0.5, FLOOR + 2]); }
     } else {
       for (const zd of [1, -1]) stair(-1.75, 1.75, zd);
@@ -285,11 +286,12 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
     // 승강장 끝 벽
     for (const z of [-H, H]) { Wl.wall(x0, z, x1, z, FLOOR, CEIL, '#ffffff', 0.7, 2); V.box((x0 + x1) / 2, FLOOR + 1.05, z - Math.sign(z) * 0.03, 0.95, 2.1, 0.05, '#7d8a92', 0.8); }
     // 매달린 안내판 (열차 도착 안내 · 방면)
-    for (const z of [-21.5, 5, 21.5]) for (const e of p.isl ? [-E, E] : [inX]) { const d = p.isl ? -Math.sign(e) : p.sd, x = e + d * 2.1, dirS = p.isl ? (e < 0 ? 1 : -1) : -p.sd; V.box(x, CEIL - 0.62, z, 2.5, 0.62, 0.14, '#1a1e22', 0.9); for (const q of [-1, 1]) V.box(x + q, CEIL - 0.16, z, 0.04, 0.32, 0.04, '#8b9196', 0.8, 60); for (const q of [1, -1]) sign(null, 2.4, 0.54, x, CEIL - 0.62, z + q * 0.08, q > 0 ? 0 : Math.PI, board(dirS)); }
+    for (const z of KT ? [-52, -21.5, 5, 21.5, 52] : [-21.5, 5, 21.5]) for (const e of p.isl ? [-E, E] : [inX]) { const d = p.isl ? -Math.sign(e) : p.sd, x = e + d * 2.1, dirS = p.isl ? (e < 0 ? 1 : -1) : -p.sd; V.box(x, CEIL - 0.62, z, 2.5, 0.62, 0.14, '#1a1e22', 0.9); for (const q of [-1, 1]) V.box(x + q, CEIL - 0.16, z, 0.04, 0.32, 0.04, '#8b9196', 0.8, 60); for (const q of [1, -1]) sign(null, 2.4, 0.54, x, CEIL - 0.62, z + q * 0.08, q > 0 ? 0 : Math.PI, board(dirS)); }
   }
   // 선로 쪽: 가운데 기둥(상대식) / 바깥벽(섬식)
-  if (!isl) for (let z = -48; z <= 48; z += 6) V.box(0, 2.35, z, 0.4, 5.3, 0.4, '#c9c6be', 0.72, 60);
-  else for (const sd of [1, -1]) { Wl.wall(sd * W, -HB, sd * W, HB, -0.32, CEIL, '#ffffff', [0.45, 0.45, 0.72, 0.72], 2); V.box(sd * (W - 0.02), 3.5, 0, 0.02, 0.2, PLAT, ML.color, 0.8, 12); const T = own(nameSign(ML, i, -sd)); for (const z of [-24, 0, 24]) sign(null, 4, 0.75, sd * (W - 0.05), 2.4, z, sd > 0 ? -Math.PI / 2 : Math.PI / 2, T); }
+  if (!isl) for (let z = 2 - HB; z <= HB - 2; z += KT ? 8 : 6) V.box(0, 2.35, z, KT ? 0.32 : 0.4, 5.3, KT ? 0.32 : 0.4, KT ? TEAL : '#c9c6be', KT ? 0.85 : 0.72, 60);
+  if (KT) { for (let z = 2 - HB; z <= HB - 2; z += 8) V.box(0, CEIL - 0.2, z, W * 2, 0.32, 0.22, TEAL, 0.9, 62); for (const sd of [1, -1]) for (const x of isl ? [sd * 2.2] : [sd * (E + 0.5), sd * (W - 1.2)]) V.box(x, CEIL - 0.44, 0, 0.2, 0.2, HB * 2 - 4, TEAL, 0.82, 62); } // 청록 철골 보 (가로 · 세로)
+  else for (const sd of [1, -1]) { Wl.wall(sd * W, -HB, sd * W, HB, -0.32, CEIL, '#ffffff', [0.45, 0.45, 0.72, 0.72], 2); V.box(sd * (W - 0.02), 3.5, 0, 0.02, 0.2, H * 2, ML.color, 0.8, 12); const T = own(nameSign(ML, i, -sd)); for (const z of [-24, 0, 24]) sign(null, 4, 0.75, sd * (W - 0.05), 2.4, z, sd > 0 ? -Math.PI / 2 : Math.PI / 2, T); }
   // 대합실 바닥(=승강장 천장)
   const CZ = 31, WW = Math.max(W, WALL);
   for (const [a, b, c, d] of holes([[-WW, WW, -HB, HB]], HOLE)) Ce.flat(a, b, c, d, CEIL, '#ffffff', 0.8 * K, 1.2);
@@ -354,7 +356,7 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
     const R = mulberry(((i + 3) * 7919 + String(ML.id || '').length * 131 + (ML.color || '#000').charCodeAt(2) * 17) | 0), hsr = ML.ktx, lite = !!opt.lite, busy = Math.min(1.7, 1 + xf.length * 0.22 + (hsr ? 0.2 : 0));
     const pk = () => (R() * 12) | 0, LQ = lite ? 0.08 : 0.045, P = (pose, x, y, z, ry, k = pk()) => { const q = person(k); V.put(lodGeo(q[pose], LQ), x, pose === 'sit' ? y + 0.07 - 0.88 * q.scale : y, z, ry); };
     const pot = (x, y, z, sc = 1) => { V.box(x, y + 0.22 * sc, z, 0.46 * sc, 0.44 * sc, 0.46 * sc, '#c9a27a', 0.9); for (const [dy, w, c] of [[0.66, 0.78, '#4f8f4a'], [1.0, 0.6, '#5fa257'], [1.28, 0.38, '#74b56a']]) V.box(x, y + dy * sc, z, w * sc, 0.38 * sc, w * sc, c, 0.95); solid.push([x - 0.3 * sc, x + 0.3 * sc, z - 0.3 * sc, z + 0.3 * sc, y - 0.5, y + 1.2]); };
-    const DZ = hsr ? TRAIN_DOORS_HS : TRAIN_DOORS, Y0 = FLOOR + 0.007;
+    const DZ = hsr ? doorsHS() : TRAIN_DOORS, Y0 = FLOOR + 0.007;
     for (const p of sides) {
       for (const e of p.isl ? [-E, E] : [p.sd * E]) { const d = p.isl ? -Math.sign(e) : p.sd, x0 = e + d * 1.04, x1 = e + d * 1.52; // 줄 서는 자리 (노란 발판 둘 · 가운데는 내리는 길)
         for (const zd of DZ) { for (const q of [-0.9, 0.9]) V.quad([x0, Y0, zd + q - 0.21], [x0, Y0, zd + q + 0.21], [x1, Y0, zd + q + 0.21], [x1, Y0, zd + q - 0.21], '#f2c21c', 0.95); V.quad([x0, Y0, zd - 0.32], [x0, Y0, zd + 0.32], [x0 + d * 0.26, Y0, zd + 0.32], [x0 + d * 0.26, Y0, zd - 0.32], '#3fa7d6', 0.92); } }
@@ -424,9 +426,9 @@ export function buildStation(ML, i, scene, board, xf = [], opt = {}) { // opt: {
 // ---------- 전동차 (4칸 · 한 칸 18m · 폭 2.75m · 문 4개씩 양쪽) ----------
 const HW = 1.375;
 let carGeo = {};
-function carGeoms(color, cab, hs) { // cab: 0 가운데 칸, 1 운전실이 앞(+z) · hs: 고속열차('KTX' | 'SRT')
-  const key = color + cab + (hs || ''); if (carGeo[key]) return carGeo[key];
-  const V = new GB(), Gl = new GB(), zE = 8.82, zC = cab ? 7.52 : zE, body = hs ? '#f5f7f9' : '#eceff0', inn = hs ? '#ecebe6' : '#e6e7e4', B1 = 1.95, B2 = 2.85, TOP = 3.28, RF = 3.62, seat = hs === 'SRT' ? '#6b4a8a' : '#3f5f95';
+function carGeoms(color, cab, hs, far) { // far: 멀리서 볼 겉모습만 (의자 없음) // cab: 0 가운데 칸, 1 운전실이 앞(+z) · hs: 고속열차('KTX' | 'SRT')
+  const key = color + cab + (hs || '') + (far ? 'F' : ''); if (carGeo[key]) return carGeo[key];
+  const V = new GB(), Gl = new GB(), zE = 8.82, zC = cab ? 7.52 : zE, body = hs ? '#f5f7f9' : '#eceff0', inn = hs === 'KTX' ? '#ecd9cf' : hs ? '#ecebe6' : '#e6e7e4', B1 = 1.95, B2 = 2.85, TOP = 3.28, RF = 3.62, seat = hs === 'SRT' ? '#6b4a8a' : '#8a8f97', DASH = hs === 'KTX' ? [['#e8c33a', -0.12, 0.99, 0.1], ['#8a5a3c', 0.04, 1.05, 0.08], ['#f4f4f0', 0.08, 0.9, 0.09], ['#8a5a3c', -0.03, 0.8, 0.12], ['#f4f4f0', -0.13, 0.7, 0.08], ['#e8c33a', 0.09, 0.62, 0.1], ['#f4f4f0', -0.02, 0.54, 0.09]] : null; // 🚄 KTX 일반실: 회색 천에 노랑·흰색·갈색 줄무늬
   const D = hs ? DOORZ_HS : DOORZ, segs = []; let a = -zE; for (const d of D) { segs.push([a, d - 0.65]); a = d + 0.65; } segs.push([a, zE]);
   for (const sd of [1, -1]) {
     const xo = sd * HW, xi = sd * (HW - 0.07);
@@ -437,8 +439,8 @@ function carGeoms(color, cab, hs) { // cab: 0 가운데 칸, 1 운전실이 앞(
       if (hs && !win && !(cab && z1 > zC)) F(xo * 1.0005, B1, B2, z0, z1, '#1b2026', 0.9); // 고속열차: 창 높이로 어두운 띠가 죽 이어져요
       if (win) { const wa = z0 + 0.35, wb = z1 - 0.35; for (const [p, q] of [[z0, wa], [wb, z1]]) { F(xo, B1, B2, p, q, hs ? '#1b2026' : body, 0.92); F(xi, B1, B2, p, q, inn, 0.92); } F(xo, B2, TOP, z0, z1, body, 0.95); F(xi, B2, TOP, z0, z1, inn, 0.98); Gl.quad([xo, B1, wa], [xo, B1, wb], [xo, B2, wb], [xo, B2, wa], '#ffffff'); V.box((xo + xi) / 2, B1, (wa + wb) / 2, 0.09, 0.05, wb - wa, '#7a8085', 0.9); V.box((xo + xi) / 2, B2, (wa + wb) / 2, 0.09, 0.05, wb - wa, '#7a8085', 0.9);
         if (hs) { // 앞을 보는 의자 두 개씩 (등받이 · 머리받이 · 팔걸이) + 짐 선반
-          for (let q = z0 + 0.55; q < z1 - 0.35; q += 0.98) { for (const x of [HW - 0.34, HW - 0.8]) { V.box(sd * x, FLOOR + 0.42, q, 0.42, 0.12, 0.5, seat, 0.85); V.box(sd * x, FLOOR + 0.84, q - 0.25, 0.42, 0.76, 0.1, seat, 0.75); V.box(sd * x, FLOOR + 1.2, q - 0.24, 0.3, 0.2, 0.12, '#e9ecef', 0.95); } V.box(sd * (HW - 0.57), FLOOR + 0.2, q, 0.86, 0.32, 0.4, '#70767c', 0.6); V.box(sd * (HW - 1.04), FLOOR + 0.6, q, 0.05, 0.06, 0.44, '#2b3036', 0.9); }
-          V.box(sd * (HW - 0.3), 3.0, (z0 + z1) / 2, 0.42, 0.04, L - 0.3, '#c7cdd1', 0.95);
+          if (!far) for (let q = z0 + 0.55; q < z1 - 0.35; q += 0.98) { for (const x of [HW - 0.34, HW - 0.8]) { V.box(sd * x, FLOOR + 0.42, q, 0.42, 0.12, 0.5, seat, 0.85); V.box(sd * x, FLOOR + 0.84, q - 0.25, 0.42, 0.76, 0.1, seat, 0.75); V.box(sd * x, FLOOR + 1.2, q - 0.24, 0.3, 0.2, 0.12, '#e9ecef', 0.95); if (DASH) for (const [c, ox, oy, w] of DASH) V.box(sd * x + ox, FLOOR + oy, q - 0.302, w, 0.03, 0.01, c, 1.25, 32); } V.box(sd * (HW - 0.57), FLOOR + 0.2, q, 0.86, 0.32, 0.4, '#70767c', 0.6); V.box(sd * (HW - 1.04), FLOOR + 0.6, q, 0.05, 0.06, 0.44, '#2b3036', 0.9); }
+          V.box(sd * (HW - 0.3), 3.0, (z0 + z1) / 2, 0.42, 0.04, L - 0.3, hs === 'KTX' ? '#e3cfc4' : '#c7cdd1', 0.95); if (hs === 'KTX') V.box(sd * (HW - 0.52), 3.03, (z0 + z1) / 2, 0.03, 0.07, L - 0.3, '#bfa99c', 0.9); // 짐 선반 (연분홍) · 앞 테
         } else {
         // 긴 의자 (7인)
         V.box(sd * (HW - 0.32), FLOOR + 0.4, (z0 + z1) / 2, 0.46, 0.1, L - 0.35, color, 0.8); V.box(sd * (HW - 0.13), FLOOR + 0.68, (z0 + z1) / 2, 0.1, 0.5, L - 0.35, color, 0.72); V.box(sd * (HW - 0.25), FLOOR + 0.17, (z0 + z1) / 2, 0.3, 0.34, L - 0.45, '#8f9499', 0.6); for (const q of [z0 + 0.12, z1 - 0.12]) { V.box(sd * (HW - 0.34), FLOOR + 0.75, q, 0.5, 0.75, 0.03, '#d6dcdf', 0.95); V.box(sd * (HW - 0.58), (FLOOR + 3.2) / 2 + 0.2, q, 0.035, 2.0, 0.035, '#cfd6da', 1.05); } V.box(sd * (HW - 0.32), 3.02, (z0 + z1) / 2, 0.34, 0.03, L - 0.3, '#c7cdd1', 0.95); /* 선반 */
@@ -495,6 +497,8 @@ function carGeoms(color, cab, hs) { // cab: 0 가운데 칸, 1 운전실이 앞(
   }
   const g = V.geo(), gl = Gl.geo(); g.userData.keep = gl.userData.keep = true; return (carGeo[key] = { g, gl });
 }
+// 멀리 있는 칸: 몸통 + 닫힌 문을 한 덩어리로 (그림 2번이면 한 칸 끝)
+function farGeoms(color, cab, hs) { const key = 'far' + color + cab + (hs || ''); if (carGeo[key]) return carGeo[key]; const q = carGeoms(color, cab, hs, 1), V = new GB(), Gl = new GB(); V.put(q.g, 0, 0, 0); Gl.put(q.gl, 0, 0, 0); for (const sg of [-1, 1]) { const l = leafGeo(color, sg, hs); for (const sd of [1, -1]) { V.put(l[sd].g, 0, 0, 0); if (l[sd].gl.index && l[sd].gl.index.count) Gl.put(l[sd].gl, 0, 0, 0); } } const g = V.geo(), gl = Gl.geo(); g.userData.keep = gl.userData.keep = true; return (carGeo[key] = { g, gl }); }
 function leafGeo(color, sg, hs) {
   const k = 'leaf' + color + sg + (hs || ''); if (carGeo[k]) return carGeo[k]; const o = {};
   for (const sd of [1, -1]) { const V = new GB(), Gl = new GB(); for (const d of hs ? DOORZ_HS : DOORZ) { const a = d + (sg < 0 ? -0.65 : 0), b = a + 0.65, x = sd * (HW - 0.035); for (const [y0, y1, za, zb] of [[1.1, 1.9, a, b], [2.72, 2.95, a, b], [1.9, 2.72, a, a + 0.09], [1.9, 2.72, b - 0.09, b]]) { V.quad([x + sd * 0.02, y0, za], [x + sd * 0.02, y0, zb], [x + sd * 0.02, y1, zb], [x + sd * 0.02, y1, za], '#d5dadd', 0.88); V.quad([x - sd * 0.02, y0, za], [x - sd * 0.02, y0, zb], [x - sd * 0.02, y1, zb], [x - sd * 0.02, y1, za], '#cfd4d6', 0.86); } V.quad([x + sd * 0.022, 1.22, a], [x + sd * 0.022, 1.22, b], [x + sd * 0.022, 1.5, b], [x + sd * 0.022, 1.5, a], color, 0.95); const e = sg < 0 ? b - 0.02 : a + 0.02; V.box(x, 2.0, e, 0.05, 1.84, 0.03, '#2a2e32', 0.8); Gl.quad([x, 1.9, a], [x, 1.9, b], [x, 2.72, b], [x, 2.72, a], '#ffffff'); } o[sd] = { g: V.geo(), gl: Gl.geo() }; o[sd].g.userData.keep = o[sd].gl.userData.keep = true; }
@@ -503,24 +507,30 @@ function leafGeo(color, sg, hs) {
 export class TrainModel {
   constructor(color, scene, opt = {}) {
     this.g = new THREE.Group(); this.cars = []; this.open = { 1: 0, [-1]: 0 }; this.color = color; const hs = this.hs = opt.ktx || null;
-    for (let c = 0; c < 4; c++) { // 0 = 맨 앞
-      const cab = c === 0 || c === 3, q = carGeoms(color, cab ? 1 : 0, hs), car = new THREE.Group(), body = new THREE.Group(); if (c === 3) body.rotation.y = Math.PI; body.add(new THREE.Mesh(q.g, matV())); const gl = new THREE.Mesh(q.gl, matGlass()); gl.renderOrder = 4; body.add(gl); car.add(body);
+    const N = this.n = hs ? hsN() : 4, LAST = N - 1;
+    for (let c = 0; c < N; c++) { // 0 = 맨 앞
+      const cab = c === 0 || c === LAST, q = carGeoms(color, cab ? 1 : 0, hs), car = new THREE.Group(), body = new THREE.Group(); if (c === LAST) body.rotation.y = Math.PI; body.add(new THREE.Mesh(q.g, matV())); const gl = new THREE.Mesh(q.gl, matGlass()); gl.renderOrder = 4; body.add(gl); car.add(body);
       const doors = []; for (const sd of [1, -1]) for (const sg of [-1, 1]) { const l = leafGeo(color, sg, hs)[sd], d = new THREE.Group(); d.add(new THREE.Mesh(l.g, matV())); const w = new THREE.Mesh(l.gl, matGlass()); w.renderOrder = 4; d.add(w); car.add(d); doors.push({ d, sd, sg }); }
-      car.doors = doors; this.cars.push(car); this.g.add(car);
-      if (hs) { const nm = M('hsn' + hs, () => signMat(canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#f5f7f9'; g.fillRect(0, 0, w, h); g.fillStyle = hs === 'SRT' ? '#5a2a82' : '#1f5fc4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `italic 900 50px ${FONT}`; g.fillText(hs, w / 2, h / 2 + 3); }))); for (const sd of [1, -1]) { const pm = new THREE.Mesh(NAMEG, nm); pm.position.set(sd * (HW + 0.006), 1.74, c === 0 ? 6.2 : c === 3 ? -6.2 : 0); pm.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2; car.add(pm); } }
-      if (cab && !hs) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.27), opt.sign || new THREE.MeshBasicMaterial({ color: 0 })); m.position.set(0, 3.27, 9.09); m.rotation.x = -0.37; m.scale.set(1, 1, 1); const h = new THREE.Group(); h.add(m); if (c === 3) h.rotation.y = Math.PI; car.add(h); }
-      if (opt.lcd) for (const sd of [1, -1]) for (const z of hs ? DOORZ_HS : DOORZ) { const m = new THREE.Mesh(LCDG, opt.lcd); m.position.set(sd * (HW - 0.12), 3.1, z); m.rotation.y = sd > 0 ? -Math.PI / 2 : Math.PI / 2; car.add(m); }
+      car.doors = doors; this.cars.push(car); this.g.add(car); car.det = [];
+      if (hs) { const fq = farGeoms(color, cab ? 1 : 0, hs), fg = new THREE.Group(); if (c === LAST) fg.rotation.y = Math.PI; fg.add(new THREE.Mesh(fq.g, matV())); const fgl = new THREE.Mesh(fq.gl, matGlass()); fgl.renderOrder = 4; fg.add(fgl); fg.visible = false; car.add(fg); car.farG = fg; car.nearL = [body, ...doors.map((q) => q.d)]; }
+      if (hs) { const nm = M('hsn' + hs, () => signMat(canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#f5f7f9'; g.fillRect(0, 0, w, h); g.fillStyle = hs === 'SRT' ? '#5a2a82' : '#1f5fc4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `italic 900 50px ${FONT}`; g.fillText(hs, w / 2, h / 2 + 3); }))); for (const sd of [1, -1]) { const pm = new THREE.Mesh(NAMEG, nm); pm.position.set(sd * (HW + 0.006), 1.74, c === 0 ? 6.2 : c === LAST ? -6.2 : 0); pm.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2; car.add(pm); car.det.push(pm); } }
+      if (cab && !hs) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.27), opt.sign || new THREE.MeshBasicMaterial({ color: 0 })); m.position.set(0, 3.27, 9.09); m.rotation.x = -0.37; m.scale.set(1, 1, 1); const h = new THREE.Group(); h.add(m); if (c === LAST) h.rotation.y = Math.PI; car.add(h); }
+      if (hs && opt.scr) { const ends = cab ? [[-8.79, 0], [7.49, Math.PI]] : [[-8.79, 0], [8.79, Math.PI]], no = N - c, nm2 = M('hsno' + no, () => signMat(canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#0b0d10'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffb022'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 46px ${FONT}`; g.fillText(no, w / 2, h / 2 + 3); }))); // 🚄 칸 끝 위: "이번 정차 역은 ○○입니다" 화면 · 호차 번호
+        for (const [z, ry] of ends) { const sm = new THREE.Mesh(SCRG, opt.scr); sm.position.set(0, 3.19, z); sm.rotation.y = ry; body.add(sm); const nn = new THREE.Mesh(NOG, nm2); nn.position.set(ry ? -0.95 : 0.95, 3.19, z); nn.rotation.y = ry; body.add(nn); car.det.push(sm, nn); } }
+      if (opt.lcd) for (const sd of [1, -1]) for (const z of hs ? DOORZ_HS : DOORZ) { const m = new THREE.Mesh(LCDG, opt.lcd); m.position.set(sd * (HW - 0.12), 3.1, z); m.rotation.y = sd > 0 ? -Math.PI / 2 : Math.PI / 2; car.add(m); car.det.push(m); }
     }
     scene.add(this.g);
   }
   // 열차 가운데 s, 방향 dir
   place(ML, s, dir) {
-    for (let c = 0; c < 4; c++) { const cs = s + dir * (27 - c * 18), a = cs + dir * 6.3, b = cs - dir * 6.3, P = (q) => { const h = ML.hd(q), T = ML.off(q) * dir; return [ML.x(q) - Math.cos(h) * T, ML.y(q), ML.z(q) + Math.sin(h) * T]; }, p = P(a), q = P(b), o = this.cars[c]; o.position.set((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2); const dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2]; o.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'); }
+    for (let c = 0; c < this.n; c++) { const cs = s + dir * ((this.n - 1) * 9 - c * 18), a = cs + dir * 6.3, b = cs - dir * 6.3, P = (q) => { const h = ML.hd(q), T = ML.off(q) * dir; return [ML.x(q) - Math.cos(h) * T, ML.y(q), ML.z(q) + Math.sin(h) * T]; }, p = P(a), q = P(b), o = this.cars[c]; o.position.set((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2); const dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2]; o.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'); }
   }
+  // 멀리 있는 칸은 안쪽 장식(화면 · 손님)을 그리지 않아요
+  lod(cam) { for (const c of this.cars) { const dx = c.position.x - cam.x, dz = c.position.z - cam.z, on = dx * dx + dz * dz < 55 * 55; if (c.lodOn === on) continue; c.lodOn = on; for (const m of c.det) m.visible = on; if (c.pax) c.pax.visible = on; if (c.farG) { c.farG.visible = !on; for (const m of c.nearL) m.visible = on; } } }
   doorSet(sd, k) { if (Math.abs(this.open[sd] - k) < 1e-4) return; this.open[sd] = k; for (const c of this.cars) for (const d of c.doors) if (d.sd === sd) d.d.position.z = d.sg * 0.62 * k; }
   remove() { if (this.g.parent) this.g.parent.remove(this.g); }
 }
-const LCDG = new THREE.PlaneGeometry(0.58, 0.17); LCDG.userData.keep = true; const NAMEG = new THREE.PlaneGeometry(1.0, 0.25); NAMEG.userData.keep = true;
+const LCDG = new THREE.PlaneGeometry(0.58, 0.17); LCDG.userData.keep = true; const SCRG = new THREE.PlaneGeometry(1.5, 0.3); SCRG.userData.keep = true; const NOG = new THREE.PlaneGeometry(0.3, 0.3); NOG.userData.keep = true; const NAMEG = new THREE.PlaneGeometry(1.0, 0.25); NAMEG.userData.keep = true;
 
 // ---------- 사람 (한 사람 = 그림 한 번) ----------
 const people = [];
