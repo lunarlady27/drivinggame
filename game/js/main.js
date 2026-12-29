@@ -854,6 +854,22 @@ $('#btn-scc').onclick = () => { if (G.state === 'play') action('KeyO'); };
 $('#btn-auto').onclick = () => { if (G.state === 'play') action('KeyU'); };
 $('#adas').onclick = (e) => { if (e.target.closest('[data-ad]')) return; if (G.state === 'play' && autod.on) { autod.cycleGap(); assistToast(); } };
 $('#prompt').onclick = () => { if (G.state === 'play' && G.P) interact(); };
+// 👆 가게 안에서 사람(직원 · 손님)을 콕 누르면 "어딜 만져!" — 직접 녹음한 파일(snd/touch.mp3)이 있으면 그 소리, 없으면 글자 읽어 주는 기계 목소리
+{
+  const ray = new THREE.Raycaster(), nd = new THREE.Vector2(); let dn = null, coolT = 0, clip, clipOk = null;
+  const LINES = ['어딜 만져!', '아야! 어딜 만져!', '어딜 만져! 주문은 계산대에서 해 주세요~'];
+  renderer.domElement.addEventListener('pointerdown', (e) => { dn = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const d = dn; dn = null; if (!d || G.state !== 'play' || !G.shop || !G.shop.room || !G.shop.room.people) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12 || performance.now() - d.t > 450 || performance.now() < coolT) return; // 끌기 · 길게 누르기는 빼고 '콕'만
+    const r = renderer.domElement.getBoundingClientRect(); nd.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(nd, camera);
+    if (!ray.intersectObjects(G.shop.room.people, true).length) return;
+    coolT = performance.now() + 1400; const line = LINES[(Math.random() * LINES.length) | 0]; toast('💬 ' + line, 'info', 1600);
+    const tts = () => { if (audio.speak) audio.speak(line); };
+    if (clipOk === false || audio.muted) { if (!audio.muted) tts(); return; }
+    try { if (!clip) { clip = new Audio('snd/touch.mp3'); clip.addEventListener('error', () => { clipOk = false; tts(); }, { once: true }); clip.addEventListener('canplaythrough', () => { clipOk = true; }, { once: true }); } clip.currentTime = 0; clip.volume = Math.min(1, (audio.vol ?? 0.8)); const pr = clip.play(); if (pr && pr.catch) pr.catch(() => { if (clipOk !== true) { clipOk = false; tts(); } }); } catch (err) { clipOk = false; tts(); }
+  });
+}
 $('#hint').style.pointerEvents = 'auto'; $('#hint').onclick = () => { if (G.state === 'play' && G.P && /^👆/.test($('#hint').textContent)) interact(); }; // 태블릿: 알림을 눌러도 돼요
 $('#nav-stop').onclick = () => { if (nav) { nav.stop(); G.navKey = 'user-stopped'; } };
 $('#camname').onclick = () => { if (G.state === 'play') action('KeyC'); };
