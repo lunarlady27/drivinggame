@@ -784,7 +784,7 @@ HP_I18N.add({
     '진짜 노선 그대로! 힘(P)과 제동(B) 손잡이로 달리고, 정지선에 딱 맞춰 세운 뒤 문을 열어 주세요.': 'The real line! Use the lever for power (P) and brake (B), stop right on the mark, then open the doors.',
     '역에 걸어 들어가 표를 찍고, 승강장에서 열차를 기다렸다가 타요.': 'Walk into the station, tap your card, wait on the platform and get on.', '어느 역에서 출발할까요?': 'Which station do you start from?', '어느 역으로 들어갈까요?': 'Which station do you enter?',
     '← 돌아가기': '← Back', '← 나가기': '← Leave', '운전 시작': 'Start driving', '역으로 들어가기': 'Enter the station', '🤖 자동운전': '🤖 Auto', '🎥 시점': '🎥 View', '기적': 'Horn', '안내방송': 'Announce', '뒤로 살짝': 'Back a little', '왼쪽 문 열기': 'Open left', '오른쪽 문 열기': 'Open right', '문 닫기': 'Close doors',
-    '지금 역': 'This station', '다음 역': 'Next station', '⏩ 빨리': '⏩ Faster', '✕ 나가기': '✕ Leave', '✅ 다 탔어요 · 문을 닫아요': '✅ All aboard · close the doors', '종착역 · 수고했어요!': 'Last stop · well done!', '내리려면 문으로 걸어 나가요': 'Walk out of the door to get off',
+    '지금 역': 'This station', '다음 역': 'Next station', '🚇 일반 · 모든 역': '🚇 Local · all stations', '이 노선의 급행은 게임에서만 다녀요': 'Express on this line exists only in the game', '(급행이 서는 역)': '(express stops)', '다음 정차 역': 'Next stop', '수습 기관사': 'Trainee driver', '기관사': 'Driver', '선임 기관사': 'Senior driver', '베테랑 기관사': 'Veteran driver', '명장 기관사': 'Master driver', '최고 등급!': 'Top rank!', '등급이 올랐어요!': 'Rank up!', '⏩ 빨리': '⏩ Faster', '✕ 나가기': '✕ Leave', '✅ 다 탔어요 · 문을 닫아요': '✅ All aboard · close the doors', '종착역 · 수고했어요!': 'Last stop · well done!', '내리려면 문으로 걸어 나가요': 'Walk out of the door to get off',
     '💺 앉기': '💺 Sit', '🧍 일어나기': '🧍 Stand up', '💳 찍고 나가기': '💳 Tap out', '그만할까요?': 'Stop here?', '지하철에서 나갈까요?': 'Leave the subway?', '계속하기': 'Keep going', '그만하기': 'Stop', '한 번 더 운전': 'Drive again',
     '정차한 역': 'stations', '평균 정차 오차': 'average stop error', '태워다 준 손님': 'passengers carried', '점수': 'points', '월급': 'Pay', '받는 중…': 'Loading…', '타는 중': 'boarding', '곧 도착': 'arriving',
     '출입문 닫습니다.': 'The doors are closing.', '승차입니다': 'Welcome aboard', '승객이 다 타면': 'When everyone is aboard press', '를 누르고 손잡이를': ', then push the lever to', '로 올려 출발해요': 'to depart', '🟢 출발! 손잡이를': '🟢 Go! Push the lever to', '로 올려요': '',
@@ -796,6 +796,7 @@ HP_I18N.add({
     ['^이번 역 (.+)$', 'Next: $1'], ['^(.+) — 문 열림$', '$1 — doors open'], ['^💳 카드 찍기 \\((.+)\\)$', '💳 Tap card ($1)'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 왼쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the left.'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 오른쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the right.'],
     ['^E: 🚇 지하철 (.+) (.+)역으로 들어가기$', 'E: 🚇 Enter $2 station ($1)'],
     ['^(\\d+)km/h · ([\\d.]+)km 남음 · 약 (.+)$', '$1km/h · $2km left · about $3'],
+    ['^⚡ (.+) · (\\d+)개 역 통과$', '⚡ $1 · skips $2 stations'], ['^다음 등급까지 (\\d+)점$', '$1 pts to next rank'], ['^⚡ (\\d+)역 통과$', '⚡ passing $1'],
   ],
 });
 

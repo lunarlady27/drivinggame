@@ -95,13 +95,19 @@ export const dirLabel = (L, dir, i) => { const n = dirName(L, dir); if (!isLoop(
 
 // ---------- 급행 ----------
 // 이 노선의 급행 정차역 번호들 (없으면 null)
+// 🎮 실제로는 급행이 없는 노선에도 게임 급행을 넣어요: 정해 둔 큰 역, 없으면 끝 역 · 갈아타는 역 + 두 역 건너 한 역
+const EXPRESS_GAME = { 'gwangju:G1': ['남광주', '문화전당', '금남로4가', '농성', '상무', '김대중컨벤션센터', '공항', '광주송정'] };
 export function expressSet(L) {
   if (L._exp !== undefined) return L._exp;
-  const names = L.ktx ? L.exp : EXPRESS[L.city + ':' + L.id];
-  if (!names) return (L._exp = null);
-  const S = new Set([0, L.st.length - 1]); L.st.forEach((q, i) => { if (names.includes(q.name)) S.add(i); });
-  return (L._exp = S.size < L.st.length ? S : null);
+  const key = L.city + ':' + L.id, names = L.ktx ? L.exp : EXPRESS[key] || EXPRESS_GAME[key], n = L.st.length;
+  if (!names && L.ktx) return (L._exp = null);
+  const S = new Set([0, n - 1]);
+  if (names) { L.st.forEach((q, i) => { if (names.includes(q.name)) S.add(i); }); return (L._exp = S.size < n ? S : null); }
+  L._exp = null; let gap = 0; // (갈아타는 곳을 찾는 동안 다시 불려도 괜찮게 먼저 null)
+  for (let i = 1; i < n - 1; i++) { let xf = false; try { xf = transfersAt(L, i).some((o) => o.L); } catch (e) { xf = false; } if (xf || gap >= 2) { S.add(i); gap = 0; } else gap++; }
+  return (L._exp = n - S.size >= 2 ? S : null);
 }
+export const expressReal = (L) => !!(L.ktx || EXPRESS[L.city + ':' + L.id]); // 실제로 급행(직통)이 다니는 노선인가
 export const expressName = (L) => (L.ktx ? '직통' : L.id === 'SAR' ? '직통' : '급행');
 
 // ---------- 갈아타는 곳 ----------
