@@ -13,7 +13,7 @@ export function carcoSync() {
 // 인기 (값이 알맞을수록 · 지금까지 많이 팔았을수록 잘 팔림): 한 시간에 팔리는 대수
 export function carcoRate(m) {
   const co = S.carco, q = customCarSpec(m), fame = 1 + Math.log10(1 + ((co && co.sold) || 0)) * 0.35;
-  return 0.9 * Math.max(0.05, Math.min(4, Math.pow(q.fair / Math.max(1e6, m.price), 2.2))) * fame;
+  return 0.9 * Math.max(0.05, Math.min(4, Math.pow(q.fair / Math.max(1e6, m.price), 2.2))) * fame * (q.appeal || 1);
 }
 export const carcoProfit = (m) => { const q = customCarSpec(m); return Math.round(m.price * 0.1 * Math.max(0.2, Math.min(2.2, m.price / q.fair)) / 10000) * 10000; };
 let lastH = null;

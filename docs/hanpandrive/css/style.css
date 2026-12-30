@@ -1962,3 +1962,6 @@ body.btab.mt-tall #minimap { transform: scale(.72); transform-origin: 100% 0; }
 .pad-box .pd-bar b { min-width: 3.4em; }
 .pad-box label.pd-chk input { width: 20px; height: 20px; }
 .pad-box select { margin-left: 6px; padding: 6px 8px; border-radius: 8px; }
+
+.cc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; position: sticky; top: 0; z-index: 2; padding: 6px 0; background: inherit; } .cc-tabs button { padding: 8px 12px; border-radius: 999px; font-weight: 800; } .cc-tabs button.sel { background: #36d1c4; color: #06201d; }
+.cc-row button small.cc-pr { display: block; font-size: 11px; opacity: .7; font-weight: 600; margin-top: 2px; }

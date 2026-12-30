@@ -18,12 +18,12 @@ export function setupWear(P) {
   });
   P.wear.push({ m: mine, c: shared.color.clone(), r: shared.roughness, cc: shared.clearcoat, met: shared.metalness });
   if (P.own.dirt === undefined) P.own.dirt = 0;
-  if (P.own.dmg === undefined) P.own.dmg = 0;
+  P.own.dmg = 0;
   applyWear(P);
 }
 export function applyWear(P) {
   if (!P.wear) return;
-  const dirt = clamp(P.own.dirt || 0, 0, 100) / 100, dmg = clamp(P.own.dmg || 0, 0, 100) / 100;
+  const dirt = clamp(P.own.dirt || 0, 0, 100) / 100, dmg = 0;
   for (const w of P.wear) {
     w.m.color.copy(w.c).lerp(MUD, dirt * 0.55).multiplyScalar(1 - dmg * 0.35);
     w.m.roughness = Math.min(1, w.r + dirt * 0.55 + dmg * 0.3);
@@ -32,8 +32,9 @@ export function applyWear(P) {
   }
 }
 // 손상이 크면 힘이 빠지고 연기가 나요
-export function powerMul(own) { const d = own.dmg || 0; return d < 40 ? 1 : Math.max(0.45, 1 - (d - 40) / 110); }
+export function powerMul(own) { return 1; } // 손상으로 힘이 빠지는 기능은 껐어요
 export function addDamage(P, impact, toast) {
+  if (P && P.own && P.own.dmg) { P.own.dmg = 0; applyWear(P); } return; // 차 파손 · 엔진 연기 기능은 껐어요
   const before = P.own.dmg || 0;
   P.own.dmg = Math.min(100, before + impact * (P.spec.type === 'bus' ? 1.6 : 2.6));
   applyWear(P);
@@ -58,7 +59,7 @@ export class Smoke {
     this.acc = 0;
   }
   update(dt, P) {
-    const on = P && !P.onFoot && (P.own.dmg || 0) >= 70 && P.engine;
+    const on = false; // 엔진 연기 없음
     if (on) {
       this.acc += dt * (4 + (P.own.dmg - 70) * 0.3);
       while (this.acc > 1 && this.parts.length < 40) {

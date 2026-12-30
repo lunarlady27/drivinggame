@@ -1295,8 +1295,8 @@ export function buildCar(spec, opts = {}) {
     // 계기판 디자인: 산 사람이 고른 것 → 없으면 차종 기본 (브랜드 색)
     const CLU = opts.cluster || {};
     const BRAND_ACC = { bayern: '#4aa3ff', zenith: '#e0b25a', stern: '#e8eef2', sora: '#ff5a4a', hanbit: '#36d1c4', volta: '#e8e8e8' };
-    const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : 'digital';
-    const cAcc = CLU.color && CLU.color !== 'auto' ? CLU.color : BRAND_ACC[spec.brand] || '#36d1c4';
+    const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : spec.cluDefault ? spec.cluDefault : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : 'digital';
+    const cAcc = CLU.color && CLU.color !== 'auto' ? CLU.color : spec.cluAcc || BRAND_ACC[spec.brand] || '#36d1c4';
     const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cAcc);
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
     const cs = new THREE.Mesh(GEO.plane, centerScreenMat());

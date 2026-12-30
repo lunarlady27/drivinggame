@@ -389,20 +389,65 @@ export const CUSTOM_BODIES = {
   mpv: { ko: '미니밴', cls: '미니밴', len: 5.15, wid: 1.99, hei: 1.78, mass: 2100, turnR: 5.9, base: 3600 },
   pickup: { ko: '픽업트럭', cls: '픽업트럭', len: 5.3, wid: 1.95, hei: 1.85, mass: 2150, turnR: 6.2, base: 3900 },
 };
-// 설계한 차의 성능 · 알맞은 값 (힘이 세고 크고 전기차면 비쌈)
+// 🛠 설계 선택지 (이름, 값(만원) …) — 고른 것에 따라 성능 · 알맞은 값 · 인기가 달라져요
+export const CC = {
+  fuel: [['gas', '⛽ 가솔린', 0], ['diesel', '🛢 디젤', 250], ['lpg', '🔵 LPG', -100], ['hev', '🔋 하이브리드', 450], ['phev', '🔌 플러그인 하이브리드', 900], ['ev', '⚡ 전기', 1200], ['fcev', '💧 수소 연료전지', 1800]],
+  eng: [['i3', '직렬 3기통', -200, 60, 160, -40], ['i4', '직렬 4기통', 0, 90, 330, 0], ['i5', '직렬 5기통', 300, 180, 420, 30], ['i6', '직렬 6기통', 900, 250, 560, 60], ['v6', 'V6', 700, 220, 520, 55], ['v8', 'V8', 2200, 350, 800, 110], ['v10', 'V10', 5000, 500, 900, 150], ['v12', 'V12', 8000, 550, 1050, 190], ['h4', '수평대향 4기통', 400, 150, 380, 10], ['h6', '수평대향 6기통', 1800, 300, 600, 70], ['rot', '로터리', 900, 180, 420, -30], ['w16', 'W16', 25000, 800, 1500, 260]],
+  motor: [['m1r', '싱글 모터 (뒷바퀴)', 0, 150, 420, 0], ['m1f', '싱글 모터 (앞바퀴)', -150, 120, 300, -10], ['m2', '듀얼 모터 (사륜)', 900, 250, 700, 60], ['m3', '트라이 모터', 2500, 500, 1000, 110], ['m4', '쿼드 모터 (바퀴마다 하나)', 5000, 700, 1500, 160]],
+  aspir: [['na', '자연흡기', 0, 1], ['turbo', '터보', 250, 1.25], ['tt', '트윈터보', 700, 1.45], ['sc', '슈퍼차저', 600, 1.35], ['etc', '전동 터보', 1100, 1.5]],
+  trans: [['m5', '수동 5단', -150, 0.3], ['m6', '수동 6단', -80, 0.15], ['at6', '자동 6단', 0, 0.1], ['at8', '자동 8단', 200, 0], ['at10', '자동 10단', 400, -0.1], ['dct7', '듀얼클러치 7단', 350, -0.25], ['dct8', '듀얼클러치 8단', 550, -0.32], ['cvt', '무단 변속기 (CVT)', -50, 0.35], ['red', '1단 감속기 (전기차)', 0, 0]],
+  drive: [['ff', '앞바퀴굴림', 0, 0.1], ['fr', '뒷바퀴굴림', 150, 0], ['awd', '상시 사륜구동', 450, -0.35], ['4wd', '파트타임 4WD (오프로드)', 380, -0.1]],
+  batt: [['b50', '50kWh', 0, 50], ['b64', '64kWh', 400, 64], ['b77', '77kWh', 800, 77], ['b84', '84kWh', 1100, 84], ['b100', '100kWh', 1800, 100], ['b120', '120kWh', 2800, 120]],
+  clu: [['analog', '🕰 클래식 아날로그 바늘', 0, 'analog', '#ff7a2a'], ['alcd', '🕰 아날로그 + 가운데 화면', 80, 'analog', '#36d1c4'], ['d7', '📱 7인치 디지털', 60, 'slim', '#36d1ff'], ['d10', '📱 10.25인치 디지털', 120, 'digital', '#36d1ff'], ['d12', '📱 12.3인치 디지털', 180, 'digital', '#4aa3ff'], ['pano', '🖥 파노라마 일체형', 300, 'digital', '#7a5cff'], ['curve', '🌈 커브드 OLED', 450, 'digital', '#2ee0b8'], ['round', '⭕ 원형 OLED', 380, 'digital', '#ff5ad0'], ['sport', '🏁 레이싱 계기판', 260, 'digital', '#ff4a3a'], ['retro', '👾 레트로 픽셀', 150, 'digital', '#ffb84a'], ['hud', '🔭 HUD + 미니 계기판', 420, 'slim', '#8fe07a'], ['gold', '✨ 골드 럭셔리', 600, 'analog', '#e0b25a']],
+  screen: [['s0', '없음 (라디오만)', -80], ['s8', '8인치', 0], ['s10', '10.25인치', 90], ['s12', '12.3인치', 160], ['s14', '14.6인치', 240], ['s17', '17인치 세로형', 330], ['sdual', '듀얼 와이드 (2개)', 420], ['sfull', '대시보드 꽉 찬 필러 화면', 700]],
+  wheel: [['w15', '15인치', -60], ['w16', '16인치', 0], ['w17', '17인치', 60], ['w18', '18인치', 120], ['w19', '19인치', 200], ['w20', '20인치', 300], ['w21', '21인치', 420], ['w22', '22인치', 560]],
+  tire: [['comfort', '컴포트', 0, 0], ['eco', '연비형 (에코)', 0, 0.15], ['sport', '스포츠 (고성능)', 120, -0.15], ['semi', '세미 슬릭 (서킷용)', 300, -0.3], ['offroad', '오프로드 (AT)', 150, 0.3], ['snow', '윈터 (스노우)', 90, 0.2]],
+  susp: [['std', '기본', 0], ['sport', '스포츠 (단단함)', 200], ['air', '에어 서스펜션', 600], ['adapt', '어댑티브 (전자식)', 450], ['lift', '오프로드 리프트업', 350], ['low', '로우 다운', 250]],
+  brake: [['std', '기본 디스크', 0], ['big', '대형 디스크 · 4피스톤', 250], ['brembo', '6피스톤 고성능', 600], ['ccb', '카본 세라믹', 1500]],
+  seat: [['cloth', '천 시트', 0], ['leather', '인조 가죽', 100], ['nappa', '나파 가죽', 400], ['alcan', '알칸타라 스웨이드', 350], ['bucket', '레이싱 버킷 시트', 500], ['lounge', '라운지 리클라이너 (2열)', 700]],
+  inner: [['black', '블랙', 0], ['gray', '그레이', 0], ['beige', '베이지', 50], ['brown', '브라운', 50], ['red', '레드', 80], ['white', '화이트', 80], ['navy', '네이비', 60], ['twotone', '투톤', 120]],
+  exhaust: [['quiet', '조용하게', 0], ['std', '보통', 0], ['sport', '스포츠 배기음', 150], ['race', '레이싱 (아주 큼)', 350], ['fake', '가상 엔진 소리 (스피커)', 80]],
+  airbag: [['a6', '에어백 6개', 0], ['a8', '에어백 8개', 60], ['a10', '에어백 10개', 120], ['a12', '에어백 12개 (센터 에어백까지)', 200]],
+  adas: [['l0', '없음', -100], ['l1', '기본 (긴급 제동)', 0], ['l2', '반자율 (차로 유지 · 스마트 크루즈)', 250], ['l2p', '고속도로 자율 (차로 바꾸기까지)', 600], ['l3', '레벨3 자율주행', 1500]],
+  warranty: [['y3', '보증 3년', 0], ['y5', '보증 5년', 80], ['y7', '보증 7년', 200], ['y10', '보증 10년', 400]],
+  opts: [['sun', '🌤 선루프', 80], ['pano', '🌌 파노라마 선루프', 150], ['vent', '🧊 통풍 시트', 60], ['heat', '🔥 열선 시트 · 핸들', 50], ['mass', '💆 마사지 시트', 180], ['av', '🛰 어라운드 뷰', 90], ['park', '🅿️ 자동 주차', 120], ['audio', '🎵 프리미엄 오디오', 150], ['charge', '📱 무선 충전', 20], ['dkey', '🔑 디지털 키', 40], ['trunk', '🧳 전동 트렁크', 50], ['amb', '💡 앰비언트 라이트 64색', 40], ['fridge', '🧃 냉장고', 90], ['cam', '📷 빌트인 블랙박스', 50], ['night', '🌙 야간 투시', 250], ['arnav', '🧭 증강현실 내비', 120], ['hud', '🔭 헤드업 디스플레이', 120], ['rear', '📺 뒷좌석 화면', 200], ['v2l', '🔌 차에서 전기 쓰기 (V2L)', 60], ['tow', '🪝 견인 고리', 40], ['roof', '🏕 루프 텐트', 220], ['star', '✨ 별빛 천장', 400], ['door', '🚪 자동 문', 300], ['solar', '☀️ 태양광 지붕', 180]],
+};
+export const CC_KEYS = ['fuel', 'eng', 'motor', 'aspir', 'trans', 'drive', 'batt', 'clu', 'screen', 'wheel', 'tire', 'susp', 'brake', 'seat', 'inner', 'exhaust', 'airbag', 'adas', 'warranty'];
+export const CC_DEF = { eng: 'i4', motor: 'm1r', aspir: 'turbo', trans: 'at8', drive: 'ff', batt: 'b77', clu: 'd12', screen: 's12', wheel: 'w18', tire: 'comfort', susp: 'std', brake: 'std', seat: 'leather', inner: 'black', exhaust: 'std', airbag: 'a8', adas: 'l2', warranty: 'y5' };
+export const ccGet = (k, id) => (CC[k] || []).find((x) => x[0] === id) || (CC[k] || [])[0];
+export const ccIsE = (m) => { const f = m.fuel || (m.ev ? 'ev' : 'gas'); return f === 'ev' || f === 'fcev'; };
+// 힘(마력)이 될 수 있는 범위: 엔진 × 과급 또는 모터
+export function ccHpRange(m) {
+  if (ccIsE(m)) { const mo = ccGet('motor', m.motor || CC_DEF.motor); return [mo[3], mo[4]]; }
+  const e = ccGet('eng', m.eng || CC_DEF.eng), as = ccGet('aspir', m.aspir || (m.eng ? 'na' : CC_DEF.aspir)), hy = { hev: 1.12, phev: 1.25 }[m.fuel] || 1;
+  return [Math.round(e[3] * 0.8), Math.round(e[4] * as[3] * hy / 10) * 10];
+}
+// 설계한 차의 성능 · 알맞은 값 · 인기 (예전에 만든 차는 고른 게 없으면 기본값으로)
 export function customCarSpec(m) {
-  const b = CUSTOM_BODIES[m.body] || CUSTOM_BODIES.sedan, k = 0.92 + 0.16 * (m.size ?? 0.5), hp = Math.max(40, Math.min(1200, +m.hp || 150));
-  const mass = Math.round(b.mass * k * k * (m.ev ? 1.2 : 1));
-  const acc = +Math.max(2.4, Math.min(22, (mass / hp) * 0.82 + (m.ev ? 0.6 : 1.6))).toFixed(1);
+  const b = CUSTOM_BODIES[m.body] || CUSTOM_BODIES.sedan, k = 0.92 + 0.16 * (m.size ?? 0.5), fuel = m.fuel || (m.ev ? 'ev' : 'gas'), isE = fuel === 'ev' || fuel === 'fcev';
+  const o = (key) => ccGet(key, m[key] || (key === 'aspir' && !m.fuel ? 'na' : CC_DEF[key]));
+  const [lo, hi] = ccHpRange(m), hp = Math.max(40, Math.min(1500, Math.max(lo, Math.min(hi, +m.hp || 150))));
+  const fm = { ev: 1.2, fcev: 1.15, phev: 1.12, hev: 1.06, diesel: 1.04 }[fuel] || 1;
+  let mass = b.mass * k * k * fm + (isE ? o('motor')[5] + (o('batt')[3] - 64) * 4.5 : o('eng')[5]) + ({ air: 40, lift: 60 }[o('susp')[0]] || 0) + ({ ccb: -20, brembo: 15 }[o('brake')[0]] || 0) + ({ lounge: 50, nappa: 15, bucket: -20 }[o('seat')[0]] || 0) + (m.opts || []).length * 6;
+  mass = Math.round(mass);
+  const tr = isE ? 0 : o('trans')[3], dr = o('drive')[3], ti = o('tire')[3];
+  const acc = +Math.max(1.9, Math.min(22, (mass / hp) * 0.82 + ({ ev: 0.6, fcev: 0.9, hev: 1.2, phev: 1.0 }[fuel] ?? 1.6) + tr + dr + ti)).toFixed(1);
   const tall = b.hei > 1.6 ? 0.9 : b.hei < 1.36 ? 1.08 : 1;
-  const vmax = Math.round(Math.min(340, (95 + Math.pow(hp, 0.6) * 4.6) * tall) / 5) * 5;
-  const fair = Math.round(b.base * k * (0.55 + hp / 260) * (m.ev ? 1.25 : 1)) * 10000;
-  return { b, len: +(b.len * k).toFixed(2), wid: +(b.wid * (0.96 + 0.08 * (m.size ?? 0.5))).toFixed(2), hei: +(b.hei * (0.97 + 0.06 * (m.size ?? 0.5))).toFixed(2), mass, hp, acc, vmax, fair };
+  let vmax = Math.round(Math.min(isE ? 300 : 420, (95 + Math.pow(hp, 0.6) * 4.6) * tall) / 5) * 5;
+  if (o('tire')[0] === 'offroad' || o('tire')[0] === 'snow') vmax = Math.min(vmax, 190); if (o('susp')[0] === 'lift') vmax = Math.min(vmax, 200);
+  const fuelP = { ev: 1.25, fcev: 1.3, phev: 1.15, hev: 1.08, diesel: 1.03, lpg: 0.96 }[fuel] || 1;
+  const parts = [isE ? o('motor')[2] + o('batt')[2] : o('eng')[2] + o('aspir')[2] + o('trans')[2], ccGet('fuel', fuel)[2], o('drive')[2], o('clu')[2], o('screen')[2], o('wheel')[2], o('tire')[2], o('susp')[2], o('brake')[2], o('seat')[2], o('inner')[2], o('exhaust')[2], o('airbag')[2], o('adas')[2], o('warranty')[2], ...(m.opts || []).map((id) => (ccGet('opts', id) || [0, 0, 0])[2])];
+  const fair = Math.max(800, Math.round(b.base * k * (0.55 + hp / 260) * fuelP + parts.reduce((s, x) => s + (x || 0), 0))) * 10000;
+  const appeal = +(1 + (m.opts || []).length * 0.025 + ({ a10: 0.04, a12: 0.07 }[o('airbag')[0]] || 0) + ({ l0: -0.1, l2: 0.06, l2p: 0.1, l3: 0.16 }[o('adas')[0]] || 0) + ({ y5: 0.04, y7: 0.09, y10: 0.15 }[o('warranty')[0]] || 0) + ({ hev: 0.08, phev: 0.06, ev: 0.05 }[fuel] || 0)).toFixed(2);
+  const range = isE ? Math.round(o('batt')[3] * 6.4 * (1700 / Math.max(1100, mass)) * (fuel === 'fcev' ? 1.25 : 1) / 5) * 5 : null;
+  const eco = isE ? null : +Math.max(4, Math.min(28, 22 - hp / 40 - mass / 900 + ({ hev: 6, phev: 7, diesel: 3, lpg: -2 }[fuel] || 0) + (o('tire')[0] === 'eco' ? 1 : 0))).toFixed(1);
+  const engDesc = isE ? `${o('motor')[1]} · ${fuel === 'fcev' ? '수소탱크' : o('batt')[1]}` : `${o('eng')[1]} ${o('aspir')[1]} · ${o('trans')[1]}`;
+  return { b, len: +(b.len * k).toFixed(2), wid: +(b.wid * (0.96 + 0.08 * (m.size ?? 0.5))).toFixed(2), hei: +(b.hei * (0.97 + 0.06 * (m.size ?? 0.5))).toFixed(2), mass, hp, acc, vmax, fair, appeal, range, eco, isE, fuel, engDesc, lo, hi, clu: o('clu') };
 }
 export function customSpecOf(m) {
-  const q = customCarSpec(m), r = (x) => Math.round(m.price * x / 10000) * 10000, kind = m.ev ? 'ev' : 'gas';
-  const c = { id: m.id, brand: 'myco', name: m.name, ref: '', cls: q.b.cls, body: m.body in CUSTOM_BODIES ? m.body : 'sedan', price: m.price, len: q.len, wid: q.wid, hei: q.hei, mass: q.mass, hp: q.hp, vmax: q.vmax, acc: q.acc, turnR: q.b.turnR, ev: !!m.ev, type: 'car', custom: true, paint: m.color || '#e0483c' };
-  c.trims = P(m.ev ? '전기' : '가솔린', kind, [['베이직', m.price], ['프리미엄', r(1.1)], ['시그니처', r(1.22)]]); c.kinds = [kind];
+  const q = customCarSpec(m), r = (x) => Math.round(m.price * x / 10000) * 10000, kind = q.isE ? 'ev' : 'gas';
+  const c = { id: m.id, brand: 'myco', name: m.name, ref: '', cls: q.b.cls, body: m.body in CUSTOM_BODIES ? m.body : 'sedan', price: m.price, len: q.len, wid: q.wid, hei: q.hei, mass: q.mass, hp: q.hp, vmax: q.vmax, acc: q.acc, turnR: q.b.turnR, ev: q.isE, type: 'car', custom: true, cluDefault: q.clu[3], cluAcc: q.clu[4], engDesc: q.engDesc, paint: m.color || '#e0483c' };
+  c.trims = P(ccGet('fuel', q.fuel)[1].replace(/^\S+\s/, ''), kind, [['베이직', m.price], ['프리미엄', r(1.1)], ['시그니처', r(1.22)]]); c.kinds = [kind];
   return c;
 }
 // 내 회사와 차를 목록에 넣기 (상점 · 차 고르기 · 길 위 차에 같이 나옴). 저장을 불러올 때 · 차를 만들 때마다 다시 부름

@@ -42,6 +42,28 @@ export function makeBusTablet() {
     let x = X0 + CW - 22; if (num) x -= txt(T('분'), x, y + 78, 32, TH.soft, 'right') + 6;
     txt(big, x, y + 80, num ? 74 : 54, none ? TH.none : TH.fg, 'right', 900);
   };
+  // 🚌 배차 간격 한 줄 그림: 뒷차 ── 나 ── 앞차 (가는 방향 →). 선 색 = 간격 상태, 위 숫자 = 몇 분 차이
+  const busIcon = (x, y, col, ghost) => { g.globalAlpha = ghost ? 0.38 : 1; g.fillStyle = col; rr(g, x - 25, y - 17, 50, 30, 9); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; rr(g, x - 19, y - 12, 24, 11, 3); g.fill(); rr(g, x + 8, y - 12, 11, 11, 3); g.fill(); g.fillStyle = '#2a2f38'; g.beginPath(); g.arc(x - 13, y + 14, 6, 0, 7); g.arc(x + 13, y + 14, 6, 0, 7); g.fill(); g.globalAlpha = 1; };
+  const gapInfo = (o, TH) => {
+    if (!o || o.none) return { c: TH.none, big: '', unit: '', word: T('없음'), dash: true };
+    if (o.depot) return { c: TH.depot, big: o.at || '-', unit: '', word: T('기점 출발'), dash: true };
+    if (o.left) return { c: TH.good, big: String(o.left), unit: '', word: T('출발함') };
+    const st = o.st || 'ok', c = { ok: TH.good, close: TH.bad, far: TH.warn }[st] || TH.good;
+    return { c, big: o.min < 1 ? T('곧') : String(Math.round(o.min)), unit: o.min < 1 ? '' : T('분'), word: { ok: T('딱 좋아요'), close: T('너무 가까워요'), far: T('벌어졌어요') }[st] || '' };
+  };
+  const dispLine = (y, h, I, myCol, mood) => {
+    const TH = theme(), big = h > 150; card(X0, y, CW, h, null);
+    txt('🚌 ' + T('배차 간격'), X0 + 22, y + 34, 22, TH.dim); if (I.interval) txt(`${Math.round(I.interval)}${T('분마다')}`, X0 + CW - 22, y + 34, 21, TH.soft, 'right', 800);
+    const ly = big ? y + h - 70 : y + h - 30, xa = X0 + 44, xm = X0 + CW / 2, xb = X0 + CW - 44, R = gapInfo(I.rear, TH), Fr = gapInfo(I.front, TH), NS = big ? 46 : 30;
+    const seg = (x0, x1, inf) => { g.strokeStyle = inf.c; g.lineWidth = big ? 8 : 6; g.lineCap = 'round'; if (inf.dash) g.setLineDash([2, 14]); g.beginPath(); g.moveTo(x0, ly); g.lineTo(x1, ly); g.stroke(); g.setLineDash([]);
+      const cx2 = (x0 + x1) / 2; if (inf.big) { const ns = inf.unit ? NS : NS * 0.7; g.font = `900 ${ns}px ${F}`; const bw = g.measureText(inf.big).width; g.font = `800 ${big ? 20 : 17}px ${F}`; const uw = inf.unit ? g.measureText(inf.unit).width + 3 : 0, tx = cx2 - (bw + uw) / 2;
+        txt(inf.big, tx, ly - 16, ns, TH.fg, 'left', 900); if (inf.unit) txt(inf.unit, tx + bw + 3, ly - 16, big ? 20 : 17, TH.soft, 'left', 800); }
+      if (big) txt(inf.word, cx2, ly + 40, 20, inf.c, 'center', 800); };
+    seg(xa + 26, xm - 30, R); seg(xm + 30, xb - 26, Fr);
+    busIcon(xa, ly, '#8a98a8', !I.rear || I.rear.none); busIcon(xb, ly, '#8a98a8', !I.front || I.front.none);
+    txt(T(I.term ? '다음 차' : '뒷차'), xa, ly - 26, 17, TH.dim, 'center', 800); txt(T('앞차'), xb, ly - 26, 17, TH.dim, 'center', 800); if (big) txt(T('내 버스'), xm, ly - 40, 17, TH.acc, 'center', 900);
+    g.fillStyle = TH.light ? '#ffffff' : 'rgba(255,255,255,.12)'; g.beginPath(); g.arc(xm, ly - 2, big ? 30 : 25, 0, 7); g.fill(); mascot(g, xm, ly - 4, big ? 34 : 28, mood, myCol);
+  };
   // ---- 지도 위 안내 (회전 · 차로 · 제한속도 · 단속) — 단위: 태블릿 칸 560 ----
   const arrow = (t, x, y, s, col = '#fff') => {
     const A = ARROW[t] || ARROW.S; m2.save(); m2.translate(x, y); m2.scale(s / 100, s / 100); m2.fillStyle = m2.strokeStyle = col; m2.lineWidth = 13; m2.lineCap = m2.lineJoin = 'round';
@@ -118,24 +140,25 @@ export function makeBusTablet() {
       txt(d.clock, X0 + CW, 80, 68, TH.fg, 'right', 900);
       // 다음 정류장: 이름 아래 작은 길 위로 부릉이가 정류장까지 달려가요 (500m 앞부터)
       const ok = I.front && !I.front.none && !I.front.depot && !I.front.left ? I.front.st : 'ok', mood = d.msg ? 'wow' : ok === 'close' ? 'wow' : ok === 'far' ? 'sad' : night ? 'sleep' : 'happy';
-      card(X0, 104, CW, 146, null); txt('🚏 ' + T('다음 정류장'), X0 + 24, 144, 26, TH.dim); if (d.dist) txt(d.dist, X0 + CW - 22, 146, 32, TH.fg, 'right', 900);
-      g.textAlign = 'left'; g.fillStyle = TH.acc; const nm = fit(g, d.stop || '-', CW - 48, 46, 900); g.fillText(nm, X0 + 24, 191);
+      card(X0, 104, CW, 146, null); txt('🚏 ' + T('다음 정류장'), X0 + 24, 138, 23, TH.dim); if (d.dist) { g.font = `900 26px ${F}`; const dw = g.measureText(d.dist).width + 28; g.fillStyle = TH.hi || 'rgba(0,0,0,.06)'; rr(g, X0 + CW - 18 - dw, 114, dw, 36, 18); g.fill(); txt(d.dist, X0 + CW - 18 - dw / 2, 141, 26, TH.fg, 'center', 900); }
+      g.textAlign = 'left'; g.fillStyle = TH.acc; const nm = fit(g, d.stop || '-', CW - 48, 42, 900); g.fillText(nm, X0 + 24, 194);
       { const m0 = /([\d.]+)\s*(km|m)/.exec(d.dist || ''), mt0 = m0 ? +m0[1] * (m0[2] === 'km' ? 1000 : 1) : null, pr = mt0 === null ? 0 : Math.max(0, Math.min(1, 1 - mt0 / 500)), x0 = X0 + 40, x1 = X0 + CW - 48, ty = 233;
         g.fillStyle = TH.track; for (let q = 0; q <= 12; q++) { g.beginPath(); g.arc(x0 + ((x1 - x0) * q) / 12, ty, 3.6, 0, 7); g.fill(); }
         g.fillStyle = TH.acc; for (let q = 0; q <= 12 * pr; q++) { g.beginPath(); g.arc(x0 + ((x1 - x0) * q) / 12, ty, 3.6, 0, 7); g.fill(); }
         g.fillStyle = TH.soft; g.fillRect(x1 + 17, ty - 22, 3.5, 34); g.fillStyle = TH.acc; rr(g, x1 + 8, ty - 30, 22, 17, 5); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x1 + 19, ty - 21.5, 4, 0, 7); g.fill(); // 정류장 표지
         mascot(g, x0 + (x1 - x0) * pr, ty - 9, 31, mood, d.color || TH.acc); }
-      gapCard(262, true, '앞차', I.front);
-      const m = d.msg;
-      if (m) { // 배차실 문자: 뒷차 자리까지 크게 — 말풍선
-        const bx = X0, byy = 378, bh = 164; if (TH.shadow) { g.fillStyle = TH.shadow; rr(g, bx + 2, byy + 7, CW - 4, bh, 26); g.fill(); }
-        g.fillStyle = TH.light ? '#fff6d6' : 'rgba(255,190,50,.17)'; rr(g, bx, byy, CW, bh, 26); g.fill(); g.beginPath(); g.moveTo(bx + 46, byy + 2); g.lineTo(bx + 62, byy - 14); g.lineTo(bx + 80, byy + 2); g.closePath(); g.fill();
-        if (!TH.light) { g.strokeStyle = 'rgba(255,205,90,.5)'; g.lineWidth = 2; rr(g, bx, byy, CW, bh, 26); g.stroke(); }
-        txt('📩 ' + T('배차실'), bx + 22, byy + 40, 27, TH.light ? '#d98a00' : '#ffcf6a', 'left', 900); wrap(m.text, CW - 44, 31, 3).forEach((l, i) => txt(l, bx + 22, byy + 80 + i * 37, 31, TH.light ? TH.fg : '#ffedc0'));
+      const m = d.msg, gh = m ? 128 : 206;
+      dispLine(262, gh, I, d.color || TH.acc, mood);
+      if (m) { // 배차실 문자: 말풍선 (긴 글은 글씨를 줄여서 다 보이게)
+        const bx = X0, byy = 262 + gh + 14, bh = H - 16 - byy; if (TH.shadow) { g.fillStyle = TH.shadow; rr(g, bx + 2, byy + 6, CW - 4, bh, 24); g.fill(); }
+        g.fillStyle = TH.light ? '#fff6d6' : 'rgba(255,190,50,.17)'; rr(g, bx, byy, CW, bh, 24); g.fill(); g.beginPath(); g.moveTo(bx + CW / 2 - 14, byy + 2); g.lineTo(bx + CW / 2, byy - 12); g.lineTo(bx + CW / 2 + 14, byy + 2); g.closePath(); g.fill();
+        if (!TH.light) { g.strokeStyle = 'rgba(255,205,90,.5)'; g.lineWidth = 2; rr(g, bx, byy, CW, bh, 24); g.stroke(); }
+        txt('📩 ' + T('배차실'), bx + 20, byy + 34, 24, TH.light ? '#d98a00' : '#ffcf6a', 'left', 900); if (m.time) txt(m.time, bx + CW - 20, byy + 34, 22, TH.soft, 'right', 800);
+        let fs = 28, ls; for (; fs >= 20; fs -= 2) { ls = wrap(m.text, CW - 40, fs, 9); if (ls.length * (fs + 6) <= bh - 50) break; } ls = wrap(m.text, CW - 40, fs, Math.max(1, Math.floor((bh - 50) / (fs + 6))));
+        ls.forEach((l, i) => txt(l, bx + 20, byy + 66 + i * (fs + 6), fs, TH.light ? TH.fg : '#ffedc0'));
       } else {
-        gapCard(376, false, I.term ? '다음 차' : '뒷차', I.rear);
-        const foot = I.term ? [`${I.term.dep} ${T('출발')} · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + T('분 뒤') : I.term.left > -2 ? T('지금 출발') : Math.round(-I.term.left) + T('분 늦음')}`, I.term.left < -2 ? TH.bad : TH.light ? TH.info : '#a9d5ff'] : I.adv ? [I.adv.t.replace(/<[^>]+>/g, ''), I.adv.k === 'slow' ? (TH.light ? '#d98a00' : '#ffcf7a') : I.adv.k === 'hurry' ? TH.bad : TH.light ? '#12a36f' : '#8ff0c0'] : [`${T('배차 간격')} ${I.interval}${T('분')}`, TH.light ? TH.soft : '#b4c6d4'];
-        g.fillStyle = TH.light ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.07)'; rr(g, X0, 492, CW, 52, 26); g.fill(); g.textAlign = 'center'; g.fillStyle = foot[1]; const ft = fit(g, foot[0], CW - 28, 30, 800); g.fillText(ft, cx, 528);
+        const foot = I.term ? [`${I.term.dep} ${T('출발')} · ${I.term.left > 0.5 ? Math.ceil(I.term.left) + T('분 뒤') : I.term.left > -2 ? T('지금 출발') : Math.round(-I.term.left) + T('분 늦음')}`, I.term.left < -2 ? TH.bad : TH.light ? TH.info : '#a9d5ff'] : I.adv ? [I.adv.t.replace(/<[^>]+>/g, ''), I.adv.k === 'slow' ? TH.warn : I.adv.k === 'hurry' ? TH.bad : TH.good] : [`${T('배차 간격')} ${I.interval}${T('분')}`, TH.soft];
+        g.fillStyle = TH.light ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.07)'; rr(g, X0, 486, CW, 58, 29); g.fill(); g.fillStyle = foot[1]; g.beginPath(); g.arc(X0 + 28, 515, 8, 0, 7); g.fill(); g.textAlign = 'left'; const ft = fit(g, foot[0], CW - 64, 27, 800); g.fillText(ft, X0 + 46, 525);
       }
       tex.needsUpdate = true; return true;
     },

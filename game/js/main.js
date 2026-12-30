@@ -508,7 +508,7 @@ async function boot() {
     traffic = new Traffic(scene);
     traffic.weightFn = routeWeightOf; traffic.companyFn = companyNameOf; traffic.modelFn = routeModelOf; traffic.liveryFn = routeLiveryOf;
     app.traffic = traffic;
-    traffic.init(ULTRA ? 60 : LITE ? 88 : Q === 'low' ? 110 : 200, ULTRA ? 12 : LITE ? 18 : Q === 'low' ? 24 : 46); // 태블릿: 차 · 사람 미리 만들어 두는 수를 줄여 메모리 아끼기
+    traffic.init(ULTRA ? 80 : LITE ? 120 : Q === 'low' ? 160 : 320, ULTRA ? 12 : LITE ? 18 : Q === 'low' ? 24 : 46); // 태블릿: 차 · 사람 미리 만들어 두는 수를 줄여 메모리 아끼기
     train = new Train(scene, audio);
     transit = new Transit({
       scene, camera, audio, toast, traffic, G, quest: (id, n) => quest(id, n), enterMetro: (L, i) => openMetro('walk', L, i),
@@ -1957,13 +1957,13 @@ function toMenu() {
 }
 function desiredTraffic() {
   if (S.gm && S.gm.noTraffic && isAdmin()) return 0; // 👑 차 없음
-  const base = Math.round(({ low: 30, normal: 75, high: 110, jam: 165 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.5 : LITE ? 0.8 : Q === 'low' ? 0.85 : Q === 'medium' ? 0.95 : 1));
+  const base = Math.round(({ low: 50, normal: 130, high: 200, jam: 300 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.5 : LITE ? 0.8 : Q === 'low' ? 0.85 : Q === 'medium' ? 0.95 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.45 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1; // 출퇴근 시간엔 차가 훨씬 많아요
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게
   const seoul = G.road && G.road.edge && G.road.edge.reg === 'seoul' && h >= 7 && h <= 22 ? 1.4 : 1; // 🏙️ 서울 시내: 낮 내내 차가 빽빽 (가까운 막히는 길에 몰려 서요)
   // 서울 낮: 교통량 설정이 '적게'여도 꽉 막힌 느낌이 나게 최소 대수를 둬요 (기기 성능에 맞춰)
-  const floor = seoul > 1 && !G.shiftHour ? (ULTRA ? 48 : LITE ? 72 : Q === 'low' ? 88 : 140) : 0;
+  const floor = seoul > 1 && !G.shiftHour ? (ULTRA ? 64 : LITE ? 100 : Q === 'low' ? 130 : 230) : 0;
   return Math.min(traffic ? traffic.cars.length : 60, Math.max(floor, Math.round(base * Math.max(m, seoul) * hw)));
 }
 // 아직 지도를 받지 않은 도시: 그림으로 그린 도시 풍경
