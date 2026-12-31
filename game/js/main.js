@@ -3005,7 +3005,8 @@ function updateCamera(dt) {
   G.camHeading += d * Math.min(1, dt * (isBus ? 2.5 : 3.5));
   if (G.snap) { G.camHeading = hd; }
   if (performance.now() - G.lastLook > 1800 && (name === 'chase') && !G.shop) { G.lookYaw *= 1 - Math.min(1, dt * 2); G.lookPitch *= 1 - Math.min(1, dt * 2); }
-  camera.near = 0.1; camera.fov = 62;
+  { const want = name === 'chase' && !P.onFoot && !G.shop ? clamp((Math.abs(sim.kmh) - 45) / 75, 0, 1) * 9 : 0; G.fovK = (G.fovK || 0) + (want - (G.fovK || 0)) * Math.min(1, dt * 1.6); } // 🏎️ 빨리 달릴수록 화면이 살짝 넓어져서 속도감이 나요 (뒤에서 보는 시점만)
+  camera.near = 0.1; camera.fov = 62 + (name === 'chase' ? G.fovK : 0);
   if (P.onFoot && transit && transit.camera(camera, dt)) {
     // 버스 승객 시점
   } else if (P.onFoot) {

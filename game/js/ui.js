@@ -341,7 +341,7 @@ const RENDER = {
     };
   },
   modes() {
-    $('#modes-grid').innerHTML = MODES.map((m) => `<button class="mode-card" data-mode="${m.id}"><span class="mi">${m.icon}</span><b>${m.name}</b><small>${m.desc}</small><em>${m.veh === 'bus' ? '버스 필요 · 회사 버스 제공' : m.veh === 'car' ? '승용차' : '현재 차량 사용'}</em></button>`).join('');
+    $('#modes-grid').innerHTML = MODES.filter((m) => !m.hide).map((m) => `<button class="mode-card" data-mode="${m.id}"><span class="mi">${m.icon}</span><b>${m.name}</b><small>${m.desc}</small><em>${m.veh === 'bus' ? '버스 필요 · 회사 버스 제공' : m.veh === 'car' ? '승용차' : '현재 차량 사용'}</em></button>`).join('');
     $$('#modes-grid .mode-card').forEach((b) => b.onclick = () => {
       const m = MODES.find((x) => x.id === b.dataset.mode);
       if (m.veh === 'bus') return busSetup(m.id);

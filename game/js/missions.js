@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider, pathLinks, clearAlong, trimBld, clearParked, queryColliders } from './world.js';
+import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider, pathLinks, clearAlong, trimBld, clearParked, queryColliders, groundY, roadYAt } from './world.js';
+import { makeCourse } from './race.js';
 import { busTurns, hairpins } from './autodrive.js';
 import { buildPed, animPed, sitPed, holdPed, buildVehicle } from './models.js';
 import { clamp, angDiff, won, CLK, clockH } from './util.js';
@@ -15,10 +16,10 @@ export const MODES = [
   { id: 'free', name: '자유 주행', icon: '🗺️', desc: '넓은 도시를 마음대로 달려요. 새로운 장소를 발견하면 보너스!', veh: 'any' },
   { id: 'bus', name: '버스 운전 모드', icon: '🚌', desc: '진짜 버스기사처럼 노선을 따라 정류장마다 승객을 태우고 내려요.', veh: 'bus' },
   { id: 'car', name: '자동차 운전 모드', icon: '🚗', desc: '내 차를 골라 도심을 달려요. 신호와 차선을 지켜 보세요.', veh: 'car' },
-  { id: 'highway', name: '고속도로 주행', icon: '🛣️', desc: '톨게이트 → 휴게소 → IC → 시청까지 고속도로를 달려요.', veh: 'any' },
-  { id: 'mountain', name: '산길 주행', icon: '⛰️', desc: '구불구불 산길과 무등터널을 지나는 타임 트라이얼.', veh: 'any' },
-  { id: 'parking', name: '주차 연습', icon: '🅿️', desc: '주차 칸(버스는 버스 베이)에 정확히 세우고 Space로 확인해요.', veh: 'any' },
-  { id: 'ugparking', name: '지하주차장 주차', icon: '🅿️', desc: '경사로를 내려가 기둥 사이 좁은 칸에 주차해요. 높이제한 2.3m라 승용차만!', veh: 'car' },
+  { id: 'highway', name: '큰길 타임 트라이얼 5km', icon: '🛣️', desc: '지금 있는 곳에서 큰길 5km를 달려요.', veh: 'any', hide: true },
+  { id: 'mountain', name: '타임 트라이얼', icon: '⏱️', desc: '지금 있는 곳에서 3km 코스를 빨리 달려요. 체크포인트를 차례로 지나 결승선까지!', veh: 'any' },
+  { id: 'parking', name: '길가 주차 연습', icon: '🅿️', desc: '길가 초록 칸에 딱 맞게 세우고 사이드 브레이크! 다섯 번 성공하면 끝이에요.', veh: 'any' },
+  { id: 'ugparking', name: '지하주차장 주차', icon: '🅿️', desc: '경사로를 내려가 기둥 사이 좁은 칸에 주차해요. 높이제한 2.3m라 승용차만!', veh: 'car', hide: true },
   { id: 'stopping', name: '버스 정류장 정차 미션', icon: '🚏', desc: '정류장 5곳에 앞문을 딱 맞춰 정차하세요. 정확도 점수!', veh: 'bus' },
   { id: 'taxi', name: '택시 기사', icon: '🚕', desc: '길가에서 손 흔드는 손님을 태워 목적지까지! 미터 요금 · 심야 할증 · 별점과 팁.', veh: 'car' },
   { id: 'delivery', name: '택배 배달', icon: '📦', desc: '택배 5개를 싣고 배달지마다 차를 세운 뒤 내려서 문 앞까지 가져다 줘요. 짐이 상하지 않게!', veh: 'car' },
@@ -350,7 +351,12 @@ export class BusRouteMission {
           const score = Math.round(clamp(100 - err * 40 - Math.max(0, -lat - 1.2) * 20, 0, 100));
           this.stats.prec.push(score);
           ctx.toast(`정차 정확도 ${err.toFixed(2)}m — ${score}점 ${score >= 90 ? '완벽해요! 🎯' : score >= 70 ? '좋아요!' : '조금 더 정확하게!'}`, score >= 70 ? 'good' : 'warn');
-        } else ctx.toast(PADS() ? `🚏 ${st.name} 정차! 아래 문 버튼을 눌러요 — 첫째 앞문(승차) · 둘째 뒷문(하차)` : `🚏 ${st.name} 정차! 1: 앞문(승차)  2: 뒷문(하차)`, 'info');
+        } else {
+          ctx.toast(PADS() ? `🚏 ${st.name} 정차! 아래 문 버튼을 눌러요 — 첫째 앞문(승차) · 둘째 뒷문(하차)` : `🚏 ${st.name} 정차! 1: 앞문(승차)  2: 뒷문(하차)`, 'info');
+          // 🎯 정지 표시에 딱 맞추면 보너스, 이어서 맞추면 더 커져요
+          const neat = err < 1.0 && lat > -2.4; this.combo = neat ? (this.combo || 0) + 1 : 0;
+          if (neat) { this.stats.perfect = (this.stats.perfect || 0) + 1; this.stats.bestCombo = Math.max(this.stats.bestCombo || 0, this.combo); this.stats.sat = Math.min(100, this.stats.sat + 1); ctx.addMoney(Math.min(5, this.combo) * 100000, this.combo >= 2 ? `🎯 딱 맞춰 정차! ${this.combo}번 연속 🔥` : '🎯 딱 맞춰 정차!'); try { ctx.audio.coin(); } catch (e) { /* 무시 */ } }
+        }
         if (this.parked && this.parked.idx === this.idx && lat < -1.6) { this.stats.sat -= 3; ctx.toast('😟 불법 주차 차 때문에 2차로에 섰어요 — 손님들이 차도로 내려와서 타요', 'warn', 2600); }
         if (this.opts.schedule) {
           const diff = this.t - this.schedule[this.idx];
@@ -797,6 +803,7 @@ export class BusRouteMission {
       rows: [['노선', this.route.name], ['정차한 정류장', this.stats.stops + '곳'], ['승차 승객', this.stats.board + '명'], ['하차 승객', this.stats.alight + '명'],
         ...(this.opts.precision ? [['평균 정차 정확도', (this.stats.prec.reduce((a, b) => a + b, 0) / Math.max(1, this.stats.prec.length)).toFixed(0) + '점']] : []),
         ...(this.opts.schedule ? [['승객 만족도', Math.round(this.stats.sat) + '%']] : []),
+        ...(this.stats.perfect ? [['🎯 딱 맞춘 정차', `${this.stats.perfect}번${this.stats.bestCombo >= 2 ? ` · 최고 ${this.stats.bestCombo}번 연속` : ''}`]] : []),
         this.bestRow,
         ...(this.stats.home ? [['🅿️ 차고지', `${this.home.name} 입고 완료`]] : []),
         ...(this.route.express ? [['⏩ 급행 통과 정류장', (this.stats.pass || 0) + '곳']] : []),
@@ -829,6 +836,7 @@ export class BusRouteMission {
 export class CheckpointMission {
   constructor(kind) {
     this.kind = kind; this.idx = 0; this.t = 0; this.done = false;
+    if (!(W.spawns && W.spawns[kind])) { this.real = true; this.km = kind === 'highway' ? 5 : 3; this.title = `타임 트라이얼 ${this.km}km`; this.cps = []; return; } // 진짜 지도: 지금 있는 길에서 코스를 만들어요 (start에서)
     if (kind === 'highway') {
       this.title = '고속도로 · 제2순환도로 주행';
       const an = (k) => W.anchorNode[k] || W.anchorNode[k + '@hi'];
@@ -850,6 +858,7 @@ export class CheckpointMission {
   }
   start(ctx) {
     this.ctx = ctx;
+    if (this.real) return this.startReal(ctx);
     const sp = this.kind === 'highway' ? W.spawns.highway : W.spawns.mountain;
     ctx.placePlayer(sp.x, sp.z, sp.heading, sp.level);
     this.marker = makeMarker(this.kind === 'highway' ? 0x36d1c4 : 0xff7a1a, this.cps[0].r * 0.5);
@@ -858,7 +867,7 @@ export class CheckpointMission {
   }
   update(dt, ctx) {
     if (this.done) return;
-    this.t += dt;
+    if (this.real && !this.go) { if (Math.abs(ctx.P.sim.kmh) > 2) { this.go = true; try { ctx.audio.beep(); } catch (e) { /* 무시 */ } } } else this.t += dt; // 진짜 지도 타임 트라이얼: 차가 움직이면 시계가 가요
     const cp = this.cps[this.idx], sim = ctx.P.sim;
     this.marker.position.set(cp.x, cp.y || 0, cp.z);
     bob(this.marker, this.t);
@@ -871,15 +880,26 @@ export class CheckpointMission {
       if (this.idx >= this.cps.length) return this.finish();
       this.marker.scale.setScalar(this.cps[this.idx].r / this.cps[0].r);
     }
-    ctx.setMission(`<div class="m-route" style="background:${this.kind === 'highway' ? '#1e6e3a' : '#a0522d'}">${this.kind === 'highway' ? '🛣️' : '⛰️'}</div>
+    ctx.setMission(`<div class="m-route" style="background:${this.kind === 'highway' ? '#1e6e3a' : '#a0522d'}">${this.real ? '⏱️' : this.kind === 'highway' ? '🛣️' : '⛰️'}</div>
       <div class="m-body"><div class="m-title">${this.title}</div>
       <div class="m-main">목표: <b>${cp.name}</b> <span class="m-dist">${Math.round(d)}m</span></div>
-      <div class="m-stats">체크포인트 ${this.idx}/${this.cps.length} · ⏱️ ${this.fmt(this.t)}</div></div>`);
+      <div class="m-stats">체크포인트 ${this.idx}/${this.cps.length} · ⏱️ ${this.real && !this.go ? '출발하면 시작!' : this.fmt(this.t)}${this.real ? ` · 기준 ${this.fmt(this.par)}` : ''}</div></div>`);
+  }
+  // ⏱️ 진짜 지도 타임 트라이얼: 지금 달리는 길에서 앞으로 큰길을 따라 코스를 만들어요
+  startReal(ctx) {
+    const sim = ctx.P.sim, r = roadInfoAt(sim.x, sim.z) || ctx.road, pts = makeCourse(r && r.link, this.km) || [];
+    let px = sim.x, pz = sim.z, len = 0;
+    this.cps = pts.map(([x, z], i) => { len += Math.hypot(x - px, z - pz); px = x; pz = z; let y = 0; try { const q = roadInfoAt(x, z); y = (q && q.link ? roadYAt(q.link, (x - q.link.from.x) * q.link.dir.x + (z - q.link.from.z) * q.link.dir.z, x, z) : groundY(x, z)) || 0; } catch (e) { y = 0; } return { x, z, y, r: 26, name: i === pts.length - 1 ? '🏁 결승선' : `체크포인트 ${i + 1}`, reward: 0 }; });
+    if (!this.cps.length) { const h = sim.heading; this.cps = [{ x: sim.x + Math.sin(h) * 400, z: sim.z + Math.cos(h) * 400, y: 0, r: 20, name: '🏁 결승선', reward: 0 }]; len = 400; }
+    this.len = len * 1.12; this.par = this.len / (36 / 3.6); // 기준 기록: 평균 시속 36km (신호 · 다른 차 포함)
+    this.marker = makeMarker(0xff7a1a, 8); ctx.scene.add(this.marker);
+    const best = SAVE.ttBest && SAVE.ttBest[this.km]; ctx.toast(`⏱️ 출발! 주황색 기둥을 차례로 지나 결승선까지 · 기준 기록 ${this.fmt(this.par)}${best ? ` · 내 최고 평균 ${best.toFixed(0)}km/h` : ''}`, 'info', 4200);
   }
   fmt(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${String(s).padStart(2, '0')}`; }
   finish() {
     this.done = true;
     const ctx = this.ctx;
+    if (this.real) { const k = this.par / Math.max(1, this.t), avg = this.len / Math.max(1, this.t) * 3.6, grade = k >= 1.25 ? 'S' : k >= 1 ? 'A' : k >= 0.8 ? 'B' : 'C', bonus = Math.round(clamp(2000000 * k, 300000, 4000000) / 10000) * 10000; SAVE.ttBest = SAVE.ttBest || {}; const old = SAVE.ttBest[this.km] || 0, rec = avg > old; if (rec) SAVE.ttBest[this.km] = avg; ctx.addMoney(bonus, '완주 보너스'); ctx.summary({ title: `${this.title} 완주!${rec && old ? ' 🎉 새 기록' : ''}`, grade, rows: [['기록', this.fmt(this.t)], ['기준 기록', this.fmt(this.par)], ['평균 속도', `${avg.toFixed(0)}km/h${old ? ` (최고 ${Math.max(avg, old).toFixed(0)})` : ''}`], ['보너스', won(bonus)]] }); return; }
     let bonus = 3000000;
     let grade = '';
     if (this.kind === 'mountain') {
@@ -890,6 +910,7 @@ export class CheckpointMission {
     ctx.summary({ title: `${this.title} 완주!`, grade, rows: [['기록', this.fmt(this.t)], ['보너스', won(bonus)]] });
   }
   minimap() { return { target: this.cps[this.idx] }; }
+  navTarget() { const cp = this.cps[this.idx]; return this.real && cp && !this.done ? { key: 'tt' + this.idx, dest: { name: cp.name, x: cp.x, z: cp.z, icon: '⏱️' } } : null; } // 길 안내 줄이 다음 체크포인트까지
   dispose(scene) { if (this.marker) scene.remove(this.marker); }
 }
 
@@ -900,17 +921,29 @@ export class ParkingMission {
     this.ctx = ctx;
     this.bus = ctx.P.spec.type === 'bus';
     const sp = this.kind === 'ug' ? W.spawns.ugparking : W.spawns.parking;
-    if (this.bus) { const b = W.busBays[0]; ctx.placePlayer(b.x + 25, b.z - 30, Math.PI / 2); }
+    this.real = !sp; // 진짜 지도: 주차장이 따로 없어서 지금 달리는 길가에 칸을 그려요
+    if (this.real) this.title = '길가 주차 연습';
+    else if (this.bus) { const b = W.busBays[0]; ctx.placePlayer(b.x + 25, b.z - 30, Math.PI / 2); }
     else ctx.placePlayer(sp.x, sp.z, sp.heading);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x36d1c4, transparent: true, opacity: 0.35, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ color: 0x36d1c4, transparent: true, opacity: this.real ? 0.42 : 0.35, depthWrite: false, depthTest: !this.real });
     this.box = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat);
     ctx.scene.add(this.box);
     this.marker = makeMarker(0x36d1c4, 1.5);
     ctx.scene.add(this.marker);
     this.pickSpot();
-    ctx.toast(this.kind === 'ug' ? '🅿️ 앞의 경사로로 내려가 지하주차장(B1)의 초록색 칸에 주차하세요' : '🅿️ 초록색 칸에 차를 넣고 멈춘 뒤 Space(사이드 브레이크)를 누르세요', 'info');
+    ctx.toast(this.real ? '🅿️ 앞쪽 길가의 초록색 칸에 차를 딱 맞게 넣고, 멈춘 뒤 사이드 브레이크 Ⓟ를 당겨요' : this.kind === 'ug' ? '🅿️ 앞의 경사로로 내려가 지하주차장(B1)의 초록색 칸에 주차하세요' : '🅿️ 초록색 칸에 차를 넣고 멈춘 뒤 Space(사이드 브레이크)를 누르세요', 'info', 4200);
+  }
+  // 길가 칸: 지금 길을 따라 45~80m 앞, 맨 바깥 차로에
+  realSpot() {
+    const sim = this.ctx.P.sim, r = roadInfoAt(sim.x, sim.z) || this.ctx.road; let L = r && r.link, w = sim.wid + 1.0, l = sim.len + (this.bus ? 3 : 2);
+    if (!L) { const h = sim.heading; return { x: sim.x + Math.sin(h) * 30, z: sim.z + Math.cos(h) * 30, heading: h, w, l }; }
+    let s = (sim.x - L.from.x) * L.dir.x + (sim.z - L.from.z) * L.dir.z, d = 45 + Math.random() * 35 + (this.bus ? 15 : 0), guard = 0;
+    while (guard++ < 30) { const end = (L.s1 ?? L.len) - l; if (s + d <= end) { s += d; break; } d -= Math.max(0, end - s); let best = null, bs = -9; for (const O of L.to.out) { if (O === L.rev) continue; const k = O.dir.x * L.dir.x + O.dir.z * L.dir.z + (O.edge.kind === 'alley' ? -1 : 0) + (O.edge.ramp ? -2 : 0); if (k > bs) { bs = k; best = O; } } if (!best) { s = Math.max(L.s0 ?? 0, end); break; } L = best; s = (L.s0 ?? 0) + l; d = Math.max(d, 8); }
+    const p = lanePos(L, L.n - 1, s); let y = 0; try { y = roadYAt(L, s, p.x, p.z) || 0; } catch (e) { y = 0; }
+    return { x: p.x, z: p.z, y: y + 0.1, heading: L.heading, w, l };
   }
   pickSpot() {
+    if (this.real) { this.spot = this.realSpot(); this.box.scale.set(this.spot.w, 1, this.spot.l); this.box.position.set(this.spot.x, (this.spot.y ?? 0.2) + 0.06, this.spot.z); this.box.rotation.y = this.spot.heading; this.box.renderOrder = 6; this.spotT = 0; this.hitsAtStart = this.hits; return; }
     const list = this.bus ? W.busBays : this.kind === 'ug' ? W.ugSpots : W.parkingSpots;
     const sim = this.ctx.P.sim;
     const cand = list.filter((s) => Math.hypot(s.x - sim.x, s.z - sim.z) > 12);
@@ -930,7 +963,8 @@ export class ParkingMission {
     const s = Math.sin(sp.heading), c = Math.cos(sp.heading);
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     const ad = Math.abs(angDiff(sim.heading, sp.heading));
-    const aligned = ad < 0.14 || Math.abs(ad - Math.PI) < 0.14;
+    const aligned = ad < 0.14 || (!this.real && Math.abs(ad - Math.PI) < 0.14);
+    if (this.real && this.spotT > 6 && (lz > 60 || Math.hypot(dx, dz) > 220)) { this.pickSpot(); ctx.toast('🅿️ 칸을 지나쳤어요 — 앞쪽에 새 칸을 그렸어요', 'info', 2200); return; } // 지나쳐 가 버리면 새 칸
     const inside = Math.abs(lx) < (sp.w - sim.wid) / 2 + 0.3 && Math.abs(lz) < (sp.l - sim.len) / 2 + 0.45;
     const ok = inside && aligned;
     this.box.material.color.set(ok ? 0x2ee06a : 0x36d1c4);
@@ -945,7 +979,7 @@ export class ParkingMission {
       this.pickSpot();
     }
     ctx.setMission(`<div class="m-route" style="background:#1a4fa6">P</div><div class="m-body"><div class="m-title">${this.title}${this.bus ? ' · 버스 베이' : ''}</div>
-      <div class="m-main">${ok ? '<b style="color:#2ee06a">칸 안에 들어왔어요! 멈추고 Space</b>' : '초록색 칸으로 이동해 주차하세요'}</div>
+      <div class="m-main">${ok ? `<b style="color:#2ee06a">칸 안에 들어왔어요! 멈추고 ${this.real ? '사이드 브레이크 Ⓟ' : 'Space'}</b>` : this.real ? `길가 초록색 칸까지 <span class="m-dist">${Math.round(Math.hypot(dx, dz))}m</span>` : '초록색 칸으로 이동해 주차하세요'}</div>
       <div class="m-stats">성공 ${this.count}/5 · 각도 ${(Math.min(ad, Math.abs(ad - Math.PI)) * 57.3).toFixed(0)}° · ⏱️ ${Math.round(this.spotT)}초</div></div>`);
   }
   finish() {
@@ -953,6 +987,7 @@ export class ParkingMission {
     this.ctx.summary({ title: '주차 연습 완료!', grade: this.hits === 0 ? 'S' : this.hits < 3 ? 'A' : 'B', rows: [['성공', '5회'], ['총 시간', Math.round(this.t) + '초'], ['충돌', this.hits + '회']] });
   }
   minimap() { return { target: this.spot }; }
+  navTarget() { const sp = this.spot; return this.real && sp && !this.done ? { key: 'pk' + this.count + Math.round(sp.x), dest: { name: '주차 칸', x: sp.x, z: sp.z, icon: '🅿️' } } : null; }
   dispose(scene) { scene.remove(this.box); scene.remove(this.marker); }
 }
 
