@@ -57,6 +57,9 @@ const OSM_T = [
   { n: 1, median: 0.25, limit: 30, kind: 'alley', shoulder: 0.25, type: '이면도로 · 골목', dn: '골목길' },
   { n: 1, median: 0, limit: 20, kind: 'alley', shoulder: 0.1, type: '좁은 골목 · 단지 안 길', dn: '골목' },
 ];
+// 🛣️ 광주 길의 실제 차로 수 (한 방향 기준): 지도 타일에는 차로 수가 없어서, 길 등급만으로는 금남로 · 제봉로 같은 왕복 4~6차선 길이 왕복 2차선으로 나왔어요.
+//  건물 사이 너비(건물 자료로 잰 값)와 그 길을 지나는 실제 버스 노선 수로 추정한 표예요. 키 = '길 등급|길 이름', 값 = 차로 수 (+10이면 가로변 버스전용차로)
+const GJ_LANES = {'3|동문대로': 3, '3|상무대로': 3, '3|서강로': 3, '3|설죽로': 3, '3|송암로': 3, '3|양림로': 1, '3|양일로': 3, '3|하남대로': 3, '3|회재로': 3, '3|효우로': 3, '4|경열로': 12, '4|금남로': 12, '4|내방로': 2, '4|도시첨단산업로': 2, '4|동문대로': 13, '4|매월4로': 2, '4|목련로21번길': 12, '4|무등로': 2, '4|문산로': 2, '4|문화전당로': 12, '4|봉선2로': 2, '4|봉선중앙로': 2, '4|비엔날레로': 2, '4|삼정로': 2, '4|상무공원로': 2, '4|상무누리로': 2, '4|상무대로': 13, '4|상무연하로': 2, '4|상무평화로': 2, '4|서남로': 12, '4|서림로': 2, '4|선운중앙로': 2, '4|소촌로': 2, '4|소촌로152번길': 2, '4|송정로': 2, '4|수등로': 2, '4|시청로': 13, '4|앰코로': 12, '4|염화로': 2, '4|용대로': 2, '4|우치로': 2, '4|월곡산정로': 2, '4|월드컵4강로': 2, '4|월산로': 2, '4|유림로': 2, '4|임방울대로': 13, '4|임방울대로801번길': 2, '4|자미로': 12, '4|제봉로': 12, '4|제석로': 2, '4|준법로': 2, '4|첨단강변로': 13, '4|첨단내촌로': 2, '4|첨단벤처로': 2, '4|첨단벤처소로': 2, '4|첨단연신로': 2, '4|첨단월봉로': 13, '4|첨단중앙로': 13, '4|치평로': 2, '4|칠성로': 2, '4|평동산단2번로': 2, '4|풍금로': 13, '4|풍암순환로': 12, '4|하남대로': 13, '4|하남산단5번로': 2, '4|하남산단6번로': 2, '4|하서로': 2, '4|화운로': 2, '4|화정로': 2, '4|회서로': 2, '4|효천2로': 2, '4|효천3로': 2, '5|금부로': 2, '5|금호로': 2, '5|매곡로': 2, '5|봉선1로': 2, '5|상무오월로': 2, '5|칠성로': 2, '5|풍암신암로': 2, '5|하남산단9번로': 2, '5|화개1로': 2, 'o|금남로': 2, 'o|금호로': 2, 'o|금화로': 3, 'o|독립로': 2, 'o|동문대로': 3, 'o|무등로': 2, 'o|무진대로': 3, 'o|봉선로': 2, 'o|빛고을대로': 3, 'o|상무대로': 3, 'o|상무자유로': 2, 'o|상무중앙로': 3, 'o|서광주로': 3, 'o|송암로': 3, 'o|시청로': 3, 'o|용대로': 2, 'o|우치로': 3, 'o|운천로': 3, 'o|임방울대로': 3, 'o|증심천로': 2, 'o|천변우로': 2, 'o|천변좌로': 2, 'o|풍금로': 3, 'o|풍서우로': 2, 'o|풍서좌로': 2, 'o|하남대로': 3, 'o|하남산단9번로': 2, 'o|하서로': 3, 'o|화운로': 2, 'o|회재로': 3, 'o|효덕로': 2, 'o|효우로': 3, 'o|효천로': 2};
 // 서울 중앙버스전용차로가 실제로 깔린 큰길 (도로 이름 기준)
 const CBUS_ROADS = /^(도봉로|동소문로|미아로|성산로|수색로|강남대로|마포대로|한강대로|시흥대로|망우로|왕산로|천호대로|송파대로|통일로|노량진로|신촌로|양화로|공항대로|경인로|동작대로|종로|의주로|은평로)$/;
 // ✂️ T자 교차로 잇기: 지도 자료에서 길 끝이 다른 길의 '가운데'에 딱 닿아 있는데 교차점이 안 찍힌 곳(광주만 370곳)은
@@ -210,10 +213,12 @@ function ingestOSM(map, reg) {
     const w = map.ways[wi];
     const [cls, fl, ia0, ib0, mid, ni] = w;
     const ia = remap.get(ia0) ?? ia0, ib = remap.get(ib0) ?? ib0;
-    const T0 = OSM_T[cls];
+    let T0 = OSM_T[cls];
     const one = (fl & 8) !== 0, ramp = (fl & 4) !== 0;
     const name = ni >= 0 ? map.names[ni] : ramp ? '나들목 연결로' : T0.dn;
     let n = ramp ? 1 : one ? (cls <= 2 ? (cls === 0 ? 2 : 3) : cls === 3 ? 2 : 1) : T0.n;
+    const lov = reg === 'gwangju' && !W.custom && ni >= 0 && !one && !ramp ? GJ_LANES[cls + '|' + name] || 0 : 0; // 실제 차로 수 표
+    if (lov) { n = lov % 10; if (cls === 5) T0 = OSM_T[4]; } // (등급 5로 찍힌 왕복 4차선 길은 집산도로처럼)
     const gap = one && !ramp ? wayGap[wi] : 0;
     let sh0 = one ? Math.max(0.6, T0.shoulder) : T0.shoulder;
     if (gap) {
@@ -224,10 +229,13 @@ function ingestOSM(map, reg) {
       // 두 길이 겹치지 않게 갓길을 줄여 가운데 방호벽(0.6m) 자리를 남김
       sh0 = Math.min(sh0, Math.max(0.5, (gap - 0.7 - n * LANE_W) / 2));
     }
+    // 분리 도로인데 짝(반대 방향)을 못 찾아 1차로로 남던 큰길의 한쪽 줄 (예: 송암로 · 내방로)
+    const lovO = reg === 'gwangju' && !W.custom && ni >= 0 && one && !ramp && !gap && (cls === 3 || cls === 4) ? GJ_LANES['o|' + name] || 0 : 0;
+    if (lovO > n) n = lovO;
     const kind = ramp ? 'ic' : cls === 1 && /순환|고속|자동차/.test(name) ? 'highway' : T0.kind;
     const r = {
       name, n, median: one ? -n * LANE_W : T0.median, limit: ramp ? 50 : cls === 1 && kind === 'highway' ? 80 : T0.limit, kind, shoulder: sh0, gap,
-      type: (one ? '일방통행 · ' : '') + (ramp ? '나들목 연결로' : T0.type), bus: (cls === 1 || cls === 2 || cls === 3) && kind === 'city' && !ramp && !(fl & 2) && (one ? n >= 3 : T0.n >= 2), osm: cls, oneway: one, bridge: !!(fl & 1), tunnel: !!(fl & 2),
+      type: (one ? '일방통행 · ' : '') + (ramp ? '나들목 연결로' : lov ? `왕복 ${n * 2}차선` : T0.type), bus: ((cls === 1 || cls === 2 || cls === 3) && kind === 'city' && !ramp && !(fl & 2) && (one ? n >= 3 : n >= 2)) || ((lov >= 10 || (lovO >= 3 && n >= 3)) && !(fl & 2)), osm: cls, oneway: one, bridge: !!(fl & 1), tunnel: !!(fl & 2),
     };
     const pts = [base[ia], ...mid.map(([x, z]) => mkNode(x, z, 0)), base[ib]];
     for (let k = 0; k < pts.length - 1; k++) {
@@ -235,11 +243,22 @@ function ingestOSM(map, reg) {
       if (a === b || Math.hypot(a.x - b.x, a.z - b.z) < 1) continue;
       const e = makeEdge(a, b, r);
       e.cbus = reg === 'seoul' && (cls === 1 || cls === 2) && n >= 3 && !ramp && kind === 'city' && CBUS_ROADS.test(name); if (e.cbus) e.bus = false;
-      e.oneway = r.oneway; e.bridge = r.bridge; e.tunnel = r.tunnel; e.osm = cls; e.gap = r.gap || 0; e.layer = ((fl >> 4) & 7) - 2; e.wr = r; e.named = ni >= 0;
+      e.oneway = r.oneway; e.bridge = r.bridge; e.tunnel = r.tunnel; e.osm = cls; e.gap = r.gap || 0; e.layer = ((fl >> 4) & 7) - 2; e.wr = r; e.named = ni >= 0; e.lov = lov;
     }
   }
   healGaps(W.edges.slice(e0));
   const NE = W.edges.slice(e0);
+  // 이름이 빠진 토막(지도 타일에서 이름이 안 실린 구간)은 곧게 이어지는 길의 차로 수를 물려받아요 — 안 그러면 4차선 → 2차선 → 4차선으로 들쭉날쭉
+  if (reg === 'gwangju' && !W.custom) for (let pass = 0; pass < 5; pass++) {
+    let ch = 0;
+    for (const e of NE) {
+      if (e.named || e.ramp || e.oneway || e.lov || e.osm < 3 || e.osm > 5 || e.tunnel) continue;
+      let best = null;
+      for (const nd of [e.a, e.b]) for (const o of nd.edges) { if (o === e || !o.lov || o.oneway || Math.abs(o.osm - e.osm) > 1) continue; const d = Math.abs(o.dir.x * e.dir.x + o.dir.z * e.dir.z); if (d > 0.8 && (!best || o.n > best.n)) best = o; }
+      if (best) { e.lov = best.lov; e.n = best.n; e.bus = best.bus; e.median = best.median; e.shoulder = best.shoulder; e.type = best.type; e.kind = best.kind; e.limit = Math.max(e.limit, best.limit); e.hw = e.median / 2 + e.n * LANE_W + e.shoulder; ch++; }
+    }
+    if (!ch) break;
+  }
   for (const e of NE) { e.reg = reg; if (!e.a.inW) { e.a.inW = 1; W.nodes.push(e.a); } if (!e.b.inW) { e.b.inW = 1; W.nodes.push(e.b); } }
   const NN = W.nodes.slice(n0);
   W.nodes.forEach((nd, i) => (nd.idx = i));

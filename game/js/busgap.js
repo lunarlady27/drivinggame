@@ -130,7 +130,7 @@ export class BusGap {
     if (traffic) {
       if (traffic.myRoute !== R) traffic.myRoute = R; this.tr = traffic;
       this.pgT = (this.pgT || 0) - dt;
-      if (this.pgT <= 0) { this.pgT = 1.5; for (const a of traffic.cars) if (a.active && a.isBus && a.R === R && !a.gapOwned) { if (Math.hypot(a.x - x, a.z - z) > 170 || !traffic.assignRoute(a, a.x, a.z, 500)) { a.active = false; a.obj.group.visible = false; } } } // 멀면 치우고, 눈앞이면 다른 번호 버스로
+      if (this.pgT <= 0) { this.pgT = 1.5; for (const a of traffic.cars) if (a.active && a.isBus && !a.gapOwned && a.R && (a.R === R || (a.R.id === R.id && (a.R.region || null) === (R.region || null) && a.link && R._cum.get(a.link.id) !== undefined))) { /* 같은 번호 · 내가 가는 방향 길 위의 버스 (노선 묶음이 달라 보여도 번호가 같으면) */ if (Math.hypot(a.x - x, a.z - z) > 170 || !traffic.assignRoute(a, a.x, a.z, 500)) { a.active = false; a.obj.group.visible = false; } } } // 멀면 치우고, 눈앞이면 다른 번호 버스로
     }
     // ---- 가상 버스 움직이기 ----
     for (const b of this.buses) {
@@ -163,7 +163,7 @@ export class BusGap {
     // 🚌 같은 노선 진짜 버스끼리 간격 지키기 (기사님들처럼): 뒷차는 내 뒤에 바짝 붙지 않게 조금 천천히 · 정류장에서 조금 더 쉬고,
     //    앞차는 내가 가까이 따라붙으면 조금 서둘러요 (traffic.js 가 gapK 만큼 빠르기를 바꿔요)
     for (const b of this.buses) if (b.real) b.real.gapK = 1;
-    if (F && F.b.real && F.r < 320) F.b.real.gapK = 1.1;
+    if (F && F.b.real && F.r < 320) F.b.real.gapK = 1.2;
     if (Rr && Rr.b.real && Rr.b.wait <= 0) Rr.b.real.gapK = Math.max(0.65, Math.min(1, (-Rr.r - 40) / 260));
     const H = this.H;
     const st = (min) => (min < H * 0.45 ? 'close' : min > H * 1.6 ? 'far' : 'ok');

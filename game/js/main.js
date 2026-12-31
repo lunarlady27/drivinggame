@@ -12,7 +12,7 @@ import { Race } from './race.js';
 import { FB, fbConfigured, fbInit, flushUp, setOnRemoteApplied, isAdmin } from './firebase.js';
 import { ensureQuests, questAdd } from './quests.js';
 import { VehicleSim } from './physics.js';
-import { Traffic, jamOf } from './traffic.js';
+import { Traffic, jamOf, setBaseJam } from './traffic.js';
 import { Env } from './env.js';
 import { GameAudio } from './audio.js';
 import { HUBS, hubNear, tripsFrom, playTrip, decorateAirport, hubSign } from './travel.js';
@@ -1957,8 +1957,9 @@ function toMenu() {
   show('title');
 }
 function desiredTraffic() {
+  setBaseJam({ low: 0.48, normal: 0.56, high: 0.68, jam: 0.8 }[evOn('jam') ? 'jam' : S.settings.traffic] ?? 0.6); // 교통량 설정이 클수록 낮에도 큰길이 더 막혀요
   if (S.gm && S.gm.noTraffic && isAdmin()) return 0; // 👑 차 없음
-  const base = Math.round(({ low: 50, normal: 130, high: 200, jam: 300 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.5 : LITE ? 0.8 : Q === 'low' ? 0.85 : Q === 'medium' ? 0.95 : 1));
+  const base = Math.round(({ low: 70, normal: 130, high: 200, jam: 300 }[evOn('jam') ? 'jam' : S.settings.traffic] || 75) * (ULTRA ? 0.5 : LITE ? 0.8 : Q === 'low' ? 0.85 : Q === 'medium' ? 0.95 : 1));
   const h = env ? env.hour : 12;
   const m = (h >= 7 && h < 9.5) || (h >= 17.5 && h < 19.5) ? 1.45 : h < 5 ? 0.35 : h >= 22 ? 0.6 : 1; // 출퇴근 시간엔 차가 훨씬 많아요
   const hw = (G.road && G.road.edge && G.road.edge.corr ? 0.55 : 1) * (G.shiftHour ? 0.45 : 1); // 서울 가는 고속도로는 길이 하나라 덜 촘촘하게 · 첫차/막차는 한산하게

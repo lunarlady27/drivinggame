@@ -796,6 +796,7 @@ HP_I18N.add({
     ['^이번 역 (.+)$', 'Next: $1'], ['^(.+) — 문 열림$', '$1 — doors open'], ['^💳 카드 찍기 \\((.+)\\)$', '💳 Tap card ($1)'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 왼쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the left.'], ['^이번 역은 (.+?), .+역입니다\\. 내리실 문은 오른쪽입니다\\.(.*)$', 'The next station is $1. The doors open on the right.'],
     ['^E: 🚇 지하철 (.+) (.+)역으로 들어가기$', 'E: 🚇 Enter $2 station ($1)'],
     ['^(\\d+)km/h · ([\\d.]+)km 남음 · 약 (.+)$', '$1km/h · $2km left · about $3'],
+    ['^왕복 (\\d+)차선$', '$1 lanes (two-way)'],
     ['^타임 트라이얼 (\\d+)km$', 'Time trial $1 km'], ['^체크포인트 (\\d+)$', 'Checkpoint $1'], ['^🎯 딱 맞춰 정차! (\\d+)번 연속 🔥$', '🎯 Perfect stop! $1 in a row 🔥'],
     ['^⚡ (.+) · (\\d+)개 역 통과$', '⚡ $1 · skips $2 stations'], ['^다음 등급까지 (\\d+)점$', '$1 pts to next rank'], ['^⚡ (\\d+)역 통과$', '⚡ passing $1'],
   ],

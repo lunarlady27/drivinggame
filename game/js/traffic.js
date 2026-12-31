@@ -18,7 +18,8 @@ export { rushCurve };
 const JAM_ROADS = ['무진대로', '상무대로', '대남대로', '금남로', '필문대로', '서암대로', '하남대로', '죽봉대로', '제봉로', '경열로', '우치로', '북문대로', '빛고을대로', '무등로', '독립로', '백제로', '군분로', '회재로', '운천로', '상무중앙로', '내방로', '화정로', '남문로', '중앙로', '첨단중앙로', '임방울대로', '광산로', '송정로', '동문대로', '서문대로'];
 // 🏙️ 서울 (강남 · 도심): 낮 내내 꽉 막혀요 — 출퇴근 봉우리뿐 아니라 아침 7시 ~ 밤 10시는 늘 가다 서다 (버스전용차로만 뚫려 있음)
 const SEOUL_JAM = ['강남대로', '테헤란로', '영동대로', '올림픽대로', '강변북로', '남부순환로', '송파대로', '반포대로', '언주로', '논현로', '도산대로', '봉은사로', '사평대로', '서초대로', '한남대로', '삼성로', '선릉로', '역삼로', '압구정로', '양재대로', '경부고속도로', '종로', '을지로', '퇴계로', '세종대로', '한강대로', '천호대로', '동작대로', '시흥대로', '마포대로'];
-export const regionJam = (reg, h, dow) => (reg === 'seoul' ? (h >= 7 && h <= 22 ? (dow === 0 || dow === 6 ? 0.66 : 0.86) : h >= 6 && h < 7 || h > 22 && h <= 23.5 ? 0.4 : 0.12) : 0);
+let BASE_JAM = 0.5; export const setBaseJam = (v) => { BASE_JAM = v; }; // 🚗 광주 같은 다른 도시: 낮(7~21시)에는 큰길이 늘 조금 막혀요 (교통량 설정에 따라 0.2 ~ 0.65)
+export const regionJam = (reg, h, dow) => (reg === 'seoul' ? (h >= 7 && h <= 22 ? (dow === 0 || dow === 6 ? 0.66 : 0.86) : h >= 6 && h < 7 || h > 22 && h <= 23.5 ? 0.4 : 0.12) : h >= 7 && h <= 21 ? BASE_JAM * (dow === 0 || dow === 6 ? 0.8 : 1) : h >= 6 && h < 7 || h > 21 && h <= 22.5 ? BASE_JAM * 0.4 : 0);
 export const jamLevel = (reg, h, dow) => Math.max(rushCurve(h, dow), regionJam(reg, h, dow));
 const JAMC = new Map();
 export function jamOf(edge, h, dow) {
@@ -42,11 +43,11 @@ export function jamOf(edge, h, dow) {
 //   jam: 막히는 길에서 느려지는 정도 (1 = 다른 차와 똑같이) · dwell: 정류장에 서 있는 시간(초)
 //   (내 버스는 제한속도 +10km/h 를 넘으면 과속이라, AI 버스도 그 안에서만 달려요)
 export const BUS_PACE = {
-  express: { over: [5, 10], top: [88, 108], acc: [2.4, 1.9], ex: 7, brk: 2.8, jam: 0.5, dwell: 4.5 },
-  seat: { over: [5, 10], top: [88, 108], acc: [2.4, 1.9], ex: 7, brk: 2.8, jam: 0.5, dwell: 4.5 },
-  trunk: { over: [3, 9], top: [84, 95], acc: [2.3, 1.8], ex: 7, brk: 2.7, jam: 0.55, dwell: 5 },
-  branch: { over: [-5, 1], top: [80, 90], acc: [2.1, 1.5], ex: 5, brk: 2.3, jam: 0.75, dwell: 5.5 },
-  village: { over: [-7, -2], top: [70, 80], acc: [2.0, 1.4], ex: 4, brk: 2.2, jam: 0.85, dwell: 6 },
+  express: { over: [7, 10], top: [90, 108], acc: [2.7, 2.1], ex: 8, brk: 2.9, jam: 0.35, dwell: 3.5 },
+  seat: { over: [7, 10], top: [90, 108], acc: [2.7, 2.1], ex: 8, brk: 2.9, jam: 0.35, dwell: 3.5 },
+  trunk: { over: [5, 10], top: [86, 95], acc: [2.6, 2.0], ex: 8, brk: 2.8, jam: 0.4, dwell: 4 },
+  branch: { over: [1, 7], top: [82, 90], acc: [2.4, 1.8], ex: 7, brk: 2.6, jam: 0.55, dwell: 4.5 },
+  village: { over: [-2, 3], top: [72, 80], acc: [2.2, 1.6], ex: 5, brk: 2.4, jam: 0.7, dwell: 5 },
 };
 export const busPace = (a) => BUS_PACE[(a.R && a.R.type) || a.busType] || BUS_PACE.trunk;
 const CELL = 40;
@@ -234,7 +235,8 @@ export class Traffic {
 
   // 버스: 플레이어 근처를 지나는 같은 유형의 노선으로 배차 (행선판 교체)
   assignRoute(a, px, pz, maxD) {
-    const near = W.routes.filter((R) => R !== this.myRoute && R.type === a.busType && R.links.some((L) => Math.abs((L.from.x + L.to.x) / 2 - px) + Math.abs((L.from.z + L.to.z) / 2 - pz) < maxD + 100));
+    const my = this.myRoute, mine = (R) => !!my && (R === my || (R.id === my.id && (R.region || null) === (my.region || null))); // 내 노선 번호는 (방향이 달라 보이는 것까지) 다른 버스에 안 붙여요
+    const near = W.routes.filter((R) => !mine(R) && R.type === a.busType && R.links.some((L) => Math.abs((L.from.x + L.to.x) / 2 - px) + Math.abs((L.from.z + L.to.z) / 2 - pz) < maxD + 100));
     if (!near.length) return false;
     const same = near.filter((R) => this.companyOf(R) === a.company);
     const R = this.pickRoute(same.length && Math.random() < 0.8 ? same : near);
@@ -418,16 +420,22 @@ export class Traffic {
     for (const a of this.cars) {
       if (!a.active || Math.abs((a.y || 0) - (P.y || 0)) > 2.6) continue;
       const dx = a.x - sim.x, dz = a.z - sim.z, al = dx * fx + dz * fz, la = Math.abs(dx * fz - dz * fx);
-      if (al < P.len / 2 - 1 || al > 45 || la > 2.4 + al * 0.03) continue;
+      if (al < P.len / 2 - 1 || al > 75 || la > 2.4 + al * 0.03) continue;
       const L = a.link; let red = false;
       if (a.state === 'road' && L.to.signal && a.turn !== 'R' && a.s < L.stopS + 0.3) { const st = signalState(L.to, L.axis, this.t); red = (a.turn === 'L' || a.turn === 'U' ? st.l : st.s) === 'R'; }
       if (red) { if (L.stopS - a.s < 45) break; continue; }
       if (!(a.hk > 0)) { a.hkT = this.t; n++; }
-      a.hk = 7; if (a.dwell > 0.5) a.dwell = Math.max(a.dwell, 4.6);
+      a.hk = 7; a.kick = 1; if (a.dwell > 0.5) a.dwell = Math.max(a.dwell, 4.6); // kick: 빵 하면 바로 튀어 나가요
       if (a.v < 0.4 && this.t - (a.hkT || 0) > 1.6) a.ghost = a.pass = 6; // 빵빵 했는데도 막혀서 못 가면 비켜 줘요
       else if (a.state === 'road' && a.v < 9 && L.n > 1 && a.laneTarget === a.laneF && !a.isBus && a.turn === 'S') { const t = [a.lane + 1, a.lane - 1].find((x) => x >= 0 && x < L.n && !(L.bus && x === L.n - 1) && cbLane(a, L, x) === x && this.laneFree(a, x)); if (t !== undefined && L.stopS - a.s > 40) a.laneTarget = okLane(L, t); }
     }
     return n;
+  }
+  // 옆 차로로 가면 앞이 얼마나 비어 있나 (같은 길 조각 안에서 · 정지선까지)
+  laneGap(a, lane) {
+    const L = a.link; let g = Math.min(90, L.stopS - a.s);
+    for (const o of this.cars) { if (!o.active || o === a || o.state !== 'road' || o.link !== L || Math.abs(o.laneF - lane) > 0.7 || o.s <= a.s) continue; const d = o.s - a.s - (o.len + a.len) / 2; if (d < g) g = d; }
+    return g;
   }
   laneFree(a, lane) {
     for (const o of this.cars) {
@@ -558,7 +566,7 @@ export class Traffic {
       const inBusLane = a.isBus && ((L.cbus && a.lane === 0) || (L.bus && a.lane === L.n - 1));
       const jl = inBusLane ? 0 : jamOf(L.edge, this.hour ?? 12, this.dow) * (bp ? bp.jam : 1); // 버스 기사님은 막히는 길도 요령 있게 (끝차로 · 정류장 앞은 덜 막혀요)
       if (a.go > 0) a.go -= dt;
-      if (jl > 0.3 && !(a.hk > 0) && !(a.go > 0)) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025); vDes *= Math.max(0.05, 1 - jl * 1.1 * (0.55 + 0.45 * (1 - wave))); }
+      if (jl > 0.3 && !(a.hk > 0) && !(a.go > 0)) { const wave = 0.5 + 0.5 * Math.sin(this.t * 0.3 + (L.id % 97) * 0.7 - a.s * 0.025 + a.lane * 2.3); /* 차로마다 가다 서다 박자가 달라요 → 그때그때 잘 빠지는 차로가 생겨요 */ const nearSig = L.to.signal && L.stopS - a.s < 45 ? 0.35 : 1; /* 신호 앞에서는 초록불에 제대로 빠져나가요 (안 그러면 교차로가 꽉 막혀 버려요) */ vDes *= Math.max(0.12, 1 - jl * 1.1 * nearSig * (0.55 + 0.45 * (1 - wave))); }
     }
     let gap = 1e9, lv = 0;
     // 비켜 지나가는 중(ghost)에는 서 있는 것만 뚫고 가요 — '달리고 있는' 앞차(내 버스 포함)는 보통 때처럼 따라감
@@ -580,7 +588,7 @@ export class Traffic {
       const toEnd = L.s1 - a.s;
       // 🚗 오른쪽으로 돌 차가 끝내 길가 차로로 못 들어갔으면 (옆에 버스 · 다른 차가 있어서), 안쪽 차로에서 옆 차 앞을 가로질러 돌지 않고 그냥 곧게 가요 (실제 운전자처럼 다음에서 돌아요)
       if (a.turn === 'R' && !a.R && L.n > 1 && Math.round(a.laneF) < L.n - 1 && toEnd < 24 && toEnd > 3 && !(a.dwell > 0)) { const o = L.to.out.find((q) => q !== L.rev && !q.edge.parked && turnType(L, q) === 'S'); if (o) { a.next = o; a.turn = 'S'; a.nextRi = -1; a.laneTarget = Math.round(a.laneF); } }
-      if (a.turn !== 'S') vDes = Math.min(vDes, (a.isBus ? 6.5 : 7.5) + Math.max(0, toEnd - 10) * 0.12);
+      if (a.turn !== 'S') vDes = Math.min(vDes, (a.isBus ? 7.2 : 7.5) + Math.max(0, toEnd - 10) * 0.12);
       // 신호
       if (a.s < L.stopS + 0.3) {
         let must = false, rRed = false; const joint = L.to.edges.length <= 2; // 갈림 없이 길만 이어지는 마디 (고속도로는 30m쯤마다): 교차로처럼 서거나 양보할 일이 없어요
@@ -646,11 +654,11 @@ export class Traffic {
         if (a.blinkDir && L.s1 - a.s > 60) a.blinkDir = 0;
         if (stopBlink && !a.blinkDir) a.blinkDir = stopBlink;
         // 추월 차선 변경
-        if (!a.isBus && a.turn === 'S' && L.n > 1 && gap < 30 && lv < vDes * 0.6 && L.stopS - a.s > 70 && (a.lcT || 0) < this.t && Math.random() < dt * 0.25) {
-          a.lcT = this.t + 14; // 이리저리 자꾸 옮기지 않게
-          const opts = [a.lane - 1, a.lane + 1].filter((x) => x >= 0 && x < L.n && !(L.bus && x === L.n - 1) && cbLane(a, L, x) === x);
-          const t = pick(opts);
-          if (t !== undefined && this.laneFree(a, t)) { a.laneTarget = t; }
+        // 🚗 앞이 막히면 더 잘 빠지는 옆 차로로 옮겨 가요 (실제 길처럼 이 차로 저 차로 · 버스전용차로는 안 들어가요)
+        if (!a.isBus && L.limit < 80 && a.turn === 'S' && L.n > 1 && gap < 40 && lv < vDes * 0.85 && L.stopS - a.s > 45 && a.laneF === a.laneTarget && (a.lcT || 0) < this.t && Math.random() < dt * 0.9) {
+          let best = -1, bg = gap + 9; // 지금 차로보다 9m 넘게 더 비어 있어야
+          for (const x of [a.lane - 1, a.lane + 1]) { if (x < 0 || x >= L.n || (L.bus && x === L.n - 1) || cbLane(a, L, x) !== x || (L.hi !== undefined && okLane(L, x) !== x)) continue; const g = this.laneGap(a, x); if (g > bg) { bg = g; best = x; } }
+          if (best >= 0 && this.laneFree(a, best)) { a.laneTarget = best; a.lcT = this.t + 7; } else a.lcT = this.t + 1.5; // 이리저리 자꾸 옮기지 않게 7초는 그대로
         }
         // 🛣️ 고속도로 · 자동차전용도로: 느린 앞차는 왼쪽으로 앞질러 가고, 다 지나면 오른쪽 차로로 돌아와요 (지정차로처럼 · 버스도)
         else if (L.limit >= 80 && L.n > 1 && !L.edge.ramp && a.turn === 'S' && a.laneF === a.laneTarget && (a.lcT || 0) < this.t && !(a.dwell > 0) && Math.random() < dt * 1.4) {
@@ -682,7 +690,8 @@ export class Traffic {
     }
     // IDM 가속
     // 🟢 초록불로 바뀌면 빨리빨리: 출발은 힘차게(승용차 0→40km/h 약 3.5초), 줄도 바짝 따라붙어요 · 주황불 · 빵빵 뒤엔 더 세게
-    const hot = yel || a.hk > 0, aMax = bp ? (hot ? 2.6 : a.v < 9 ? bp.acc[0] : bp.acc[1]) : hot ? 4.6 : a.v < 11 ? 3.3 : 1.9, bComf = bp ? bp.brk : 2.7, T = a.v < 9 || hot ? 0.95 : 1.2, s0 = 2;
+    if (a.kick) { a.kick = 0; if (gap > 4 && !red && !(a.dwell > 0)) a.v = Math.max(a.v, Math.min(4, gap * 0.45, vDes)); } /* 📯 빵! 앞이 비어 있으면 곧바로 움직여요 */
+    const hot = yel || a.hk > 0, aMax = bp ? (hot ? 3.2 : a.v < 9 ? bp.acc[0] : bp.acc[1]) : hot ? 5 : a.v < 11 ? 3.3 : 1.9, bComf = bp ? bp.brk : 2.7, T = a.v < 9 || hot ? 0.95 : 1.2, s0 = 2;
     if (globalThis.__trDbg) { a.vd = vDes; a.gp = gap; a.gw = ld.who; }
     const dv = a.v - lv;
     const sStar = s0 + a.v * T + (a.v * dv) / (2 * Math.sqrt(aMax * bComf));
