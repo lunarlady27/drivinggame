@@ -801,7 +801,7 @@ function action(code) {
     case 'Digit6': case 'Numpad6': kbKeepToggle(); break;
     case 'KeyT': if (autod.on) { autod.cycleGap(); assistToast(); } break;
     case 'KeyC': G.camMode = (G.camMode + 1) % CAMS.length; if (CAMS[G.camMode][0] === 'svm' && !hasOpt(P.own, 'svm')) G.camMode = (G.camMode + 1) % CAMS.length; G.lookYaw = 0; G.lookPitch = 0; if (CAMS[G.camMode][0] === 'free') { G.free.pos.copy(camera.position); G.free.yaw = P.sim.heading; G.free.pitch = -0.15; } toast('📷 ' + CAMS[G.camMode][1], 'info', 1200); break;
-    case 'KeyL': P.lights = !P.lights; toast(P.lights ? '💡 전조등 켜짐' : '전조등 꺼짐', 'info', 1000); break;
+    case 'KeyL': P.lights = !P.lights; P.lightsAuto = false; toast(P.lights ? '💡 전조등 켜짐' : '전조등 꺼짐', 'info', 1000); break;
     case 'KeyZ': case 'Comma': P.hazard = false; P.blink = P.blink === -1 ? 0 : -1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === -1) { autod.requestLane(-1); toast('↖ 왼쪽 차로로 바꿀게요', 'info', 1200); } break;
     case 'KeyX': case 'Period': P.hazard = false; P.blink = P.blink === 1 ? 0 : 1; P.blinkAcc = 0; if (autod.mode === 2 && P.blink === 1) { autod.requestLane(1); toast('↗ 오른쪽 차로로 바꿀게요', 'info', 1200); } break;
     case 'KeyY': if (autod.on) { const on = autod.toggleAuto(G.road && G.road.limit); toast(on ? '🚦 제한속도 자동 맞춤 켜짐 (구간마다 속도를 바꿔요)' : '제한속도 자동 맞춤 꺼짐 — +/-로 속도를 정해요', 'info', 1800); } else kbKeepAuto(); break;
@@ -1185,6 +1185,7 @@ $('#t-mymap button').onclick = () => playMyMap(null);
   // ▶ 바로 출발: 지난번에 하던 것(버스 노선 · 자유 운전)을 한 번에, 처음이면 28번 버스
   const lastPlay = () => { try { const v = JSON.parse(localStorage.getItem('rk_last') || 'null'); return v && (v.id === 'realbus' || v.id === 'free') ? v : null; } catch (e) { return null; } };
   const goLabel = () => { const v = lastPlay(); const el = $('#t5-go-sub'); if (!el) return; el.textContent = !v ? '28번 버스 · 처음 운행' : v.id === 'free' ? '자유 운전 · 이어서 달리기' : `${(v.o && v.o.route) || ''}번 버스 · 이어서 운행`; };
+  $$('#t5-quick [data-q]').forEach((b) => (b.onclick = () => { audio.init(); startModeUI(b.dataset.q, {}); })); // 바로 가기: 타임 트라이얼 · 길가 주차 · 면허 시험
   const go = $('#t5-go');
   if (go) go.onclick = () => {
     audio.init();
@@ -1877,7 +1878,7 @@ function startMode(modeId, opts = {}) {
   G.mission = m;
   m.start(ctx);
   env.hour = S.world.hour; env.setWeather(S.world.weather);
-  for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; }
+  for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } traffic.blobClear();
   traffic.initialPlace(G.P.sim.x, G.P.sim.z, desiredTraffic());
   G.state = 'play';
   try { homeMarker(); } catch (e) { /* 무시 */ }
@@ -2074,7 +2075,7 @@ const app = {
   vmaxPanelHtml: (c) => vmaxPanelHtml(c),
   bindVmax: (r) => bindVmax(r),
   curVmax: () => (G.P && G.P.sim ? Math.round(G.P.sim.vmax * 3.6) : 0),
-  clearTraffic() { if (!traffic) return; for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } },
+  clearTraffic() { if (!traffic) return; for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } traffic.blobClear(); },
   applyBoost() { const P = G.P; if (P && P.sim && P.sim.basePower) P.sim.power = P.sim.basePower * (isAdmin() && S.gm && S.gm.boost > 1 ? S.gm.boost : 1); },
   stampList: () => STAMPS,
   refreshMoney: () => { try { refreshMoneyHud(); } catch (e) { /* 무시 */ } },
@@ -2087,7 +2088,7 @@ const app = {
     if (sp.lazy) { loadRegionThen(sp.lazy, () => app.teleport(k)); return; }
     if (G.mission && !(G.mission instanceof FreeMission)) { endMission(); G.mission = new FreeMission(); G.mission.start(ctx); }
     placeAt(sp);
-    for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; }
+    for (const a of traffic.cars) { a.active = false; a.obj.group.visible = false; } traffic.blobClear();
     traffic.initialPlace(G.P.sim.x, G.P.sim.z, desiredTraffic());
     hideAll(); G.state = 'play'; $('#hud').classList.remove('hidden');
   },
@@ -2653,6 +2654,9 @@ function updatePlay(dt) {
   hazards.update(dt, dt, P.onFoot ? P.px : sim.x, P.onFoot ? P.pz : sim.z, toast, nav);
   traffic.hour = env.hour;
   traffic.update(dt, G.simT, playerAgent(), camInfo(), desiredTraffic(), env.nightF, mp.agents().concat(hazards.obstacles, (G.mission && G.mission.obst) || []));
+  if (traffic.blobOn === undefined) traffic.blobOn = !renderer.shadowMap.enabled; // 진짜 그림자를 끈 화면(태블릿)에서는 차 밑에 납작한 그림자를 깔아요
+  if (W.mats && W.mats.treeSh) W.mats.treeSh.opacity = 0.34 * (1 - 0.8 * env.nightF);
+  { const P = G.P; traffic.blobUpdate(env.nightF, P && P.obj && P.obj.group && !P.onFoot && !G.shop ? [{ g: P.obj.group, wid: P.wid, len: P.len, beam: !!P.lights }] : null); } // 차 밑 그림자(태블릿) · 밤 전조등 불빛
   if (G.P && G.P.sim) updateRealSigns(dt, G.P.sim.x, G.P.sim.z);
   if (!mp.active && race && race.on && !race.R.solo) race.clear();
   if (race && race.on && (race.R.solo || !mp.active)) race.update(dt);
@@ -2901,6 +2905,8 @@ function syncPlayerModel(dt, blinkOn = false) {
   if (o.updateDoors) o.updateDoors(dt);
   const L = o.lights;
   const night = env ? env.nightF : 0;
+  // 💡 오토 라이트: 어두워지거나 비 · 안개면 전조등이 저절로 켜져요 (전조등 버튼을 직접 누르면 그때부터는 내 마음대로)
+  if (P.lightsAuto !== false && env && !P.onFoot) { const want = night > (P.lights ? 0.25 : 0.4) || ['rain', 'storm', 'fog'].includes(env.weather); if (want !== !!P.lights) { P.lights = want; if (want && G.state === 'play' && (G.simT || 0) > 3) toast('💡 어두워서 전조등이 저절로 켜졌어요', 'info', 1800); } }
   L.head.emissiveIntensity = P.lights ? 3 : 0.15;
   if (W.farMats && G.frame % 30 === 0) { const fk = 1 - 0.74 * night; for (const fm of W.farMats) fm.color.setScalar(fk); } // 바깥 고리 건물: 밤엔 어둡게
   const braking = sim.brakeIn > 0.1 || (Math.abs(sim.vl) < 0.1 && G.brkIn > 0.1);

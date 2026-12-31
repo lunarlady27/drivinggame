@@ -1645,6 +1645,10 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .t5-go { position: absolute; left: 40px; top: calc(108px + clamp(52px, 8.6vw, 104px) + 64px); display: flex; align-items: center; gap: 14px;
   padding: 14px 30px 14px 16px; border: none; border-radius: 999px; cursor: pointer; color: #fff;
   background: linear-gradient(180deg, #ffb52e, #ff7a1a); box-shadow: 0 6px 0 #c4520c, 0 14px 30px rgba(196,82,12,.45); animation: t5pulse 2.2s ease-in-out infinite; }
+.t5-quick { position: absolute; left: 40px; top: calc(108px + clamp(52px, 8.6vw, 104px) + 64px + 100px); display: flex; gap: 8px; flex-wrap: wrap; max-width: 46vw; }
+.t5-quick button { height: 38px; padding: 0 14px; border-radius: 19px; border: 1px solid rgba(15,26,36,.08); background: rgba(255,255,255,.9); color: #14202c; font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 10px rgba(10,40,90,.18); }
+.t5-quick button:active { transform: translateY(2px); }
+@media (max-height: 660px), (max-width: 760px) { .t5-quick { display: none; } }
 .t5-go:active { transform: translateY(4px); box-shadow: 0 2px 0 #c4520c, 0 8px 18px rgba(196,82,12,.4); }
 .t5-go-ic { width: 56px; height: 56px; border-radius: 50%; background: #fff; color: #ff7a1a; display: grid; place-items: center; }
 .t5-go-ic svg { width: 30px; height: 30px; margin-left: 4px; }

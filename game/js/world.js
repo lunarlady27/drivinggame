@@ -5209,10 +5209,14 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
     W.mats.leaf = leafMat;
     const trunks = new Inst(GEO.cyl8, trunkMat);
     const TS = new TreeSet(Inst, GEO.cyl8, CROWN_GEO, leafMat, trunkMat);
+    // 🌑 태블릿(진짜 그림자를 끈 화면): 가로수 밑에 둥근 그림자를 깔아 땅에 붙어 보이게
+    let tsh = null;
+    if (LITE_W) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 4, 32, 32, 31); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const m = W.mats.treeSh = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.34, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); tsh = new Inst(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), m); }
     for (const [x, y, z, s, kd] of trees) {
       if (OG.a && y < 1) { const i = Math.floor((x - OG.x0) / OG.cell), j = Math.floor((z - OG.z0) / OG.cell); const v = OG.a[j * OG.nx + i]; if (v === 4) continue; }
       if (waterAt(x, z)) continue;
       const r = R(); TS.add(kd || parkKind(r), x, y, z, s, R());
+      if (tsh && y < 1) tsh.add(x, y + 0.05, z, 0, 2.7 * s, 1, 2.7 * s);
       if (y > 0.1 && y < 1) addCircle(x, z, 0.35, 'tree');
     }
     const cones = new Inst(new THREE.ConeGeometry(1, 1, 7), leafMat);
@@ -5223,6 +5227,7 @@ export async function buildWorld(scene, progress = () => {}, opts = {}) {
       const c = new THREE.Color().setHSL(0.3 + R() * 0.05, 0.4, 0.2 + R() * 0.08);
       cones.add(x, y + 5 * s, z, 0, 2.6 * s, 7.5 * s, 2.6 * s, c);
     }
+    if (tsh) { tsh.build(scene, { far: 500, cut: 240 }); }
     trunks.build(scene, { cast: true, far: 1300, cut: LITE_W ? 420 : 900 });
     W.treeCrowns = TS.build(scene, { cast: true, far: 1500, cut: LITE_W ? 640 : 1300, near: LITE_W ? 85 : 170 });
     W.pineCrowns = cones.build(scene, { cast: true, far: 1600, cut: LITE_W ? 700 : 1500 });

@@ -242,6 +242,47 @@ export class Traffic {
     if (R !== a.R) { a.R = R; if (a.obj.setSign) a.obj.setSign(R.id, R.dest, R.color); }
     return true;
   }
+  blobClear() { for (const m of [this.shIM, this.hlIM]) if (m) { m.count = 0; m.visible = false; } } // 차를 다 치울 때 그림자 · 불빛도 같이
+  // 💡 밤: 차 앞 길바닥에 전조등 불빛 (모든 차를 한 번에 모아 그려요 — 그림 1번)
+  beamUpdate(nightF, extra) {
+    const k = clamp(((nightF || 0) - 0.25) / 0.45, 0, 1);
+    if (k <= 0) { if (this.hlIM) this.hlIM.visible = false; return; }
+    const need = this.cars.length + 6;
+    if (!this.hlIM || this.hlIM.count0 < need) {
+      if (this.hlIM) { this.scene.remove(this.hlIM); this.hlIM.dispose(); }
+      if (!this.hlTex) { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'), im = g.createImageData(64, 128), d = im.data; for (let y = 0; y < 128; y++) { const t = y / 127, f = Math.pow(1 - t, 1.15) * Math.min(1, t / 0.06), w = 0.3 + 0.62 * t; for (let x = 0; x < 64; x++) { const dx = (x - 31.5) / 32 / w, a = f * Math.exp(-dx * dx * 2.2), i = (y * 64 + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(255 * a); } } g.putImageData(im, 0, 0); this.hlTex = new THREE.CanvasTexture(c); }
+      const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      this.hlMat = this.hlMat || new THREE.MeshBasicMaterial({ map: this.hlTex, color: 0xffedc4, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.4, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const im = this.hlIM = new THREE.InstancedMesh(geo, this.hlMat, need + 24); im.count0 = need + 24; im.frustumCulled = false; im.renderOrder = 2; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(im);
+    }
+    const im = this.hlIM, M = this._hlM || (this._hlM = new THREE.Matrix4()), P = this._hlP || (this._hlP = new THREE.Vector3()), S = this._hlS || (this._hlS = new THREE.Vector3());
+    let n = 0;
+    const put = (g, wid, len) => { if (n >= im.count0) return; const L = len > 8 ? 40 : 32; P.set(0, 0.1, len / 2 + L / 2 - 0.6).applyQuaternion(g.quaternion).add(g.position); S.set(Math.max(8, wid * 4.2), 1, L); M.compose(P, g.quaternion, S); im.setMatrixAt(n++, M); };
+    for (const a of this.cars) if (a.active && a.obj.group.visible) put(a.obj.group, a.wid, a.len);
+    if (extra) for (const e of extra) if (e && e.g && e.g.visible && e.beam !== false) put(e.g, e.wid, e.len);
+    im.count = n; im.instanceMatrix.needsUpdate = true; im.visible = n > 0; this.hlMat.opacity = 0.6 * k;
+  }
+  // 🌑 차 밑 그림자 (태블릿처럼 진짜 그림자를 끈 화면에서만): 납작한 그림자 판을 한 번에 모아 그려요 (그림 1번)
+  blobUpdate(nightF, extra) {
+    this.beamUpdate(nightF, extra);
+    if (!this.blobOn) return;
+    const need = this.cars.length + (this.peds ? this.peds.length : 0) + 6;
+    if (!this.shIM || this.shIM.count0 < need) {
+      if (this.shIM) { this.scene.remove(this.shIM); this.shIM.dispose(); }
+      if (!this.shTex) { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.shadowColor = '#000'; g.shadowBlur = 9; g.fillStyle = '#000'; const r = 9, x = 13, y = 13, w = 38, h = 102; g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fill(); g.fill(); this.shTex = new THREE.CanvasTexture(c); }
+      const geo = new THREE.PlaneGeometry(1.95, 1.36).rotateX(-Math.PI / 2); // (그림 속 그림자가 판 가운데 60~80%라서 판을 크게: 그림자가 차보다 살짝 넓게)
+      this.shMat = this.shMat || new THREE.MeshBasicMaterial({ map: this.shTex, transparent: true, depthWrite: false, opacity: 0.62, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const im = this.shIM = new THREE.InstancedMesh(geo, this.shMat, need + 24); im.count0 = need + 24; im.frustumCulled = false; im.renderOrder = 1; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(im);
+    }
+    const im = this.shIM, M = this._shM || (this._shM = new THREE.Matrix4()), P = this._shP || (this._shP = new THREE.Vector3()), S = this._shS || (this._shS = new THREE.Vector3());
+    let n = 0;
+    const put = (g, wid, len) => { if (n >= im.count0) return; P.copy(g.position); P.y += 0.07; S.set(wid, 1, len); M.compose(P, g.quaternion, S); im.setMatrixAt(n++, M); };
+    for (const a of this.cars) if (a.active && a.obj.group.visible) put(a.obj.group, a.wid, a.len);
+    if (extra) for (const e of extra) if (e && e.g && e.g.visible) put(e.g, e.wid, e.len);
+    if (this.peds) for (const p of this.peds) if (p.active && p.mesh && p.mesh.visible) put(p.mesh, 0.5, 0.42); // 걷는 사람 발밑에도 작게
+    im.count = n; im.instanceMatrix.needsUpdate = true; im.visible = n > 0;
+    this.shMat.opacity = 0.62 - 0.4 * clamp(nightF || 0, 0, 1); // 밤에는 옅게
+  }
   placeNear(a, px, pz, cam, minD, maxD) {
     if (a.isBus && a.R && !this.assignRoute(a, px, pz, maxD)) return false;
     for (let tries = 0; tries < 25; tries++) {
