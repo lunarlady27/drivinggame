@@ -245,7 +245,7 @@ export class Traffic {
   blobClear() { for (const m of [this.shIM, this.hlIM]) if (m) { m.count = 0; m.visible = false; } } // 차를 다 치울 때 그림자 · 불빛도 같이
   // 💡 밤: 차 앞 길바닥에 전조등 불빛 (모든 차를 한 번에 모아 그려요 — 그림 1번)
   beamUpdate(nightF, extra) {
-    const k = clamp(((nightF || 0) - 0.25) / 0.45, 0, 1);
+    const k = clamp(((nightF || 0) - 0.03) / 0.3, 0, 1); // 해 질 무렵부터 서서히
     if (k <= 0) { if (this.hlIM) this.hlIM.visible = false; return; }
     const need = this.cars.length + 6;
     if (!this.hlIM || this.hlIM.count0 < need) {

@@ -2906,7 +2906,7 @@ function syncPlayerModel(dt, blinkOn = false) {
   const L = o.lights;
   const night = env ? env.nightF : 0;
   // 💡 오토 라이트: 어두워지거나 비 · 안개면 전조등이 저절로 켜져요 (전조등 버튼을 직접 누르면 그때부터는 내 마음대로)
-  if (P.lightsAuto !== false && env && !P.onFoot) { const want = night > (P.lights ? 0.25 : 0.4) || ['rain', 'storm', 'fog'].includes(env.weather); if (want !== !!P.lights) { P.lights = want; if (want && G.state === 'play' && (G.simT || 0) > 3) toast('💡 어두워서 전조등이 저절로 켜졌어요', 'info', 1800); } }
+  if (P.lightsAuto !== false && env && !P.onFoot) { const want = night > (P.lights ? 0.03 : 0.07) || ['rain', 'storm', 'fog'].includes(env.weather); if (want !== !!P.lights) { P.lights = want; if (want && G.state === 'play' && (G.simT || 0) > 3) toast('💡 어두워서 전조등이 저절로 켜졌어요', 'info', 1800); } }
   L.head.emissiveIntensity = P.lights ? 3 : 0.15;
   if (W.farMats && G.frame % 30 === 0) { const fk = 1 - 0.74 * night; for (const fm of W.farMats) fm.color.setScalar(fk); } // 바깥 고리 건물: 밤엔 어둡게
   const braking = sim.brakeIn > 0.1 || (Math.abs(sim.vl) < 0.1 && G.brkIn > 0.1);
