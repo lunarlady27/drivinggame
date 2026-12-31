@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider, pathLinks, clearAlong, trimBld, clearParked, queryColliders, groundY, roadYAt } from './world.js';
+import { W, lanePos, LANE_W, roadInfoAt, addOBox, removeCollider, pathLinks, clearAlong, trimBld, clearParked, queryColliders, groundY, roadYAt, edgesNear } from './world.js';
 import { makeCourse } from './race.js';
 import { busTurns, hairpins } from './autodrive.js';
 import { buildPed, animPed, sitPed, holdPed, buildVehicle } from './models.js';
@@ -922,7 +922,7 @@ export class ParkingMission {
     this.bus = ctx.P.spec.type === 'bus';
     const sp = this.kind === 'ug' ? W.spawns.ugparking : W.spawns.parking;
     this.real = !sp; // 진짜 지도: 주차장이 따로 없어서 지금 달리는 길가에 칸을 그려요
-    if (this.real) this.title = '길가 주차 연습';
+    if (this.real) { this.title = '길가 주차 연습'; this.toCalm(ctx); }
     else if (this.bus) { const b = W.busBays[0]; ctx.placePlayer(b.x + 25, b.z - 30, Math.PI / 2); }
     else ctx.placePlayer(sp.x, sp.z, sp.heading);
     const mat = new THREE.MeshBasicMaterial({ color: 0x36d1c4, transparent: true, opacity: this.real ? 0.42 : 0.35, depthWrite: false, depthTest: !this.real });
@@ -932,6 +932,16 @@ export class ParkingMission {
     ctx.scene.add(this.marker);
     this.pickSpot();
     ctx.toast(this.real ? '🅿️ 앞쪽 길가의 초록색 칸에 차를 딱 맞게 넣고, 멈춘 뒤 사이드 브레이크 Ⓟ를 당겨요' : this.kind === 'ug' ? '🅿️ 앞의 경사로로 내려가 지하주차장(B1)의 초록색 칸에 주차하세요' : '🅿️ 초록색 칸에 차를 넣고 멈춘 뒤 Space(사이드 브레이크)를 누르세요', 'info', 4200);
+  }
+  // 큰길(시속 70km 넘는 길) 위라면 가까운 한적한 시내 길로 옮겨서 시작해요
+  toCalm(ctx) {
+    try {
+      const sim = ctx.P.sim, r0 = roadInfoAt(sim.x, sim.z) || ctx.road, L0 = r0 && r0.link;
+      if (L0 && (L0.limit || 50) <= 60 && L0.edge && L0.edge.kind === 'city' && !L0.edge.ramp) return;
+      let best = null, bd = 1e9;
+      for (let r = 0; r <= 900 && !(best && r >= 300); r += 100) for (let k = 0; k < (r ? 12 : 1); k++) { const an = k / 12 * 6.2832; for (const e of edgesNear(sim.x + Math.cos(an) * r, sim.z + Math.sin(an) * r)) { if (e.kind !== 'city' || e.ramp || e.tunnel || e.bridge || e.mtn) continue; for (const L of [e.fwd, e.bwd]) { if (!L || (L.limit || 50) > 60 || (L.s1 ?? L.len) - (L.s0 ?? 0) < 60 || L.y0 || L.y1) continue; const d = Math.hypot(L.from.x - sim.x, L.from.z - sim.z); if (d < bd) { bd = d; best = L; } } } }
+      if (best) { const p = lanePos(best, best.n - 1, (best.s0 ?? 0) + 6); ctx.placePlayer(p.x, p.z, best.heading); }
+    } catch (e) { /* 못 찾으면 지금 자리에서 */ }
   }
   // 길가 칸: 지금 길을 따라 45~80m 앞, 맨 바깥 차로에
   realSpot() {

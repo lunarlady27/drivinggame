@@ -129,7 +129,8 @@ export function makeBusTablet() {
         if (D) {
           card(X0, 298, CW, 244, TH.warn); txt('📍 ' + T('목적지'), X0 + 36, 344, 27, TH.dim); wrap(D.name, CW - 60, 38, 2).forEach((l, i) => txt(l, X0 + 36, 394 + i * 46, 38, TH.acc, 'left', 900));
           txt(D.rem, X0 + 36, 518, 40, TH.fg, 'left', 900); txt(`${D.eta} ${T('도착')}`, X0 + CW - 20, 517, 26, TH.soft, 'right');
-        } else { card(X0, 318, CW, 150, null); txt(T('운행 노선 없음'), cx, 384, 34, TH.fg, 'center', 900); txt(T('회송 · 자유 운행'), cx, 428, 27, TH.dim, 'center'); }
+        } else if (d.no) { card(X0, 318, CW, 150, null); txt(`${d.no}${T('번 운행 준비 중')}`, cx, 384, 34, TH.fg, 'center', 900); txt(T('배차 정보를 받고 있어요'), cx, 428, 27, TH.dim, 'center'); } /* 운행을 막 시작했을 때: 배차 정보가 오기 전 1~2초 */
+        else { card(X0, 318, CW, 150, null); txt(T('운행 노선 없음'), cx, 384, 34, TH.fg, 'center', 900); txt(T('회송 · 자유 운행'), cx, 428, 27, TH.dim, 'center'); }
         tex.needsUpdate = true; return true;
       }
       // 위: 노선 번호 · 실제 시각

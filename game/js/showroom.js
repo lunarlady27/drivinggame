@@ -81,6 +81,11 @@ export class Showroom {
     this.feat.group.position.y = 0.25;
     this.feat.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.turn.add(this.feat.group);
+    // 🌑 차 밑 부드러운 그림자 (태블릿은 진짜 그림자가 꺼져 있어서 차가 떠 보였어요)
+    if (!this.blobTex) { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.shadowColor = '#000'; g.shadowBlur = 9; g.fillStyle = '#000'; g.fillRect(14, 14, 36, 100); g.fillRect(14, 14, 36, 100); this.blobTex = new THREE.CanvasTexture(c); }
+    if (this.blob) this.turn.remove(this.blob);
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(spec.wid * 1.95, spec.len * 1.36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.blobTex, transparent: true, depthWrite: false, opacity: 0.6 }));
+    this.blob.position.y = 0.245; this.turn.add(this.blob);
     this.featSpec = spec;
     try { const n = document.getElementById('t4-veh-name'); if (n) { n.textContent = spec.name; document.getElementById('t4-veh-sub').textContent = spec.cls || ''; } } catch (e) { /* 무시 */ }
   }
