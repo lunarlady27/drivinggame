@@ -1,5 +1,5 @@
 // WebAudio로 엔진음·경적·문소리 등을 합성 (외부 파일 없음)
-import { EngineCore, ENGINE_PROFILES, workletSource } from './enginesynth.js';
+import { EngineCore, ENGINE_PROFILES, workletSource, customEngineProfile } from './enginesynth.js';
 function softClip(k) { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; }
 export class GameAudio {
   constructor() { this.ctx = null; this.vol = 0.7; this.voice = true; }
@@ -103,6 +103,7 @@ export class GameAudio {
     if (spec.type === 'bus') return spec.ev ? 'ev_bus' : spec.cng ? 'cng' : 'diesel_bus';
     if (kind === 'ev' || spec.ev) return 'ev';
     if (kind === 'hev' || kind === 'phev') return 'hybrid';
+    if (spec.snd) { try { return customEngineProfile(spec.snd); } catch (e) { /* 아래 기본 소리로 */ } } // 🏭 내가 설계한 차: 고른 엔진 · 과급 · 배기음대로
     if (kind === 'diesel') return 'diesel';
     if (spec.hp >= 330) return 'v8';
     if (spec.hp >= 250 || spec.body === 'coupe') return 'sport';
@@ -199,6 +200,14 @@ export class GameAudio {
     this.set(this.squeal.g.gain, Math.min(0.25, Math.max(0, slip - 2.2) * 0.06));
     this.set(this.wind.g.gain, Math.min(0.12, speed * 0.003));
     this.set(this.rainN.g.gain, rain * 0.1, 0.5);
+  }
+  // 🔊 설계 화면에서 엔진 소리 미리 듣기: 공회전 → 부웅 → 부우웅 → 뗐다가 → 다시
+  revDemo(prof) {
+    this.init(); if (!this.ctx || !this.engReady || !ENGINE_PROFILES[prof]) return false;
+    clearTimeout(this.demoT); for (const t of this.demoQ || []) clearTimeout(t); this.demoQ = [];
+    const P = ENGINE_PROFILES[prof], seq = [[0, 900, 0.1], [350, 1600, 0.6], [700, 3400, 1], [1150, 5200, 1], [1500, 6400, 1], [1750, 2600, 0], [2300, 2000, 0], [2500, 4200, 1], [2900, 6200, 1], [3250, 1500, 0], [3900, 900, 0.05]];
+    for (const [ms, rpm, load] of seq) this.demoQ.push(setTimeout(() => this.engSend({ prof, P, rpm, load, on: 1, rear: 0, level: 1 }, true), ms));
+    this.demoT = setTimeout(() => this.engSend({ on: 0 }, true), 4500); return true;
   }
   // ---- 구성(튜닝) 효과음 ----
   pop(k = 1) { // 팝콘배기 "탁!"

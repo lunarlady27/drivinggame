@@ -388,10 +388,16 @@ export const CUSTOM_BODIES = {
   suv_l: { ko: '큰 SUV', cls: '대형 SUV', len: 5.0, wid: 1.98, hei: 1.76, mass: 2100, turnR: 5.9, base: 4600 },
   mpv: { ko: '미니밴', cls: '미니밴', len: 5.15, wid: 1.99, hei: 1.78, mass: 2100, turnR: 5.9, base: 3600 },
   pickup: { ko: '픽업트럭', cls: '픽업트럭', len: 5.3, wid: 1.95, hei: 1.85, mass: 2150, turnR: 6.2, base: 3900 },
+  // 🚌 버스 (bus: 본뜰 차체 — 길이 · 모양 · 문은 그 버스를 따르고, 연료 · 힘 · 실내 · 값은 내가 정해요)
+  bus_city: { ko: '🚌 시내버스 (저상)', cls: '저상 시내버스', bus: 'hb_super_low', busE: 'hb_ecity_low', base: 26000, hp: 290 },
+  bus_high: { ko: '🚌 시내버스 (고상)', cls: '고상 시내버스', bus: 'hb_super_high', busE: 'hb_ecity_high', base: 21000, hp: 290 },
+  bus_mid: { ko: '🚐 마을버스 (중형)', cls: '중형 마을버스', bus: 'hb_country', busE: 'hb_country_e', base: 8500, hp: 170 },
+  bus_coach: { ko: '🚍 고속버스', cls: '고속 · 시외버스', bus: 'hb_coach', busE: 'hb_coach', base: 28000, hp: 425 },
+  bus_dd: { ko: '🚌 2층 버스', cls: '2층 광역버스', bus: 'hb_double', busE: 'hb_double', base: 70000, hp: 469, evOnly: true },
 };
 // 🛠 설계 선택지 (이름, 값(만원) …) — 고른 것에 따라 성능 · 알맞은 값 · 인기가 달라져요
 export const CC = {
-  fuel: [['gas', '⛽ 가솔린', 0], ['diesel', '🛢 디젤', 250], ['lpg', '🔵 LPG', -100], ['hev', '🔋 하이브리드', 450], ['phev', '🔌 플러그인 하이브리드', 900], ['ev', '⚡ 전기', 1200], ['fcev', '💧 수소 연료전지', 1800]],
+  fuel: [['gas', '⛽ 가솔린', 0], ['diesel', '🛢 디젤', 250], ['lpg', '🔵 LPG', -100], ['hev', '🔋 하이브리드', 450], ['phev', '🔌 플러그인 하이브리드', 900], ['ev', '⚡ 전기', 1200], ['fcev', '💧 수소 연료전지', 1800], ['cng', '🟢 CNG 천연가스 (버스)', 0]],
   eng: [['i3', '직렬 3기통', -200, 60, 160, -40], ['i4', '직렬 4기통', 0, 90, 330, 0], ['i5', '직렬 5기통', 300, 180, 420, 30], ['i6', '직렬 6기통', 900, 250, 560, 60], ['v6', 'V6', 700, 220, 520, 55], ['v8', 'V8', 2200, 350, 800, 110], ['v10', 'V10', 5000, 500, 900, 150], ['v12', 'V12', 8000, 550, 1050, 190], ['h4', '수평대향 4기통', 400, 150, 380, 10], ['h6', '수평대향 6기통', 1800, 300, 600, 70], ['rot', '로터리', 900, 180, 420, -30], ['w16', 'W16', 25000, 800, 1500, 260]],
   motor: [['m1r', '싱글 모터 (뒷바퀴)', 0, 150, 420, 0], ['m1f', '싱글 모터 (앞바퀴)', -150, 120, 300, -10], ['m2', '듀얼 모터 (사륜)', 900, 250, 700, 60], ['m3', '트라이 모터', 2500, 500, 1000, 110], ['m4', '쿼드 모터 (바퀴마다 하나)', 5000, 700, 1500, 160]],
   aspir: [['na', '자연흡기', 0, 1], ['turbo', '터보', 250, 1.25], ['tt', '트윈터보', 700, 1.45], ['sc', '슈퍼차저', 600, 1.35], ['etc', '전동 터보', 1100, 1.5]],
@@ -418,12 +424,14 @@ export const ccGet = (k, id) => (CC[k] || []).find((x) => x[0] === id) || (CC[k]
 export const ccIsE = (m) => { const f = m.fuel || (m.ev ? 'ev' : 'gas'); return f === 'ev' || f === 'fcev'; };
 // 힘(마력)이 될 수 있는 범위: 엔진 × 과급 또는 모터
 export function ccHpRange(m) {
+  { const b = CUSTOM_BODIES[m.body]; if (b && b.bus) return [Math.round(b.hp * 0.7 / 10) * 10, Math.round(b.hp * 1.5 / 10) * 10]; } // 버스: 본뜬 차체 힘의 0.7~1.5배
   if (ccIsE(m)) { const mo = ccGet('motor', m.motor || CC_DEF.motor); return [mo[3], mo[4]]; }
   const e = ccGet('eng', m.eng || CC_DEF.eng), as = ccGet('aspir', m.aspir || (m.eng ? 'na' : CC_DEF.aspir)), hy = { hev: 1.12, phev: 1.25 }[m.fuel] || 1;
   return [Math.round(e[3] * 0.8), Math.round(e[4] * as[3] * hy / 10) * 10];
 }
 // 설계한 차의 성능 · 알맞은 값 · 인기 (예전에 만든 차는 고른 게 없으면 기본값으로)
 export function customCarSpec(m) {
+  if ((CUSTOM_BODIES[m.body] || {}).bus) return customBusSpec(m);
   const b = CUSTOM_BODIES[m.body] || CUSTOM_BODIES.sedan, k = 0.92 + 0.16 * (m.size ?? 0.5), fuel = m.fuel || (m.ev ? 'ev' : 'gas'), isE = fuel === 'ev' || fuel === 'fcev';
   const o = (key) => ccGet(key, m[key] || (key === 'aspir' && !m.fuel ? 'na' : CC_DEF[key]));
   const [lo, hi] = ccHpRange(m), hp = Math.max(40, Math.min(1500, Math.max(lo, Math.min(hi, +m.hp || 150))));
@@ -444,21 +452,40 @@ export function customCarSpec(m) {
   const engDesc = isE ? `${o('motor')[1]} · ${fuel === 'fcev' ? '수소탱크' : o('batt')[1]}` : `${o('eng')[1]} ${o('aspir')[1]} · ${o('trans')[1]}`;
   return { b, len: +(b.len * k).toFixed(2), wid: +(b.wid * (0.96 + 0.08 * (m.size ?? 0.5))).toFixed(2), hei: +(b.hei * (0.97 + 0.06 * (m.size ?? 0.5))).toFixed(2), mass, hp, acc, vmax, fair, appeal, range, eco, isE, fuel, engDesc, lo, hi, clu: o('clu') };
 }
+// 🚌 내가 설계한 버스: 본뜬 차체에 연료 · 힘 · 실내 · 안전 · 옵션을 얹어요
+const busFuel = (m) => { const b = CUSTOM_BODIES[m.body], f = m.fuel || 'diesel'; return b.evOnly && f !== 'fcev' ? 'ev' : ['diesel', 'cng', 'ev', 'fcev'].includes(f) ? f : 'diesel'; };
+function customBusSpec(m) {
+  const b = CUSTOM_BODIES[m.body], fuel = busFuel(m), isE = fuel === 'ev' || fuel === 'fcev', base = BUSES.find((x) => x.id === (isE ? b.busE : b.bus)) || BUSES[0];
+  const o = (key) => ccGet(key, m[key] || CC_DEF[key]), [lo, hi] = ccHpRange(m), hp = Math.max(lo, Math.min(hi, +m.hp || b.hp));
+  const mass = Math.round(base.mass * (isE && !base.ev ? 1.06 : 1) + (m.opts || []).length * 15 + ({ lounge: 250, nappa: 80 }[o('seat')[0]] || 0));
+  const acc = +Math.max(9, Math.min(30, base.acc * Math.pow(base.hp / hp, 0.8) * (isE ? 0.9 : 1))).toFixed(1), vmax = Math.round(Math.min(120, base.vmax * (0.9 + 0.1 * hp / base.hp)) / 5) * 5;
+  const parts = [o('seat')[2] * 6, o('inner')[2], o('airbag')[2], o('adas')[2] * 1.5, o('warranty')[2] * 3, o('screen')[2], ...(m.opts || []).map((id) => (ccGet('opts', id) || [0, 0, 0])[2] * 2)];
+  const fair = Math.round(b.base * ({ ev: 1.45, fcev: 2.1, cng: 1.12 }[fuel] || 1) * (0.7 + 0.3 * hp / b.hp) + parts.reduce((s, x) => s + (x || 0), 0)) * 10000;
+  const appeal = +(1 + (m.opts || []).length * 0.02 + ({ l2: 0.06, l2p: 0.1, l3: 0.14, l0: -0.1 }[o('adas')[0]] || 0) + ({ y5: 0.04, y7: 0.09, y10: 0.15 }[o('warranty')[0]] || 0) + ({ ev: 0.12, fcev: 0.1, cng: 0.04 }[fuel] || 0) + (base.low ? 0.06 : 0)).toFixed(2);
+  const engDesc = fuel === 'ev' ? '전기 모터 · 배터리' : fuel === 'fcev' ? '수소 연료전지 · 전기 모터' : fuel === 'cng' ? 'CNG 직렬 6기통 · 자동 6단' : '디젤 직렬 6기통 · 자동 6단';
+  return { b: { ...b, turnR: base.turnR }, base, isBus: true, len: base.len, wid: base.wid, hei: base.hei, mass, hp, acc, vmax, fair, appeal, range: isE ? (fuel === 'fcev' ? 550 : 420) : null, eco: isE ? null : fuel === 'cng' ? 2.2 : 3.4, isE, fuel, engDesc, lo, hi, clu: ccGet('clu', 'd12') };
+}
 export function customSpecOf(m) {
+  if ((CUSTOM_BODIES[m.body] || {}).bus) {
+    const q = customBusSpec(m), B0 = q.base, rgb = (h) => [1, 3, 5].map((i) => parseInt(String(h || '#2a63d4').slice(i, i + 2), 16)), c0 = rgb(m.color);
+    let liv = 'blue', bd = 1e9; for (const L of LIVERIES) { const c = rgb(L.top), d = (c[0] - c0[0]) ** 2 + (c[1] - c0[1]) ** 2 + (c[2] - c0[2]) ** 2; if (d < bd) { bd = d; liv = L.id; } } // 대표 색과 가장 가까운 도색
+    return { ...B0, id: m.id, brand: 'myco', name: m.name, ref: '', cls: q.b.cls, ev: q.isE, cng: q.fuel === 'cng', h2: q.fuel === 'fcev' || undefined, price: m.price, mass: q.mass, hp: q.hp, vmax: q.vmax, acc: q.acc, livery: liv, type: 'bus', custom: true, engDesc: q.engDesc, region: undefined, hidden: false };
+  }
   const q = customCarSpec(m), r = (x) => Math.round(m.price * x / 10000) * 10000, kind = q.isE ? 'ev' : 'gas';
   const c = { id: m.id, brand: 'myco', name: m.name, ref: '', cls: q.b.cls, body: m.body in CUSTOM_BODIES ? m.body : 'sedan', price: m.price, len: q.len, wid: q.wid, hei: q.hei, mass: q.mass, hp: q.hp, vmax: q.vmax, acc: q.acc, turnR: q.b.turnR, ev: q.isE, type: 'car', custom: true, cluDefault: q.clu[3], cluAcc: q.clu[4], engDesc: q.engDesc, paint: m.color || '#e0483c' };
   c.trims = P(ccGet('fuel', q.fuel)[1].replace(/^\S+\s/, ''), kind, [['베이직', m.price], ['프리미엄', r(1.1)], ['시그니처', r(1.22)]]); c.kinds = [kind];
+  if (!q.isE) c.snd = { eng: m.eng || CC_DEF.eng, aspir: m.aspir || (m.eng ? 'na' : CC_DEF.aspir), exhaust: m.exhaust || 'std', fuel: q.fuel }; // 엔진 소리: 고른 엔진 · 과급 · 배기음대로
   return c;
 }
 // 내 회사와 차를 목록에 넣기 (상점 · 차 고르기 · 길 위 차에 같이 나옴). 저장을 불러올 때 · 차를 만들 때마다 다시 부름
 export function setCustomBrand(co) {
-  for (const L of [CARS, ALL]) for (let i = L.length - 1; i >= 0; i--) if (L[i].custom) { delete BY_ID[L[i].id]; L.splice(i, 1); }
+  for (const L of [CARS, BUSES, ALL]) for (let i = L.length - 1; i >= 0; i--) if (L[i].custom) { delete BY_ID[L[i].id]; L.splice(i, 1); }
   const bi = BRANDS.findIndex((b) => b.id === 'myco'); if (bi >= 0) BRANDS.splice(bi, 1);
   if (!co || !co.name) return;
   BRANDS.unshift({ id: 'myco', name: co.name, en: String(co.letter || co.name[0] || 'M').toUpperCase(), color: co.color || '#e0483c', note: '내가 세운 자동차 회사', kind: 'car', custom: true });
   for (const m of co.models || []) {
     const c = customSpecOf(m);
-    CARS.push(c); ALL.push(c); BY_ID[c.id] = c;
+    (c.type === 'bus' ? BUSES : CARS).push(c); ALL.push(c); BY_ID[c.id] = c; // 내가 만든 버스는 버스 목록(버스회사 · 차고)에도 나와요
   }
 }
 

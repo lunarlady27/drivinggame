@@ -1803,6 +1803,8 @@ body.story .t4-item small { display: none; } body.story .t4-item { padding: 8px 
 .cc-row .cc-gap { width: 14px; } .cc-shape { padding: 4px !important; background: transparent; } .cc-col { width: 34px; height: 34px; padding: 0 !important; border-radius: 50% !important; border: 2px solid rgba(255,255,255,.7); }
 .cc-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; } .cc-head h2 { margin: 0; } .cc-head > button { margin-left: auto; }
 .cc-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.cc-biz { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(128,140,152,.12); font-size: 14px; } .cc-biz button { padding: 6px 10px; font-size: 13px; } .cc-biz small { opacity: .75; }
+.cc-car small.cc-rv { opacity: .92; font-style: italic; white-space: normal; }
 .cc-car { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(128,140,152,.14); } .cc-car > i { width: 34px; height: 34px; border-radius: 10px; flex: none; border: 2px solid rgba(255,255,255,.6); }
 .cc-car > div { display: flex; flex-direction: column; min-width: 0; } .cc-car small { opacity: .78; font-size: 12.5px; } .cc-btns { margin-left: auto; display: flex; gap: 5px; flex: none; }
 .cc-design .cc-opts { max-height: 70vh; overflow-y: auto; padding-right: 4px; }
