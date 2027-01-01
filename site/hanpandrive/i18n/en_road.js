@@ -728,6 +728,7 @@ HP_I18N.add({
     '실내 V2L': 'Interior V2L', '전기차 전용 · 차에서 전기를 꺼내 쓰는 콘센트 (꾸밈 옵션)': 'EV only · power outlet in the cabin (cosmetic)',
     '배차 간격 (BIS)': 'Headway (BIS)', '앞차': 'Bus ahead', '뒷차': 'Bus behind', '앞 차량': 'Car ahead', '뒤 차량': 'Car behind',
     '정상': 'OK', '좁음': 'bunching', '벌어짐': 'gap', '배차': 'Every', '오전': 'AM', '오후': 'PM', '바깥': 'Outside', '배터리': 'Battery', '연료': 'Fuel',
+    '현 주행 정보': 'Trip info', '거리': 'Distance', '연비': 'Economy', '전비': 'Efficiency', '두 고리 + 주행 정보': 'Twin rings + trip info',
     '주행 가능': 'Range', '오늘 주행': 'Trip', '도로 밖': 'Off road', '버스 요금 (승객 1명당)': 'Bus fare (per passenger)', '승객 요금': 'Passenger fares',
     '마을': 'Village', '시내 기본': 'City standard', '급행': 'Express', '직행': 'Direct', '정류장': 'stops',
     '전기 스탠다드': 'EV Standard', '전기 롱레인지': 'EV Long Range', '전기 고성능 N': 'EV High-performance N', '전기 고성능 GT': 'EV High-performance GT', '전기 7인승': 'EV 7-seat', '전기 6인승': 'EV 6-seat',

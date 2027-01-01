@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NEO, makeNeo, neoAcc, drawCarNeo, drawCarSlim, drawCarNeedle } from './cluneo.js';
+import { NEO, makeNeo, neoAcc, drawCarNeo, drawCarSlim, drawCarNeedle, drawCarDuo } from './cluneo.js';
 import { crispTex } from './sharp.js';
 import { season } from './trees.js';
 import { GEO, mx, Merger, clamp, smooth, canvasTex, roundRect } from './util.js';
@@ -195,7 +195,8 @@ export function makeLED(w, h, opts = {}) {
 
 // ===== 계기판 (실시간 캔버스) =====
 // acc: 계기판 포인트 색 (차마다 · 고른 디자인마다 달라요)
-export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
+export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4', duo = false) {
+  const TR = (t) => (globalThis.HP_I18N ? HP_I18N.tr(t) : t), trip = { t0: 0, last: 0, use: 0 }; // 이번 주행: 걸린 시간 · 쓴 연료(어림)
   const W = 512, H = slim ? 88 : 256, SC = globalThis.__rkLite ? 2 : 3; // 태블릿: 그림을 조금 작게 (운전석에서 3D 계기판을 자주 다시 올리므로)
   const tex = canvasTex(W * SC, H * SC, () => {});
   tex.anisotropy = 16;
@@ -277,7 +278,11 @@ export function makeDash(isBus, analog = false, slim = false, acc = '#36d1c4') {
       if (s.sweep > 0) s = { ...s, kmh: s.sweep * 240, rpm: s.sweep * 7000 };
       if (!isBus && !s.noTex && (slim || analog)) { const q = [Math.round(s.kmh * (analog ? 2 : 1)), s.gear, slim ? 0 : Math.round((s.rpm || 0) / 25), slim ? 0 : Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; }
       if (slim) { drawCarSlim(g, s, acc); if (!s.noTex) tex.needsUpdate = true; return; }
-      if (!analog) { if (!isBus && !s.noTex) { const q = [s.cam, Math.round(s.kmh), s.gear, Math.round((s.rpm || 0) / 60), Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, Math.floor((s.hour || 0) * 60), !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; } if (s.cam) camDraw(g, s); else if (!isBus) drawCarNeo(g, s, acc, s.hour >= 7 && s.hour < 18 && !s.lights); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
+      if (duo && !isBus) { // 이번 주행 시간 · 연비는 계기판이 스스로 세요 (연료는 공회전 + 밟은 만큼 + 속도만큼 쓴다고 어림)
+        const now = performance.now() / 1000, dt = Math.min(0.25, Math.max(0, now - (trip.last || now))); trip.last = now; if (!trip.t0) trip.t0 = now; const pw = Math.max(0, s.power || 0), v = Math.abs(s.kmh || 0);
+        if (!s.sweep) trip.use += dt / 3600 * (s.ev ? 0.5 + pw * 60 + v * 0.08 : 0.8 + pw * 14 + v * 0.03); const km = s.trip || 0; s = { ...s, tripT: now - trip.t0, eco: km > 0.05 && trip.use > 1e-6 ? Math.min(s.ev ? 9 : 30, km / trip.use) : 0 };
+      }
+      if (!analog) { if (!isBus && !s.noTex) { const q = [duo ? Math.round((s.trip || 0) * 10) + '|' + Math.round((s.eco || 0) * 10) + '|' + Math.round(s.cruise || 0) : 0, s.cam, Math.round(s.kmh), s.gear, Math.round((s.rpm || 0) / 60), Math.round((s.power || 0) * 100), Math.round(s.fuel), s.limit, Math.floor((s.hour || 0) * 60), !!s.blinkL, !!s.blinkR, !!s.lights, !!s.park].join(); if (q === tex.userData.k) return; tex.userData.k = q; } if (s.cam) camDraw(g, s); else if (duo && !isBus) drawCarDuo(g, s, acc, TR); else if (!isBus) drawCarNeo(g, s, acc, s.hour >= 7 && s.hour < 18 && !s.lights); else digital(g, s); if (!s.noTex) tex.needsUpdate = true; return; }
       if (!isBus) { drawCarNeedle(g, s, acc); if (!s.noTex) tex.needsUpdate = true; return; }
       { const hb = g.createLinearGradient(0, 0, 0, H); hb.addColorStop(0, '#0c0d0f'); hb.addColorStop(1, '#17191c'); g.fillStyle = hb; g.fillRect(0, 0, W, H); }
       gauge(g, 118, 128, 96, s.kmh, isBus ? 120 : 240, String(Math.round(s.kmh)), 'km/h', acc);
@@ -788,6 +793,8 @@ const PROFILES = {
 // zen70: G70급 — 검은 대시 · 아날로그 두 눈 계기판 · 위로 솟은 화면 · 4스포크 · 밝은 회색 퀼팅
 // grn7: 그랜저(GN7) 캘리그래피 — 흰 운전대(가로 한 줄 스포크) · 긴 화면 · 구릿빛 띠 · 주황 무드등
 // pleosR: 더 뉴 그랜저 — 붉은 갈색 가죽 · 운전대 앞 얇은 띠 화면 · 가운데 큰 태블릿 화면 · 주황 무드등
+// pleosK: 디 올 뉴 투싼 — 검은 실내 · 띠 화면 + 큰 태블릿 화면 · 하늘색 무드등
+// pleosS: 더 뉴 싼타페 — 갈색 실내 · 띠 화면 + 큰 태블릿 화면 · 따뜻한 무드등
 // pleosB: 디 올 뉴 아반떼 — 베이지 실내 · 띠 화면 + 큰 태블릿 화면 · 문짝 둥근 스피커 · 흰 무드등
 const CABIN = {
   bay: { dash: 0x222326, top: 0x18191b, seat: 0x5a3d2f, door: 0x2b2c2f, band: 0x6f7377, amb: 0x2f86ff, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'bay', layout: 'curved' },
@@ -796,6 +803,8 @@ const CABIN = {
   grn7: { dash: 0xc9c6bf, top: 0x1c1d20, seat: 0xd8d6d1, door: 0xe8d9c0, band: 0xa67b4b, amb: 0xffa04a, rim: 0xf0efeb, pad: 0xf0efeb, wheel: 'ring1', layout: 'pano' },
   pleosR: { dash: 0x7a3428, top: 0x6b2b21, seat: 0x7f362b, door: 0x7a3428, band: 0x9a6c4a, amb: 0xff8a3a, rim: 0x6e2c22, pad: 0x6e2c22, wheel: 'pleos', layout: 'slim' },
   volta: { dash: 0x1c1d1f, top: 0x161719, seat: 0xe9e7e2, door: 0x232427, band: 0x8a6f55, amb: 0x5fc9ff, rim: 0x1a1a1c, pad: 0x1a1a1c, wheel: 'std', layout: 'tablet' },
+  pleosK: { dash: 0x24262a, top: 0x1a1b1e, seat: 0x3a3c40, door: 0x2a2c30, band: 0x7d8288, amb: 0x5fd0ff, rim: 0x1c1d20, pad: 0x1c1d20, wheel: 'pleos', layout: 'slim' },
+  pleosS: { dash: 0x5a4a3c, top: 0x2a2623, seat: 0x6b5847, door: 0x5f4e40, band: 0x9a8a78, amb: 0xffc27a, rim: 0x2b2724, pad: 0x2b2724, wheel: 'pleos', layout: 'slim' },
   pleosB: { dash: 0xcbb894, top: 0xbba784, seat: 0xd8c7a6, door: 0xd3c19f, band: 0xa8987a, amb: 0xfff3dc, rim: 0xcdb995, pad: 0xcdb995, wheel: 'pleos', layout: 'slim', speakers: true },
 };
 export function cabinOf(id) {
@@ -803,6 +812,8 @@ export function cabinOf(id) {
   if (id === 'hb_grandia') return 'pleosR';
   if (id === 'hb_grandia_c') return 'grn7';
   if (id === 'hb_adel' || id === 'hb_ionix3') return 'pleosB'; // 디 올 뉴 아반떼
+  if (id === 'hb_tour') return 'pleosK'; // 디 올 뉴 투싼 (5세대)
+  if (id === 'hb_santaro') return 'pleosS'; // 더 뉴 싼타페
   if (id === 'zn_70' || id === 'zn_gt') return 'zen70';
   if (id.startsWith('zn_')) return 'zenW';
   if (id.startsWith('bm_')) return 'bay';
@@ -1295,9 +1306,9 @@ export function buildCar(spec, opts = {}) {
     // 계기판 디자인: 산 사람이 고른 것 → 없으면 차종 기본 (브랜드 색)
     const CLU = opts.cluster || {};
     const BRAND_ACC = { bayern: '#4aa3ff', zenith: '#e0b25a', stern: '#e8eef2', sora: '#ff5a4a', hanbit: '#36d1c4', volta: '#e8e8e8' };
-    const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : spec.cluDefault ? spec.cluDefault : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : 'digital';
+    const cStyle = CLU.style && CLU.style !== 'auto' ? CLU.style : spec.cluDefault ? spec.cluDefault : lay === 'slim' ? 'slim' : CB && CB.analog ? 'analog' : spec.brand === 'sora' || spec.brand === 'hanbit' ? 'duo' : 'digital'; // 기아 · 현대(띠 화면 차 빼고): 두 고리 + 가운데 주행 정보
     const cAcc = CLU.color && CLU.color !== 'auto' ? CLU.color : spec.cluAcc || BRAND_ACC[spec.brand] || '#36d1c4';
-    const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cAcc);
+    const dash = makeDash(false, cStyle === 'analog', cStyle === 'slim', cStyle === 'duo' && (!CLU.color || CLU.color === 'auto') ? (spec.brand === 'sora' ? '#4f8dff' : '#3fa9f5') : cAcc, cStyle === 'duo');
     const dm = new THREE.Mesh(GEO.plane, dash.mat);
     const cs = new THREE.Mesh(GEO.plane, centerScreenMat());
     // 화면은 모두 운전자 눈 쪽으로 살짝 누워 있어요 ('YXZ' 에서 x 가 음수 = 위를 봄)

@@ -202,6 +202,46 @@ export function drawCarNeo(g, s, acc, day) {
   const lamp = (x, on, c, k) => { if (on) t(k, x, 470, 32, c, 'center', 900); }; lamp(222, s.lights, '#4b9bff', '◉ LIGHT'); lamp(802, s.park, RED, 'Ⓟ PARK');
   g.restore();
 }
+// 🚗 두 고리 + 가운데 주행 정보 계기판 (512 × 256 칸): 왼쪽 속도(아래 연료 · 주행 가능 거리), 오른쪽 회전수(아래 수온), 가운데 이번 주행 거리 · 시간 · 연비, 아래 바깥 기온 · 기어
+export function drawCarDuo(g, s, acc, T = (x) => x) {
+  if (!Number.isFinite(s.fuel)) s = { ...s, fuel: 100 }; const FG = '#f4f7fa', DIM = '#8c99a7', TRK = 'rgba(255,255,255,.14)', RED = '#ff4438', GRN = '#2fd46f', AMB = '#ffb02e', PI = Math.PI;
+  g.save(); g.scale(0.5, 0.5); const W = 1024, H = 512, b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, '#0e1217'); b.addColorStop(1, '#030507'); g.fillStyle = b; g.fillRect(0, 0, W, H);
+  const t = (x, X, Y, z, c = FG, al = 'center', w = 800) => { g.fillStyle = c; g.font = `${w} ${z}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(x, X, Y); return g.measureText(x).width; };
+  const R = 152, A0 = PI * 0.7, SW = PI * 1.6, LX = 214, RX = 810, CY = 244;
+  const ring = (cx, k, col, head) => { // 가는 고리: 아래가 열려 있고, 값만큼 빛나요
+    const q = g.createRadialGradient(cx, CY, R * 0.55, cx, CY, R * 1.12); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(1, col + '1c'); g.fillStyle = q; g.beginPath(); g.arc(cx, CY, R * 1.12, 0, TAU); g.fill();
+    g.lineCap = 'round'; g.strokeStyle = TRK; g.lineWidth = 5; g.beginPath(); g.arc(cx, CY, R, A0, A0 + SW); g.stroke();
+    for (let i = 0; i <= 12; i++) { const a = A0 + SW * i / 12; g.fillStyle = i % 3 ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(cx + Math.cos(a) * (R - 15), CY + Math.sin(a) * (R - 15), i % 3 ? 2 : 3, 0, TAU); g.fill(); }
+    k = cl(k); const a = A0 + SW * Math.max(k, 0.012); g.globalAlpha = 0.22; g.strokeStyle = head || col; g.lineWidth = 26; g.beginPath(); g.arc(cx, CY, R, Math.max(A0, a - 0.5), a); g.stroke(); g.globalAlpha = 1;
+    g.strokeStyle = col; g.lineWidth = 10; g.beginPath(); g.arc(cx, CY, R, A0, a); g.stroke(); if (head) { g.strokeStyle = head; g.beginPath(); g.arc(cx, CY, R, Math.max(A0, a - 0.2), a); g.stroke(); }
+  };
+  const under = (cx, k, l, r, col) => { // 고리 아래 열린 자리의 작은 눈금: 왼쪽 끝 ~ 오른쪽 끝
+    const a1 = PI * 0.635, a2 = PI * 0.365; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 5; g.beginPath(); g.arc(cx, CY, R, a1, a2, true); g.stroke();
+    g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.arc(cx, CY, R, a1, a1 - (a1 - a2) * cl(k, 0.03, 1), true); g.stroke();
+    t(l, cx + Math.cos(a1) * (R - 27), CY + Math.sin(a1) * (R - 27), 17, DIM, 'center', 800); t(r, cx + Math.cos(a2) * (R - 27), CY + Math.sin(a2) * (R - 27), 17, DIM, 'center', 800);
+  };
+  const v = Math.round(Math.abs(s.kmh)), over = s.limit && v > s.limit + 3, pw = Math.max(0, s.power || 0) * 100, low = s.fuel < 15;
+  ring(LX, v / 220, over ? RED : acc); t(String(v), LX, CY - 18, v > 99 ? 92 : 104, over ? RED : FG, 'center', 800); t('km/h', LX, CY + 42, 21, DIM, 'center', 600);
+  under(LX, s.fuel / 100, 'E', 'F', low ? AMB : FG); t(`${s.ev ? '🔋' : '⛽'} ${Math.round(s.fuel * (s.ev ? 4.6 : 6.2))} km`, LX, CY + 84, 20, low ? AMB : FG, 'center', 700);
+  if (s.ev) { ring(RX, pw / 100, '#d9dfe5', GRN); t(Math.round(pw) + '%', RX, CY - 18, 84, FG, 'center', 800); t('POWER', RX, CY + 42, 21, DIM, 'center', 600); }
+  else { ring(RX, s.rpm / 8000, '#d9dfe5', s.rpm > 6200 ? RED : AMB); t((s.rpm / 1000).toFixed(1), RX, CY - 18, 92, FG, 'center', 800); t('x1000 rpm', RX, CY + 42, 21, DIM, 'center', 600); under(RX, 0.5, 'C', 'H', FG); t('🌡', RX, CY + 86, 20, FG); }
+  // 위쪽 알림등
+  const ar = (x, d, on) => { g.fillStyle = on ? GRN : 'rgba(255,255,255,.1)'; g.beginPath(); g.moveTo(x + d * 20, 40); g.lineTo(x, 22); g.lineTo(x, 32); g.lineTo(x - d * 16, 32); g.lineTo(x - d * 16, 48); g.lineTo(x, 48); g.lineTo(x, 58); g.closePath(); g.fill(); }; ar(406, -1, s.blinkL); ar(618, 1, s.blinkR);
+  if (s.lights) { g.strokeStyle = GRN; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.arc(492, 40, 11, -PI / 2, PI / 2); g.closePath(); g.stroke(); for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(474, 40 + i * 9); g.lineTo(462, 44 + i * 9); g.stroke(); } }
+  if (s.park) { g.strokeStyle = RED; g.lineWidth = 3.5; g.beginPath(); g.arc(540, 40, 14, 0, TAU); g.stroke(); t('P', 540, 41, 19, RED, 'center', 900); }
+  if (s.limit) { g.fillStyle = '#fff'; g.beginPath(); g.arc(420, 104, 30, 0, TAU); g.fill(); g.strokeStyle = '#e02f2f'; g.lineWidth = 7; g.beginPath(); g.arc(420, 104, 26, 0, TAU); g.stroke(); t(String(s.limit), 420, 106, s.limit > 99 ? 21 : 27, '#14202c', 'center', 900); }
+  if (s.cruise) { t('◎', 596, 98, 26, AMB, 'center', 800); t(String(Math.round(s.cruise)), 596, 124, 17, AMB, 'center', 800); }
+  g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 2; g.beginPath(); g.moveTo(462, 104); g.lineTo(560, 104); g.stroke();
+  // 가운데: 이번 주행 정보
+  t(T('현 주행 정보'), 512, 156, 23, FG, 'center', 800);
+  const tt = Math.max(0, s.tripT || 0), km = Math.max(0, s.trip || 0), eco = Math.max(0, s.eco || 0);
+  [[T('거리'), km.toFixed(1), 'km'], [T('시간'), `${Math.floor(tt / 3600)}:${String(Math.floor(tt / 60) % 60).padStart(2, '0')}`, 'h:m'], [T(s.ev ? '전비' : '연비'), eco.toFixed(1), s.ev ? 'km/kWh' : 'km/L']].forEach(([l, val, u], i) => { const y = 200 + i * 40; t(l, 412, y, 20, DIM, 'left', 600); t(val, 566, y - 1, 28, FG, 'right', 800); t(u, 572, y + 3, 14, DIM, 'left', 600); });
+  { const x0 = 408, x1 = 616, mx = s.ev ? 9 : 30, y = 326; g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3; g.lineCap = 'butt'; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); for (let i = 0; i <= 3; i++) { const x = x0 + (x1 - x0) * i / 3; g.fillStyle = FG; g.fillRect(x - 1.5, y - 5, 3, 10); t(String(Math.round(mx * i / 3)), x, y + 20, 15, DIM, 'center', 600); } const x = x0 + (x1 - x0) * cl(eco / mx); g.fillStyle = acc; g.beginPath(); g.moveTo(x - 7, y - 19); g.lineTo(x + 7, y - 19); g.lineTo(x, y - 8); g.closePath(); g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,.055)'; rr(g, 392, 380, 240, 58, 10); g.fill(); g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 2; rr(g, 392, 380, 240, 58, 10); g.stroke();
+  t(`${Math.round(s.outTemp ?? 15)}℃`, 412, 410, 24, FG, 'left', 700); const g0 = String(s.gear || 'N'), gr = s.park ? 'P' : /^D\d/.test(g0) ? 'D' : g0; t(gr, 612, 410, gr.length > 1 ? 32 : 38, gr[0] === 'R' ? RED : FG, 'right', 900);
+  const h = s.hour ?? 12; t(`${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`, 40, 36, 22, DIM, 'left', 700); t(`${Math.round(s.odo || 0).toLocaleString('en-US')} km`, 984, 478, 20, FG, 'right', 600);
+  g.restore();
+}
 // 운전대 앞 얇은 띠 화면 (512 × 88 칸): 왼쪽 기어 · 가운데 속도 · 오른쪽 남은 연료, 아래 가는 줄은 속도만큼 차올라요
 export function drawCarSlim(g, s, acc) {
   if (!Number.isFinite(s.fuel)) s = { ...s, fuel: 100 }; const RED = '#ff4438', DIM = '#8a9db3', TRK = 'rgba(255,255,255,.12)', v = Math.round(Math.abs(s.kmh)), over = s.limit && v > s.limit + 3;

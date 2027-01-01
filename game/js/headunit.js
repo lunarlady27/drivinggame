@@ -171,6 +171,16 @@ export function makeHeadUnit(theme = 'ccnc_h', wide = false, spec = null) {
     g.fillStyle = C.text; g.font = '800 34px sans-serif'; g.fillText('AUTO 22.0°', x, y + 68);
     g.fillStyle = TH.accent; for (let i = 0; i < 5; i++) { g.globalAlpha = i < 3 ? 1 : 0.25; g.fillRect(x + i * 26, y + 84, 20, 10); } g.globalAlpha = 1;
   }
+  function drivePane(s, C, w, h) { // 가운데 큰 화면의 왼쪽 칸: 속도 · 기어 · 제한속도 · 연료 · 바깥 기온
+    g.fillStyle = C.bg; g.fillRect(0, 0, w, h); g.fillStyle = C.casing; g.fillRect(w - 2, 0, 2, h);
+    const cx = w / 2, big = h > 500, v = Math.round(Math.abs(s.kmh || 0)), over = s.limit && v > s.limit + 3, y0 = big ? 118 : 84;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = over ? '#ff5a4d' : C.text; g.font = `800 ${big ? 128 : 100}px sans-serif`; g.fillText(String(v), cx, y0);
+    g.fillStyle = C.sub; g.font = '600 24px sans-serif'; g.fillText('km/h', cx, y0 + (big ? 76 : 60));
+    const gy = y0 + (big ? 140 : 108), one = String(s.gear || 'P')[0]; ['P', 'R', 'N', 'D'].forEach((k, i) => { const x = cx - 90 + i * 60, on = k === one; if (on) { g.fillStyle = k === 'R' ? '#ff5a4d' : TH.accent; rr(g, x - 24, gy - 27, 48, 54, 12); g.fill(); } g.fillStyle = on ? '#fff' : C.sub; g.font = `${on ? 800 : 600} 30px sans-serif`; g.fillText(k, x, gy + 1); });
+    const tri = (x, d, on) => { g.fillStyle = on ? '#2fd46f' : C.casing; g.beginPath(); g.moveTo(x + d * 18, 34); g.lineTo(x - d * 8, 20); g.lineTo(x - d * 8, 48); g.closePath(); g.fill(); }; tri(34, -1, s.blinkL); tri(w - 34, 1, s.blinkR);
+    if (big) { limitSign(cx, gy + 92, 40, s.limit); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = C.sub; g.font = '600 20px sans-serif'; g.fillText(`${T('바깥')} ${Math.round(s.outTemp ?? 15)}℃`, 26, h - 132); g.textAlign = 'right'; g.fillText(`TRIP ${(s.trip || 0).toFixed(1)} km`, w - 26, h - 132); }
+    energy(s, C, 26, h - 116, w - 52);
+  }
   function energy(s, C, x, y, w) {
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.fillStyle = C.sub; g.font = '600 22px sans-serif'; g.fillText(s.ev ? T('배터리') : T('연료'), x, y + 26);
@@ -193,9 +203,11 @@ export function makeHeadUnit(theme = 'ccnc_h', wide = false, spec = null) {
     if (TH.layout === 'full') {
       // 차세대: 지도 전체 화면 + 떠 있는 카드 + 아래 독
       const dockH = wide ? 64 : 84;
-      map(s, C, 0, 0, CW, CH - dockH, CW * 0.58, (CH - dockH) * 0.72);
-      const tc = turnCard(s, C, 24, 24, 460);
-      if (!wide) { rr(g, 24, 24 + tc + (tc ? 0 : 0), 300, 116, 18); g.fillStyle = C.card; g.fill(); media(C, 44, 34 + tc, 260); }
+      const pw = 290, ph = CH - dockH; // 맨 왼쪽: 계기판 구실을 하는 주행 정보 칸 (속도 · 기어 · 연료), 그 오른쪽이 지도
+      map(s, C, pw, 0, CW - pw, ph, pw + (CW - pw) * 0.56, ph * 0.72);
+      drivePane(s, C, pw, ph);
+      const tc = turnCard(s, C, pw + 20, 24, 440);
+      if (!wide) { rr(g, pw + 20, 24 + tc, 300, 116, 18); g.fillStyle = C.card; g.fill(); media(C, pw + 40, 34 + tc, 260); }
       // 오른쪽 위: 시간 · 속도 제한
       rr(g, CW - 250, 24, 226, 74, 18); g.fillStyle = C.card; g.fill();
       g.fillStyle = C.text; g.font = '800 30px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(clock(s.hour), CW - 232, 61);

@@ -562,7 +562,7 @@ function renderShop() {
 
 // 차고: 지금 시트 · 바꾸기
 // 차고: 계기판 디자인 (모양 · 포인트 색) — 공짜로 바꿀 수 있어요
-const CLU_STYLES = [['auto', '자동 (차종 기본)'], ['digital', '디지털'], ['analog', '아날로그 바늘'], ['slim', '얇은 띠 화면']];
+const CLU_STYLES = [['auto', '자동 (차종 기본)'], ['duo', '두 고리 + 주행 정보'], ['digital', '디지털'], ['analog', '아날로그 바늘'], ['slim', '얇은 띠 화면']];
 const CLU_COLORS = [['auto', '자동', '#888'], ['#36d1c4', '청록', '#36d1c4'], ['#4aa3ff', '파랑', '#4aa3ff'], ['#ff5a4a', '빨강 (스포츠)', '#ff5a4a'], ['#e0b25a', '금색 (고급)', '#e0b25a'], ['#e8eef2', '흰색', '#e8eef2'], ['#a78bfa', '보라', '#a78bfa']];
 function clusterBox(sel) {
   const c = sel.cluster || {};
