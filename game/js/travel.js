@@ -43,6 +43,30 @@ export const HUBS = [
   { id: 'gumi_hub', name: '구미역', city: '구미', kind: 'rail', reg: 'gumi', lat: 36.129, lon: 128.331, ktx: true },
   { id: 'pyeongtaek_hub', name: '평택역', city: '평택', kind: 'rail', reg: 'pyeongtaek', lat: 36.991, lon: 127.085 },
   { id: 'sokcho_hub', name: '속초고속버스터미널', city: '속초', kind: 'xbus', reg: 'sokcho', lat: 38.19, lon: 128.601 },
+  { id: 'naju_hub', name: '나주역', city: '나주', kind: 'rail', reg: 'naju', lat: 35.01435, lon: 126.71664, ktx: true, xbus: false },
+  { id: 'damyang_hub', name: '담양공용버스터미널', city: '담양', kind: 'xbus', reg: 'damyang', lat: 35.3152, lon: 126.98396, xbus: true },
+  { id: 'hwasun_hub', name: '화순시외버스터미널', city: '화순', kind: 'xbus', reg: 'hwasun', lat: 35.05578, lon: 126.98316, xbus: true },
+  { id: 'jangseong_hub', name: '장성역', city: '장성', kind: 'rail', reg: 'jangseong', lat: 35.2995, lon: 126.7865, xbus: false },
+  { id: 'gwangyang_hub', name: '중마버스터미널', city: '광양', kind: 'xbus', reg: 'gwangyang', lat: 34.93593, lon: 127.69906, xbus: true },
+  { id: 'muan_hub', name: '전남도청 (남악)', city: '무안 남악', kind: 'xbus', reg: 'muan', lat: 34.8161, lon: 126.4629, xbus: true },
+  { id: 'jeongeup_hub', name: '정읍역', city: '정읍', kind: 'rail', reg: 'jeongeup', lat: 35.5757, lon: 126.8437, ktx: true, xbus: false },
+  { id: 'iksan_hub', name: '익산역', city: '익산', kind: 'rail', reg: 'iksan', lat: 35.94198, lon: 126.94806, ktx: true, xbus: false },
+  { id: 'namwon_hub', name: '남원역', city: '남원', kind: 'rail', reg: 'namwon', lat: 35.4113, lon: 127.3615, ktx: true, xbus: false },
+  { id: 'seongnam_hub', name: '성남종합버스터미널 (야탑)', city: '성남 분당·판교', kind: 'xbus', reg: 'seongnam', lat: 37.41167, lon: 127.12853, xbus: true },
+  { id: 'goyang_hub', name: '고양종합터미널 (백석)', city: '고양 일산', kind: 'xbus', reg: 'goyang', lat: 37.64302, lon: 126.78997, xbus: true },
+  { id: 'yongin_hub', name: '용인공용버스터미널', city: '용인', kind: 'xbus', reg: 'yongin', lat: 37.23369, lon: 127.20919, xbus: true },
+  { id: 'ansan_hub', name: '안산종합버스터미널', city: '안산', kind: 'xbus', reg: 'ansan', lat: 37.31643, lon: 126.84687, xbus: true },
+  { id: 'uijeongbu_hub', name: '의정부시외버스터미널', city: '의정부', kind: 'xbus', reg: 'uijeongbu', lat: 37.73113, lon: 127.05619, xbus: true },
+  { id: 'dongtan_hub', name: '동탄역', city: '화성 동탄', kind: 'rail', reg: 'dongtan', lat: 37.19965, lon: 127.09605, ktx: true, xbus: false },
+  { id: 'chungju_hub', name: '충주공용버스터미널', city: '충주', kind: 'xbus', reg: 'chungju', lat: 36.98062, lon: 127.91514, xbus: true },
+  { id: 'asan_hub', name: '온양온천역', city: '아산', kind: 'rail', reg: 'asan', lat: 36.78154, lon: 127.00274, xbus: false },
+  { id: 'seosan_hub', name: '서산공용버스터미널', city: '서산', kind: 'xbus', reg: 'seosan', lat: 36.78155, lon: 126.45849, xbus: true },
+  { id: 'gongju_hub', name: '공주종합버스터미널', city: '공주', kind: 'xbus', reg: 'gongju', lat: 36.4687, lon: 127.13446, xbus: true },
+  { id: 'gimcheon_hub', name: '김천역', city: '김천', kind: 'rail', reg: 'gimcheon', lat: 36.1245, lon: 128.1135, xbus: false },
+  { id: 'geoje_hub', name: '고현버스터미널', city: '거제', kind: 'xbus', reg: 'geoje', lat: 34.89015, lon: 128.62474, xbus: true },
+  { id: 'tongyeong_hub', name: '통영 강구안 (시외버스)', city: '통영', kind: 'xbus', reg: 'tongyeong', lat: 34.8425, lon: 128.4235, xbus: true },
+  { id: 'yangsan_hub', name: '양산시외버스터미널', city: '양산', kind: 'xbus', reg: 'yangsan', lat: 35.33666, lon: 129.02715, xbus: true },
+  { id: 'donghae_hub', name: '동해역', city: '동해', kind: 'rail', reg: 'donghae', lat: 37.49705, lon: 129.12297, ktx: true, xbus: false },
   { id: 'seogwipo_hub', name: '서귀포버스터미널', city: '서귀포', kind: 'xbus', reg: 'seogwipo', lat: 33.249, lon: 126.562, isl: 'jeju' },
   { id: 'jj_xbus', name: '제주버스터미널', city: '제주', kind: 'xbus', reg: 'jeju', lat: 33.4995, lon: 126.5150, isl: 'jeju' },
 ].map((h) => ({ ...h, x: X(h.lon), z: Z(h.lat) }));
@@ -59,19 +83,20 @@ export function tripsFrom(h) {
   if (h.kind === 'rail') {
     // KTX · SRT 노선(같은 노선 안에서만 바로 감) · 그 밖은 무궁화 · ITX (300km 안)
     const LINES = [
-      ['gj_songjeong', 'mokpo_hub', 'se_yongsan', 'se_suseo'],
-      ['se_yongsan', 'se_suseo', 'jeonju_hub', 'suncheon_hub', 'yeosu_hub'],
-      ['se_seoul', 'se_suseo', 'cheonan_hub', 'dj_daejeon', 'gumi_hub', 'dg_dongdaegu', 'bs_busan', 'ulsan_hub', 'pohang_hub'],
+      ['gj_songjeong', 'mokpo_hub', 'se_yongsan', 'se_suseo', 'naju_hub', 'jeongeup_hub', 'iksan_hub', 'dongtan_hub'],
+      ['se_yongsan', 'se_suseo', 'jeonju_hub', 'suncheon_hub', 'yeosu_hub', 'iksan_hub', 'namwon_hub', 'dongtan_hub'],
+      ['se_seoul', 'se_suseo', 'cheonan_hub', 'dj_daejeon', 'gumi_hub', 'dg_dongdaegu', 'bs_busan', 'ulsan_hub', 'pohang_hub', 'dongtan_hub'],
       ['se_seoul', 'se_suseo', 'dg_dongdaegu', 'changwon_hub', 'jinju_hub'],
       ['se_seoul', 'gangneung_hub'],
+      ['se_seoul', 'donghae_hub'],
     ];
-    const SRT = new Set(['se_suseo', 'gj_songjeong', 'mokpo_hub', 'dj_daejeon', 'dg_dongdaegu', 'bs_busan', 'jeonju_hub', 'suncheon_hub', 'yeosu_hub', 'pohang_hub', 'changwon_hub', 'ulsan_hub', 'cheonan_hub', 'jinju_hub']);
+    const SRT = new Set(['se_suseo', 'gj_songjeong', 'mokpo_hub', 'dj_daejeon', 'dg_dongdaegu', 'bs_busan', 'jeonju_hub', 'suncheon_hub', 'yeosu_hub', 'pohang_hub', 'changwon_hub', 'ulsan_hub', 'cheonan_hub', 'jinju_hub', 'naju_hub', 'jeongeup_hub', 'iksan_hub', 'namwon_hub', 'dongtan_hub']);
     for (const b of HUBS) {
       if (b === h || b.kind !== 'rail' || (h.reg === 'seoul' && b.reg === 'seoul')) continue;
       const same = LINES.some((L) => L.includes(h.id) && L.includes(b.id));
       let any = false;
       if (same && SRT.has(h.id) && SRT.has(b.id) && (h.id === 'se_suseo' || b.id === 'se_suseo' || h.reg !== 'seoul' && b.reg !== 'seoul')) { rail('SRT', b, 200, 108); any = true; }
-      if (same && h.id !== 'se_suseo' && b.id !== 'se_suseo') { rail('KTX', b, 195, 112, 4); any = true; }
+      if (same && h.id !== 'se_suseo' && b.id !== 'se_suseo' && h.id !== 'dongtan_hub' && b.id !== 'dongtan_hub') { /* 동탄역은 SRT만 서요 */ rail('KTX', b, 195, 112, 4); any = true; }
       if (!any && km(h, b) < 300) { if (h.itx || b.itx) rail('ITX-청춘', b, 95, 70, 5); else rail('무궁화호', b, 78, 58, 10); }
     }
   }

@@ -1744,8 +1744,9 @@ function endMission() { try { police.remove(); } catch (e) { /* 아직 준비 �
 
 // 다른 도시에 가까워지면 (8km) 그 도시 지도를 미리 받아 붙임
 function autoRegions(px, pz) {
+  for (const d of W.regionDefs || []) if (d.solo && d.B && px > d.B.x0 - 300 && px < d.B.x1 + 300 && pz > d.B.z0 - 300 && pz < d.B.z1 + 300) return; // 따로 떨어진 작은 도시 안에서는 옆 큰 도시 지도를 저절로 받지 않아요
   for (const d of W.regionDefs || []) {
-    if (d.promise || !d.B) continue;
+    if (d.promise || !d.B || d.solo) continue;
     const dx = Math.max(d.B.x0 - px, 0, px - d.B.x1), dz = Math.max(d.B.z0 - pz, 0, pz - d.B.z1);
     if (Math.hypot(dx, dz) < 8000) W.ensureRegion(d.id).then((ok) => { if (ok) toast(`🗺️ <b>${d.name}</b> 지도를 불러왔어요. 고속도로가 ${d.name} 시내 도로로 이어져요.`, 'good', 3500); });
   }
